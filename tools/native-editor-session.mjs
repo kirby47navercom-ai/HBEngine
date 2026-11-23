@@ -555,7 +555,9 @@ export function nativeEditorSession(bridge) {
     const component=doc.kind==='scene'&&parts.length===5&&parts[0]==='objects'&&parts[2]==='components'&&parts[4]==='properties'
       ? doc.data.objects[parts[1]]?.components[parts[3]] : null;
     const defaults=component?componentDefaults(component.type):null;
-    const layerChoices=component&&layerNames&&componentDefinitions[component.type]?.properties?.layer?Array.from({length:32},(_,i)=>[String(i),i+': '+(layerNames[i]||'레이어 '+i)]):null;
+    // Properties added to a component type after the scene was saved are listed with their defaults.
+    if(defaults)data={...defaults,...data};
+    const layerChoices=component&&layerNames&&(componentDefinitions[component.type]?.properties?.layer||componentDefinitions[component.type]?.properties?.renderLayer)?Array.from({length:32},(_,i)=>[String(i),i+': '+(layerNames[i]||'레이어 '+i)]):null;
     return Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
       const type = value === null ? 'null' : typeof value;
       const definition=component&&componentDefinitions[component.type]?.properties[key];
@@ -563,7 +565,7 @@ export function nativeEditorSession(bridge) {
       const modelChoices=modelSettings?(key==='sourceUnit'?modelUnitChoices:key==='sourceUp'?modelUpChoices:null)
         :lodMode&&key==='mode'?[['distance','거리'],['screen','화면 높이']]:null;
       const control = modelChoices ? {kind:'select',value,options:modelChoices}
-        : layerChoices&&key==='layer'&&typeof value==='number' ? {kind:'select',value:String(value),options:layerChoices}
+        : layerChoices&&(key==='layer'||key==='renderLayer')&&typeof value==='number' ? {kind:'select',value:String(value),options:layerChoices}
         : definition?.type==='select' ? {kind:'select',value,options:definition.choices.map(choice=>Array.isArray(choice)?choice:[choice,choice])}
         : type === 'object' ? {kind:'button',text:Array.isArray(value) ? `열기 (${value.length})` : '열기'}
         : type === 'boolean' ? {kind:'checkbox',checked:value}
@@ -2011,7 +2013,7 @@ export function nativeEditorSession(bridge) {
         next.levels.forEach((level,index)=>level.threshold=value==='distance'?.001+index*20:1/(index+1));
         change(doc,next);return response(doc);
       }
-      const pointer = '/'+[...parts,key].map(pointerPart).join('/'),ops=[{op:'replace',path:pointer,value}];
+      let owner=doc.data;for(const part of parts)owner=owner?.[part];const pointer = '/'+[...parts,key].map(pointerPart).join('/'),ops=[{op:owner&&Object.hasOwn(owner,key)?'replace':'add',path:pointer,value}];
       // Multi-select: the same field on the other selected objects (components matched by type), one undo step.
       if(doc.kind==='scene'&&parts[0]==='objects'&&Array.isArray(others)&&others.length){const objects=doc.data.objects,source=objects[Number(parts[1])],component=parts[2]==='components'?source?.components?.[Number(parts[3])]:null;
         for(const id of others.slice(0,1000)){const index=objects.findIndex(o=>o.id===id);if(index<0||index===Number(parts[1])||objects[index].locked)continue;const next=[...parts];next[1]=String(index);

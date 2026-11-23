@@ -147,6 +147,7 @@ private:
     std::map<std::string,std::unique_ptr<BloomPass>> cameraBlooms;BloomPass* cameraBloom=nullptr;bool asyncCameraShaders=false;
     detail::Com<ID3D11Texture2D> cameraComposite;detail::Com<ID3D11RenderTargetView> cameraCompositeTarget;
     std::vector<std::string> cameraSequence;std::size_t cameraIndex=0;std::array<UINT,4> cameraRect{};std::uint32_t cameraWidth=0,cameraHeight=0;
+    std::vector<std::array<float,2>> cameraPolygon;bool cameraOverlay=false;detail::Com<ID3D11VertexShader> cameraMaskVertex;detail::Com<ID3D11PixelShader> cameraMaskPixel;detail::Com<ID3D11Buffer> cameraMaskConstants;detail::Com<ID3D11Texture2D> cameraMaskSource;detail::Com<ID3D11ShaderResourceView> cameraMaskView;
     BloomPass& post(){return cameraBloom?*cameraBloom:bloom;}const BloomPass& post()const{return cameraBloom?*cameraBloom:bloom;}
     SceneProbes probes;SceneProbeAtlas probeAtlas;SceneLightTiles lightTiles;Probe skyProbe;detail::Com<ID3D11ShaderResourceView> skySource;std::uint32_t skySize=0;ProbeSettings skySettings{};std::uint64_t lightRevision=0;
     Probe* activeProbe=nullptr;bool probeIndirect=false;UINT probeFace=0;SceneFrame savedProbe;
@@ -588,7 +589,7 @@ public:
         if(!finite(value.viewProjection)||!finite(value.clear)||!finite(value.eye)||!finite(value.ambient)||!finite(value.fog)||!finite(value.fogRange)||!finite(value.heightFog)||!finite(value.viewDirection)||!finite(value.viewport)||(value.viewportClear&&!finite(*value.viewportClear))||!std::isfinite(value.exposure)||value.exposure<0||!std::isfinite(value.time))throw std::runtime_error("Scene frame invalid");
         if((value.viewDirection[3]!=0&&value.viewDirection[3]!=1)||(value.viewDirection[3]==1&&std::hypot(double(value.viewDirection[0]),double(value.viewDirection[1]),double(value.viewDirection[2]))==0))throw std::runtime_error("Scene view direction invalid");
         const auto validate=[](const std::array<float,4>& rect){if(!finite(rect))throw std::runtime_error("Scene viewport invalid");for(std::size_t i=0;i<2;i++)if(rect[i]<D3D11_VIEWPORT_BOUNDS_MIN||rect[i]>D3D11_VIEWPORT_BOUNDS_MAX||rect[i+2]<0||rect[i]+rect[i+2]>D3D11_VIEWPORT_BOUNDS_MAX)throw std::runtime_error("Scene viewport bounds invalid");};validate(value.viewport);if(value.scissor)validate(*value.scissor);if((value.viewport[2]==0)!=(value.viewport[3]==0))throw std::runtime_error("Scene viewport size invalid");
-        {std::lock_guard<std::mutex> lock(gpu.mutex);startTiming();}if(value.postProcess&&value.postProcess->lookup[1]>0&&value.postProcess->lookup[1]!=postLookupSize)throw std::runtime_error("Post lookup size mismatch");frame=value;const auto tileRect=value.viewport[2]>0?value.viewport:std::array<float,4>{0,0,float(surface.width()),float(surface.height())};lightTiles.prepare(value.viewProjection,tileRect,lightCount,lightView.p,lightRevision,value.rasterLightCulling);surface.clear(value.clear);post().begin(surface.width(),surface.height(),value.viewport,value.bloom,value.clear,value.transmission,value.postProcess,rasterReady?value.screenEffects:std::nullopt);transmissionReady=false;if(!value.transmission)releaseTransmission();draws_=shadowDraws_=0;
+        {std::lock_guard<std::mutex> lock(gpu.mutex);startTiming();}if(value.postProcess&&value.postProcess->lookup[1]>0&&value.postProcess->lookup[1]!=postLookupSize)throw std::runtime_error("Post lookup size mismatch");frame=value;const auto tileRect=value.viewport[2]>0?value.viewport:std::array<float,4>{0,0,float(surface.width()),float(surface.height())};lightTiles.prepare(value.viewProjection,tileRect,lightCount,lightView.p,lightRevision,value.rasterLightCulling);surface.clear(value.clear);if(cameraOverlay&&!cameraSequence.empty()){std::lock_guard<std::mutex> lock(gpu.mutex);gpu.context->CopyResource(surface.color.p,cameraComposite.p);}post().begin(surface.width(),surface.height(),value.viewport,value.bloom,value.clear,value.transmission,value.postProcess,rasterReady?value.screenEffects:std::nullopt);transmissionReady=false;if(!value.transmission)releaseTransmission();draws_=shadowDraws_=0;
         if(value.viewportClear){if(!background.vertices.p)background=createMesh({{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}},{0,1,2,0,2,3});SceneMaterial fill;fill.color=*value.viewportClear;fill.unlit=true;fill.toneMapped=false;fill.depthTest=fill.depthWrite=false;const auto vp=frame.viewProjection;frame.viewProjection=identity;draw(background,identity,identity,fill);frame.viewProjection=vp;}
     }
     void draw(const Mesh& mesh,const Matrix& world,const Matrix& normal,const SceneMaterial& material={},const std::array<const Texture*,6>& maps={},const std::array<std::uint32_t,6>& sampling={},std::uint32_t first=0,std::uint32_t count=0,const Program* program=nullptr,const std::vector<const Texture*>& programMaps={},const std::vector<std::uint32_t>& programSampling={},const Instances* instances=nullptr,const Deformation* deformation=nullptr,const Bindings2D* twoD=nullptr,const std::array<ProbeBinding,2>* probeBindings=nullptr,const Matrix* previousWorld=nullptr,float motionFlag=0,const Texture* lightmap=nullptr,bool globalProbes=false){
@@ -632,10 +633,11 @@ public:
     std::uint64_t particleIndexAllocations() const{return surface.particleIndexAllocations();}std::uint64_t particleSortPasses() const{return surface.particleSortPasses();}std::uint64_t particleCountReadbacks() const{return surface.particleCountReadbacks();}
     void resize(std::uint32_t width,std::uint32_t height){if(width!=surface.width()||height!=surface.height())releasePostProcess();surface.resize(width,height);}
     void finish(){endProbe();end2D();endShadow();post().complete(surface.target.p,frame.exposure,frame.scissor,surface.depth.p,postLookupView.p,geometrySceneView.p,pathEnvironmentView.p,distanceFieldSceneView.p);std::lock_guard<std::mutex> lock(gpu.mutex);finishTiming();gpu.context->PSSetShader(nullptr,nullptr,0);gpu.context->VSSetShader(nullptr,nullptr,0);ID3D11Buffer* buffer=nullptr;UINT stride=0,offset=0;gpu.context->IASetVertexBuffers(0,1,&buffer,&stride,&offset);gpu.context->IASetIndexBuffer(nullptr,DXGI_FORMAT_R32_UINT,0);}
-    void releaseCameraViews(){cameraBloom=nullptr;cameraBlooms.clear();cameraCompositeTarget={};cameraComposite={};cameraSequence.clear();cameraIndex=0;cameraWidth=cameraHeight=0;}
+    void releaseCameraViews(){cameraPolygon.clear();cameraOverlay=false;cameraMaskSource={};cameraMaskView={};cameraBloom=nullptr;cameraBlooms.clear();cameraCompositeTarget={};cameraComposite={};cameraSequence.clear();cameraIndex=0;cameraWidth=cameraHeight=0;}
     std::uint64_t cameraViewBytes()const{std::uint64_t bytes=std::uint64_t(cameraWidth)*cameraHeight*4;for(const auto& entry:cameraBlooms)bytes+=entry.second->textureBytes();return bytes;}
-    void selectCameraView(const std::vector<std::string>& ids,const std::string& id,std::size_t index,const std::array<float,4>& rect){
+    void selectCameraView(const std::vector<std::string>& ids,const std::string& id,std::size_t index,const std::array<float,4>& rect,const std::vector<std::array<float,2>>& polygon={},bool overlay=false){
       if(ids.empty()){releaseCameraViews();return;}
+      if(polygon.size()>8||(!polygon.empty()&&polygon.size()<3))throw std::runtime_error("Camera view polygon invalid");for(const auto& p:polygon)if(!std::isfinite(p[0])||!std::isfinite(p[1])||p[0]<-.01f||p[1]<-.01f||p[0]>surface.width()+.01f||p[1]>surface.height()+.01f)throw std::runtime_error("Camera view polygon invalid");
       if(index>=ids.size()||ids[index]!=id||std::set<std::string>(ids.begin(),ids.end()).size()!=ids.size()||!finite(rect)||rect[0]<0||rect[1]<0||rect[2]<1||rect[3]<1||rect[0]+rect[2]>surface.width()+.01f||rect[1]+rect[3]>surface.height()+.01f)throw std::runtime_error("Camera view bounds or sequence invalid");
       if(index==0){cameraSequence=ids;cameraIndex=0;for(auto it=cameraBlooms.begin();it!=cameraBlooms.end();)if(std::find(ids.begin(),ids.end(),it->first)==ids.end())it=cameraBlooms.erase(it);else ++it;
         std::lock_guard<std::mutex> lock(gpu.mutex);if(cameraWidth!=surface.width()||cameraHeight!=surface.height()){cameraCompositeTarget={};cameraComposite={};D3D11_TEXTURE2D_DESC d{};surface.color->GetDesc(&d);detail::check(gpu.device->CreateTexture2D(&d,nullptr,&cameraComposite.p),"Camera composition texture");detail::check(gpu.device->CreateRenderTargetView(cameraComposite.p,nullptr,&cameraCompositeTarget.p),"Camera composition target");cameraWidth=d.Width;cameraHeight=d.Height;}
@@ -643,10 +645,39 @@ public:
       }
       if(cameraSequence!=ids||cameraIndex!=index||cameraWidth!=surface.width()||cameraHeight!=surface.height())throw std::runtime_error("Camera view order invalid");
       auto& pass=cameraBlooms[id];if(!pass){pass=std::make_unique<BloomPass>(gpu);pass->setAsyncShaderPreparation(asyncCameraShaders);}cameraBloom=pass.get();
-      cameraRect={UINT(std::lround(rect[0])),UINT(std::lround(rect[1])),UINT(std::lround(rect[0]+rect[2])),UINT(std::lround(rect[1]+rect[3]))};
+      cameraRect={UINT(std::lround(rect[0])),UINT(std::lround(rect[1])),UINT(std::lround(rect[0]+rect[2])),UINT(std::lround(rect[1]+rect[3]))};cameraPolygon=polygon;cameraOverlay=overlay;
+    }
+    // Polygon camera view: copies the view's pixels inside the convex polygon (pixel coordinates) into the composite.
+    void cameraMaskCopy(){
+      if(!cameraMaskPixel.p){
+        static const std::string code=R"hlsl(
+Texture2D<float4> src : register(t0);
+cbuffer Mask : register(b0) { float4 info; float4 corners[4]; };
+float4 VS(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2,-2) + float2(-1,1), 0, 1); }
+float4 PS(float4 pixel : SV_Position) : SV_Target {
+    uint n = uint(info.x);
+    float2 q[8] = { corners[0].xy, corners[0].zw, corners[1].xy, corners[1].zw, corners[2].xy, corners[2].zw, corners[3].xy, corners[3].zw };
+    [unroll] for (uint i = 0; i < 8; i++) if (i < n) { float2 a = q[i], b = i + 1 < n ? q[(i + 1) & 7] : q[0]; if (((b.x - a.x) * (pixel.y - a.y) - (b.y - a.y) * (pixel.x - a.x)) * info.y < 0) discard; }
+    return src.Load(int3(int2(pixel.xy), 0));
+}
+)hlsl";
+        detail::ShaderBytecodeCompiler::create(code,"HBCameraMask","VS","vs_5_0",[&](const void* bytes,std::size_t size){return gpu.device->CreateVertexShader(bytes,size,nullptr,&cameraMaskVertex.p);});
+        detail::ShaderBytecodeCompiler::create(code,"HBCameraMask","PS","ps_5_0",[&](const void* bytes,std::size_t size){return gpu.device->CreatePixelShader(bytes,size,nullptr,&cameraMaskPixel.p);});
+        D3D11_BUFFER_DESC cb{};cb.ByteWidth=80;cb.Usage=D3D11_USAGE_DYNAMIC;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;cb.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;detail::check(gpu.device->CreateBuffer(&cb,nullptr,&cameraMaskConstants.p),"Camera mask constants");
+      }
+      if(!cameraMaskSource.p){D3D11_TEXTURE2D_DESC d{};surface.color->GetDesc(&d);d.BindFlags=D3D11_BIND_SHADER_RESOURCE;detail::check(gpu.device->CreateTexture2D(&d,nullptr,&cameraMaskSource.p),"Camera mask source");detail::check(gpu.device->CreateShaderResourceView(cameraMaskSource.p,nullptr,&cameraMaskView.p),"Camera mask view");}
+      float constants[20]{};constants[0]=float(cameraPolygon.size());float area=0;
+      for(std::size_t i=0;i<cameraPolygon.size();i++){const auto& a=cameraPolygon[i];const auto& b=cameraPolygon[(i+1)%cameraPolygon.size()];area+=a[0]*b[1]-b[0]*a[1];constants[4+2*i]=a[0];constants[5+2*i]=a[1];}
+      constants[1]=area<0?-1.f:1.f;
+      auto* c=gpu.context.p;c->OMSetRenderTargets(0,nullptr,nullptr);c->CopyResource(cameraMaskSource.p,surface.color.p);
+      D3D11_MAPPED_SUBRESOURCE mapped{};detail::check(c->Map(cameraMaskConstants.p,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"Camera mask constants");std::memcpy(mapped.pData,constants,sizeof(constants));c->Unmap(cameraMaskConstants.p,0);
+      const D3D11_VIEWPORT viewport{0,0,float(surface.width()),float(surface.height()),0,1};const D3D11_RECT scissor{LONG(cameraRect[0]),LONG(cameraRect[1]),LONG(cameraRect[2]),LONG(cameraRect[3])};
+      c->OMSetRenderTargets(1,&cameraCompositeTarget.p,nullptr);c->OMSetBlendState(nullptr,nullptr,UINT_MAX);c->OMSetDepthStencilState(nullptr,0);c->RSSetState(rasters[2].p);c->RSSetViewports(1,&viewport);c->RSSetScissorRects(1,&scissor);
+      c->IASetInputLayout(nullptr);c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);c->VSSetShader(cameraMaskVertex.p,nullptr,0);c->PSSetShader(cameraMaskPixel.p,nullptr,0);c->PSSetConstantBuffers(0,1,&cameraMaskConstants.p);c->PSSetShaderResources(0,1,&cameraMaskView.p);c->Draw(3,0);
+      ID3D11ShaderResourceView* none=nullptr;c->PSSetShaderResources(0,1,&none);c->OMSetRenderTargets(0,nullptr,nullptr);
     }
     bool present(std::uint32_t interval=0){finish();if(!cameraSequence.empty()){
-      {std::lock_guard<std::mutex> lock(gpu.mutex);gpu.context->OMSetRenderTargets(0,nullptr,nullptr);const D3D11_BOX region{cameraRect[0],cameraRect[1],0,cameraRect[2],cameraRect[3],1};gpu.context->CopySubresourceRegion(cameraComposite.p,0,region.left,region.top,0,surface.color.p,0,&region);++cameraIndex;if(cameraIndex<cameraSequence.size())return false;gpu.context->CopyResource(surface.color.p,cameraComposite.p);}
+      {std::lock_guard<std::mutex> lock(gpu.mutex);gpu.context->OMSetRenderTargets(0,nullptr,nullptr);if(!cameraPolygon.empty())cameraMaskCopy();else{const D3D11_BOX region{cameraRect[0],cameraRect[1],0,cameraRect[2],cameraRect[3],1};gpu.context->CopySubresourceRegion(cameraComposite.p,0,region.left,region.top,0,surface.color.p,0,&region);}++cameraIndex;if(cameraIndex<cameraSequence.size())return false;gpu.context->CopyResource(surface.color.p,cameraComposite.p);}
       cameraSequence.clear();cameraIndex=0;
     }return surface.present(interval);}
     std::vector<std::uint8_t> readPixels(){finish();return surface.readPixels();}

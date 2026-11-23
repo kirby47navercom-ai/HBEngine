@@ -1,5 +1,5 @@
 import {OrthographicCamera,PerspectiveCamera,Vector3,Vector4,Color} from 'three';
-import {enabledComponent} from './scene-components.js';
+import {enabledComponent,validScreenPolygon} from './scene-components.js';
 import {objectsWhere} from './object-revision.js';
 // Camera candidates per object list (objects without a component list, or with a Camera component): a filtered list
 // (object-revision.js) that re-tests only announced objects; the loop reads only these.
@@ -16,8 +16,10 @@ export function pixelPerfectViewport(width,height,p,pixelRatio=1){
   return {x:Math.floor((width-w)/2)/pixelRatio,y:Math.floor((height-h)/2)/pixelRatio,width:w/pixelRatio,height:h/pixelRatio,aspect:nativeWidth/nativeHeight,scale,ppu,cssWidth,cssHeight,pixelRatio};
 }
 export const cameraScreenRegions={full:[0,0,1,1],left:[0,0,.5,1],right:[.5,0,.5,1],top:[0,0,1,.5],bottom:[0,.5,1,.5],topRight:[.67,.02,.31,.31],bottomRight:[.67,.67,.31,.31]};
+// Polygon region: the camera projects into the polygon's bounding box; only the polygon is shown.
+export function cameraScreenPolygon(p){return p.screenOutput&&p.screenRegion==='polygon'&&validScreenPolygon(p.screenPolygon)?p.screenPolygon:null;}
 export function cameraScreenRegion(p){
-  if(!p.screenOutput)return [0,0,1,1];if(p.screenRegion!=='custom')return cameraScreenRegions[p.screenRegion]||cameraScreenRegions.full;
+  if(!p.screenOutput)return [0,0,1,1];const polygon=cameraScreenPolygon(p);if(polygon){const xs=polygon.map(q=>q[0]),ys=polygon.map(q=>q[1]),x=Math.min(...xs),y=Math.min(...ys);return [x,y,Math.max(.001,Math.max(...xs)-x),Math.max(.001,Math.max(...ys)-y)];}if(p.screenRegion==='polygon')return cameraScreenRegions.full;if(p.screenRegion!=='custom')return cameraScreenRegions[p.screenRegion]||cameraScreenRegions.full;
   const x=Math.min(.999,Math.max(0,p.screenX??0)),y=Math.min(.999,Math.max(0,p.screenY??0));return [x,y,Math.max(.001,Math.min(1-x,p.screenWidth??1)),Math.max(.001,Math.min(1-y,p.screenHeight??1))];
 }
 export function cameraScreenRect(region,width,height,ratio=1){const [x,y,w,h]=region,left=Math.round(x*width*ratio),top=Math.round(y*height*ratio),right=Math.round((x+w)*width*ratio),bottom=Math.round((y+h)*height*ratio);return {x:left/ratio,y:height-bottom/ratio,width:Math.max(1,right-left)/ratio,height:Math.max(1,bottom-top)/ratio};}
@@ -46,8 +48,8 @@ export function selectGameCamera(objects,size,override,current,{single=false}={}
   if(!selected&&!override)selected=entries.find(e=>e.properties.screenOutput);if(!selected)return null;
   const outputs=single?[selected]:entries.filter(e=>e===selected||e.properties.screenOutput);
   if(single||outputs.length===1&&!selected.properties.screenOutput)return prepareCamera(selected,size,current);
-  outputs.sort((a,b)=>(a.properties.screenOrder||0)-(b.properties.screenOrder||0)||Number(b===selected)-Number(a===selected));
-  const views=outputs.map(entry=>{const region=cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3]};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region};});
+  outputs.sort((a,b)=>Number(!!a.properties.overlay)-Number(!!b.properties.overlay)||(a.properties.screenOrder||0)-(b.properties.screenOrder||0)||Number(b===selected)-Number(a===selected));
+  const views=outputs.map(entry=>{const region=cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3]};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region,polygon:cameraScreenPolygon(entry.properties),overlay:!!entry.properties.overlay};});
   const primary=views.find(v=>v.id===selected.object.id).camera;Object.defineProperty(primary.userData,'gameViews',{value:views,configurable:true,writable:true});return primary;
 }
 // Editor previews own their projection and world pose; rendering another viewport cannot change them.

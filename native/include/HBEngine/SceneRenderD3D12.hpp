@@ -319,7 +319,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     std::array<std::string,6> stageVariants;
     // Multi-camera: each camera keeps its own temporal post state (exposure, TAA/denoise history), like SceneRenderer's per-camera BloomPass.
     struct CameraState {std::array<Image,2> exposure,history,denoiseHistory;Image denoisePreviousGuide;std::size_t exposureIndex=0,historyIndex=0,filterIndex=0;bool exposureValid=false,historyValid=false,filterValid=false;std::array<float,4> lastFilter{},lastDenoise{},lastLens{},lastGeometryRecords{},lastEye{};std::array<float,16> lastVP{};std::array<std::string,6> stageVariants;};
-    std::map<std::string,CameraState> cameraStates;std::string activeCamera;d3d12::Texture cameraComposite;std::vector<std::string> cameraSequence;std::size_t cameraIndex=0;std::array<UINT,4> cameraRect{};std::vector<Image> hizLevels;Image hizAtlas;std::array<UINT,2> hizSize{};std::array<D3D12_CPU_DESCRIPTOR_HANDLE,4> nullTargets{};
+    std::map<std::string,CameraState> cameraStates;std::string activeCamera;d3d12::Texture cameraComposite;std::vector<std::string> cameraSequence;std::size_t cameraIndex=0;std::array<UINT,4> cameraRect{};std::vector<std::array<float,2>> cameraPolygon;bool cameraOverlay=false;Com<ID3D12RootSignature> cameraMaskRoot;Com<ID3D12PipelineState> cameraMaskPipeline;std::vector<Image> hizLevels;Image hizAtlas;std::array<UINT,2> hizSize{};std::array<D3D12_CPU_DESCRIPTOR_HANDLE,4> nullTargets{};
     const Texture *geometryScene=nullptr,*pathEnvironment=nullptr,*distanceField=nullptr;
     // Global probe atlas: t50 image, t51 records + spatial index, t52 SH. ponytail: any change rebuilds the whole atlas; port DX11's incremental paths if profiling asks.
     d3d12::Texture atlasImage;Buffer atlasTable,atlasSH;D3D12_CPU_DESCRIPTOR_HANDLE atlasView{},atlasTableView{},atlasSHView{};UINT atlasCount=0;bool atlasInfluence=false;
@@ -1090,6 +1090,8 @@ public:
         frame=value;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
         gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
         gpu.list->ClearRenderTargetView(color.rtv,frame.clear.data(),0,nullptr);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);tilesActive=false;uploadFrame();
+        // Overlay camera view (Unity camera stack): draws over the views composed so far instead of the clear color.
+        if(cameraOverlay&&!cameraSequence.empty()){gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(color,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(color.get(),cameraComposite.get());gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);}
         transmissionReady=false;if(!value.transmission)releaseTransmission();hdrPending=false;
         // BloomPass::begin: HDR target when bloom, transmission or post processing is requested.
         post=value.postProcess.value_or(ScenePostProcess{});
@@ -1207,28 +1209,60 @@ public:
     void useCamera(const std::string& id){if(id==activeCamera)return;swapCamera(cameraStates[activeCamera]);activeCamera=id;swapCamera(cameraStates[id]);cameraStates.erase(id);}
     void releaseCamera(CameraState& c){for(auto* a:{&c.exposure,&c.history,&c.denoiseHistory})for(auto& i:*a)release(i);release(c.denoisePreviousGuide);}
     static std::uint64_t cameraBytes(const CameraState& c){std::uint64_t n=0;for(const auto* a:{&c.exposure,&c.history,&c.denoiseHistory})for(const auto& i:*a)n+=std::uint64_t(i.texture.width)*i.texture.height*8;return n+std::uint64_t(c.denoisePreviousGuide.texture.width)*c.denoisePreviousGuide.texture.height*8;}
+    // Polygon camera view: copies the view's pixels inside the convex polygon (pixel coordinates) into the composite.
+    void cameraMaskCopy(){
+        if(!cameraMaskPipeline.p){
+            static constexpr auto code=R"hlsl(
+Texture2D<float4> src : register(t0);
+cbuffer Mask : register(b0) { float4 info; float4 corners[4]; };
+float4 VS(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2,-2) + float2(-1,1), 0, 1); }
+float4 PS(float4 pixel : SV_Position) : SV_Target {
+    uint n = uint(info.x);
+    float2 q[8] = { corners[0].xy, corners[0].zw, corners[1].xy, corners[1].zw, corners[2].xy, corners[2].zw, corners[3].xy, corners[3].zw };
+    [unroll] for (uint i = 0; i < 8; i++) if (i < n) { float2 a = q[i], b = i + 1 < n ? q[(i + 1) & 7] : q[0]; if (((b.x - a.x) * (pixel.y - a.y) - (b.y - a.y) * (pixel.x - a.x)) * info.y < 0) discard; }
+    return src.Load(int3(int2(pixel.xy), 0));
+}
+)hlsl";
+            const D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
+            D3D12_ROOT_PARAMETER params[2]{};params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[0].DescriptorTable={1,&range};params[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+            params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[1].Constants={0,0,20};params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+            D3D12_ROOT_SIGNATURE_DESC rootDesc{};rootDesc.NumParameters=2;rootDesc.pParameters=params;cameraMaskRoot=gpu.rootSignature(rootDesc);
+            const auto vs=Device::shader(code,"HBCameraMask","VS","vs_5_0"),ps=Device::shader(code,"HBCameraMask","PS","ps_5_0");
+            auto desc=Device::defaults(cameraMaskRoot.p,vs,ps,cameraComposite.format);desc.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;desc.DepthStencilState.DepthEnable=FALSE;desc.DSVFormat=DXGI_FORMAT_UNKNOWN;
+            cameraMaskPipeline=gpu.pipeline(desc);
+        }
+        float constants[20]{};constants[0]=float(cameraPolygon.size());float area=0;
+        for(std::size_t i=0;i<cameraPolygon.size();i++){const auto& a=cameraPolygon[i];const auto& b=cameraPolygon[(i+1)%cameraPolygon.size()];area+=a[0]*b[1]-b[0]*a[1];constants[4+2*i]=a[0];constants[5+2*i]=a[1];}
+        constants[1]=area<0?-1.f:1.f;
+        auto table=gpu.table(1);gpu.device->CreateShaderResourceView(color.get(),nullptr,table.cpuAt(0));gpu.transition(color,readable);gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto* list=gpu.list.p;const D3D12_VIEWPORT viewport{0,0,float(surfaceWidth),float(surfaceHeight),0,1};const D3D12_RECT scissor{LONG(cameraRect[0]),LONG(cameraRect[1]),LONG(cameraRect[2]),LONG(cameraRect[3])};
+        list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);list->OMSetRenderTargets(1,&cameraComposite.rtv,FALSE,nullptr);
+        list->SetGraphicsRootSignature(cameraMaskRoot.p);list->SetGraphicsRootDescriptorTable(0,table.gpu);list->SetGraphicsRoot32BitConstants(1,20,constants,0);
+        list->SetPipelineState(cameraMaskPipeline.p);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);gpu.keep(color.get());
+    }
 public:
-    void releaseCameraViews(){useCamera("");for(auto& entry:cameraStates)releaseCamera(entry.second);cameraStates.clear();if(cameraComposite.value.p)gpu.release(cameraComposite);cameraComposite={};cameraSequence.clear();cameraIndex=0;}
+    void releaseCameraViews(){useCamera("");cameraPolygon.clear();cameraOverlay=false;for(auto& entry:cameraStates)releaseCamera(entry.second);cameraStates.clear();if(cameraComposite.value.p)gpu.release(cameraComposite);cameraComposite={};cameraSequence.clear();cameraIndex=0;}
     std::uint64_t cameraViewBytes()const{std::uint64_t bytes=std::uint64_t(cameraComposite.width)*cameraComposite.height*4;for(const auto& entry:cameraStates)if(!entry.first.empty())bytes+=cameraBytes(entry.second);
         if(!activeCamera.empty()){const auto image=[](const Image& i){return std::uint64_t(i.texture.width)*i.texture.height*8;};for(const auto* a:{&exposureImages,&history,&denoiseHistory})for(const auto& i:*a)bytes+=image(i);bytes+=image(denoisePreviousGuide);}return bytes;}
     // Same contract as SceneRenderer::selectCameraView: views render in order, each copies its rect into a composite shown after the last.
-    void selectCameraView(const std::vector<std::string>& ids,const std::string& id,std::size_t index,const std::array<float,4>& rect){
+    void selectCameraView(const std::vector<std::string>& ids,const std::string& id,std::size_t index,const std::array<float,4>& rect,const std::vector<std::array<float,2>>& polygon={},bool overlay=false){
         if(ids.empty()){releaseCameraViews();return;}
+        if(polygon.size()>8||(!polygon.empty()&&polygon.size()<3))throw std::runtime_error("Camera view polygon invalid");for(const auto& p:polygon)if(!std::isfinite(p[0])||!std::isfinite(p[1])||p[0]<-.01f||p[1]<-.01f||p[0]>surfaceWidth+.01f||p[1]>surfaceHeight+.01f)throw std::runtime_error("Camera view polygon invalid");
         if(index>=ids.size()||ids[index]!=id||std::set<std::string>(ids.begin(),ids.end()).size()!=ids.size()||!SceneRenderer::finite(rect)||rect[0]<0||rect[1]<0||rect[2]<1||rect[3]<1||rect[0]+rect[2]>surfaceWidth+.01f||rect[1]+rect[3]>surfaceHeight+.01f)throw std::runtime_error("Camera view bounds or sequence invalid");
         if(index==0){cameraSequence=ids;cameraIndex=0;useCamera("");for(auto it=cameraStates.begin();it!=cameraStates.end();)if(!it->first.empty()&&std::find(ids.begin(),ids.end(),it->first)==ids.end()){releaseCamera(it->second);it=cameraStates.erase(it);}else ++it;
             record();if(cameraComposite.width!=surfaceWidth||cameraComposite.height!=surfaceHeight){if(cameraComposite.value.p)gpu.release(cameraComposite);cameraComposite=gpu.renderTarget(surfaceWidth,surfaceHeight,DXGI_FORMAT_R8G8B8A8_UNORM);}
             gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_RENDER_TARGET);const float black[4]={0,0,0,1};gpu.list->ClearRenderTargetView(cameraComposite.rtv,black,0,nullptr);
         }
         if(cameraSequence!=ids||cameraIndex!=index||cameraComposite.width!=surfaceWidth||cameraComposite.height!=surfaceHeight)throw std::runtime_error("Camera view order invalid");
-        useCamera(id);cameraRect={UINT(std::lround(rect[0])),UINT(std::lround(rect[1])),UINT(std::lround(rect[0]+rect[2])),UINT(std::lround(rect[1]+rect[3]))};
+        useCamera(id);cameraRect={UINT(std::lround(rect[0])),UINT(std::lround(rect[1])),UINT(std::lround(rect[0]+rect[2])),UINT(std::lround(rect[1]+rect[3]))};cameraPolygon=polygon;cameraOverlay=overlay;
     }
     // Copies the final image to the window back buffer, submits the frame and presents. Without a window it only submits.
     // With camera views, every view but the last only submits; the last shows the composite.
     bool present(std::uint32_t interval=0,bool allowTearing=false){
         finish();if(!cameraSequence.empty()){
-            gpu.transition(color,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_COPY_DEST);
+            if(!cameraPolygon.empty())cameraMaskCopy();else{gpu.transition(color,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION to{},from{};to.pResource=cameraComposite.get();from.pResource=color.get();to.Type=from.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;const D3D12_BOX box{cameraRect[0],cameraRect[1],0,cameraRect[2],cameraRect[3],1};
-            gpu.list->CopyTextureRegion(&to,cameraRect[0],cameraRect[1],0,&from,&box);++cameraIndex;
+            gpu.list->CopyTextureRegion(&to,cameraRect[0],cameraRect[1],0,&from,&box);}++cameraIndex;
             if(cameraIndex<cameraSequence.size()){gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);closeTiming();gpu.end();begun=false;return false;}
             gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(color,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(color.get(),cameraComposite.get());gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);
             cameraSequence.clear();cameraIndex=0;
