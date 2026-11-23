@@ -676,10 +676,57 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
       c->IASetInputLayout(nullptr);c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);c->VSSetShader(cameraMaskVertex.p,nullptr,0);c->PSSetShader(cameraMaskPixel.p,nullptr,0);c->PSSetConstantBuffers(0,1,&cameraMaskConstants.p);c->PSSetShaderResources(0,1,&cameraMaskView.p);c->Draw(3,0);
       ID3D11ShaderResourceView* none=nullptr;c->PSSetShaderResources(0,1,&none);c->OMSetRenderTargets(0,nullptr,nullptr);
     }
+    // Screen fracture (same contract as the D3D12 renderer): one copy of the frame per id, animate draws 288 triangle shards.
+    int fracturePhase=0;std::uint64_t fractureId=0,fractureCaptured=0,fractureCopies_=0;float fractureTime=0;
+    detail::Com<ID3D11Texture2D> fractureImage;detail::Com<ID3D11ShaderResourceView> fractureView;detail::Com<ID3D11VertexShader> fractureVertex;detail::Com<ID3D11PixelShader> fracturePixel;detail::Com<ID3D11Buffer> fractureConstants;
+    void releaseFracture(){fractureImage={};fractureView={};fractureCaptured=0;}
+    void fracturePass(){
+      if(!fracturePhase){if(fractureImage.p)releaseFracture();return;}
+      D3D11_TEXTURE2D_DESC d{};surface.color->GetDesc(&d);
+      if(fractureImage.p){D3D11_TEXTURE2D_DESC c{};fractureImage->GetDesc(&c);if(c.Width!=d.Width||c.Height!=d.Height)releaseFracture();}
+      std::lock_guard<std::mutex> lock(gpu.mutex);auto* c=gpu.context.p;c->OMSetRenderTargets(0,nullptr,nullptr);
+      if(fractureCaptured!=fractureId){
+        if(!fractureImage.p){auto copy=d;copy.BindFlags=D3D11_BIND_SHADER_RESOURCE;detail::check(gpu.device->CreateTexture2D(&copy,nullptr,&fractureImage.p),"Screen fracture image");detail::check(gpu.device->CreateShaderResourceView(fractureImage.p,nullptr,&fractureView.p),"Screen fracture view");}
+        c->CopyResource(fractureImage.p,surface.color.p);fractureCaptured=fractureId;++fractureCopies_;
+      }
+      if(fracturePhase!=2)return;
+      if(!fracturePixel.p){
+        static const std::string code=R"hlsl(
+Texture2D<float4> src : register(t0);
+cbuffer Fracture : register(b0) { float4 info; };
+struct O { float4 p : SV_Position; float2 uv : TEXCOORD; };
+float N(uint n) { n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15; return float(n & 65535u) / 65535.0; }
+float2 G(int x, int y) { float jx = (x == 0 || x == 16) ? 0 : (N(uint(x + y * 31)) - .5) * .6, jy = (y == 0 || y == 9) ? 0 : (N(uint(x * 71 + y)) - .5) * .6; return float2((x + jx) / 16.0, (y + jy) / 9.0); }
+O VS(uint id : SV_VertexID) {
+    uint tri = id / 3, k = id % 3, cell = tri / 2, lower = tri % 2; int x = int(cell % 16), y = int(cell / 16);
+    float2 a = G(x, y), b = lower ? G(x + 1, y + 1) : G(x + 1, y), c = lower ? G(x, y + 1) : G(x + 1, y + 1), m = (a + b + c) / 3;
+    uint index = tri + 1; float r = N(index * 17), delay = r * .1, q = saturate((info.x - delay) / (1 - delay)), angle = (r - .5) * q * 8, cs = cos(angle), sn = sin(angle), scale = 1 - q * .85;
+    float dx = (m.x - .5) * (q * 1.8 + q * q * 2) + (N(index * 41) - .5) * q * .7, dy = (m.y - .5) * q * 1.5 + q * q * (1.2 + r * 2);
+    float2 p = k == 0 ? a : k == 1 ? b : c; float px = (p.x - m.x) * info.y, py = p.y - m.y;
+    O o; o.p = float4(2 * (m.x + dx + (px * cs - py * sn) * scale / info.y) - 1, 1 - 2 * (m.y + dy + (px * sn + py * cs) * scale), 0, 1); o.uv = p; return o;
+}
+float4 PS(O i) : SV_Target { return src.Load(int3(min(int2(i.uv * info.zw), int2(info.zw) - 1), 0)); }
+)hlsl";
+        detail::ShaderBytecodeCompiler::create(code,"HBScreenFracture","VS","vs_5_0",[&](const void* bytes,std::size_t size){return gpu.device->CreateVertexShader(bytes,size,nullptr,&fractureVertex.p);});
+        detail::ShaderBytecodeCompiler::create(code,"HBScreenFracture","PS","ps_5_0",[&](const void* bytes,std::size_t size){return gpu.device->CreatePixelShader(bytes,size,nullptr,&fracturePixel.p);});
+        D3D11_BUFFER_DESC cb{};cb.ByteWidth=16;cb.Usage=D3D11_USAGE_DYNAMIC;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;cb.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;detail::check(gpu.device->CreateBuffer(&cb,nullptr,&fractureConstants.p),"Screen fracture constants");
+      }
+      const float constants[4]={fractureTime,float(d.Width)/float(d.Height),float(d.Width),float(d.Height)};
+      D3D11_MAPPED_SUBRESOURCE mapped{};detail::check(c->Map(fractureConstants.p,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"Screen fracture constants");std::memcpy(mapped.pData,constants,sizeof(constants));c->Unmap(fractureConstants.p,0);
+      const float black[4]={0,0,0,1};c->ClearRenderTargetView(surface.target.p,black);
+      const D3D11_VIEWPORT viewport{0,0,float(d.Width),float(d.Height),0,1};const D3D11_RECT scissor{0,0,LONG(d.Width),LONG(d.Height)};
+      c->OMSetRenderTargets(1,&surface.target.p,nullptr);c->OMSetBlendState(nullptr,nullptr,UINT_MAX);c->OMSetDepthStencilState(nullptr,0);c->RSSetState(rasters[2].p);c->RSSetViewports(1,&viewport);c->RSSetScissorRects(1,&scissor);
+      c->IASetInputLayout(nullptr);c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);c->VSSetShader(fractureVertex.p,nullptr,0);c->PSSetShader(fracturePixel.p,nullptr,0);c->VSSetConstantBuffers(0,1,&fractureConstants.p);c->PSSetConstantBuffers(0,1,&fractureConstants.p);c->PSSetShaderResources(0,1,&fractureView.p);c->Draw(16*9*2*3,0);
+      ID3D11ShaderResourceView* none=nullptr;c->PSSetShaderResources(0,1,&none);c->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+public:
+    // phase 0 off, 1 capture, 2 animate; progress = animation time / duration (0–1).
+    void setScreenFracture(int phase,std::uint64_t id,float progress){if(phase<0||phase>2||(phase&&!id)||!std::isfinite(progress))throw std::runtime_error("Screen fracture invalid");fracturePhase=phase;fractureId=id;fractureTime=std::clamp(progress,0.f,1.f);}
+    std::uint64_t fractureCopies()const{return fractureCopies_;}
     bool present(std::uint32_t interval=0){finish();if(!cameraSequence.empty()){
       {std::lock_guard<std::mutex> lock(gpu.mutex);gpu.context->OMSetRenderTargets(0,nullptr,nullptr);if(!cameraPolygon.empty())cameraMaskCopy();else{const D3D11_BOX region{cameraRect[0],cameraRect[1],0,cameraRect[2],cameraRect[3],1};gpu.context->CopySubresourceRegion(cameraComposite.p,0,region.left,region.top,0,surface.color.p,0,&region);}++cameraIndex;if(cameraIndex<cameraSequence.size())return false;gpu.context->CopyResource(surface.color.p,cameraComposite.p);}
       cameraSequence.clear();cameraIndex=0;
-    }return surface.present(interval);}
+    }fracturePass();return surface.present(interval);}
     std::vector<std::uint8_t> readPixels(){finish();return surface.readPixels();}
     std::uint32_t width() const{return surface.width();}std::uint32_t height() const{return surface.height();}
     std::uint64_t draws() const{return draws_;}std::uint64_t uploads() const{return uploads_;}std::uint64_t meshUpdates() const{return meshUpdates_;}std::uint64_t meshUpdateBytes() const{return meshUpdateBytes_;}std::uint64_t textureRegionUpdates() const{return textureRegionUpdates_;}std::uint64_t textureRegionUpdateBytes() const{return textureRegionUpdateBytes_;}std::uint64_t raySceneUpdates() const{return raySceneUpdates_;}std::uint64_t raySceneUpdateBytes() const{return raySceneUpdateBytes_;}std::uint64_t presents() const{return surface.presents();}std::uint64_t captures() const{return surface.captures();}
@@ -698,7 +745,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
     void setGeometryScene(const Texture* value){if(value&&(value->owner!=gpu.device.p||value->layers!=1||!value->width||!value->height))throw std::runtime_error("Geometry GI texture invalid");if(value){D3D11_SHADER_RESOURCE_VIEW_DESC d{};value->view->GetDesc(&d);if(d.ViewDimension!=D3D11_SRV_DIMENSION_TEXTURE2D||d.Format!=DXGI_FORMAT_R32G32B32A32_FLOAT)throw std::runtime_error("Geometry GI format invalid");}if(geometrySceneView.p==(value?value->view.p:nullptr))return;detail::Com<ID3D11ShaderResourceView> next;if(value){next.p=value->view.p;next.p->AddRef();}geometrySceneView=std::move(next);}
     void setPostLookup(const Texture* value){if(value&&(value->owner!=gpu.device.p||value->layers!=1||value->height<2||value->height>64||value->width!=value->height*value->height))throw std::runtime_error("Post lookup texture owner/dimensions invalid");postLookupSize=value?value->height:0;if(postLookupView.p==(value?value->view.p:nullptr))return;detail::Com<ID3D11ShaderResourceView> next;if(value){next.p=value->view.p;next.p->AddRef();}postLookupView=std::move(next);}
     void setDistanceFieldScene(const Texture* value){if(value&&(value->owner!=gpu.device.p||value->layers!=1||!value->width||!value->height))throw std::runtime_error("Distance field texture invalid");if(value){D3D11_SHADER_RESOURCE_VIEW_DESC d{};value->view->GetDesc(&d);if(d.ViewDimension!=D3D11_SRV_DIMENSION_TEXTURE2D||d.Format!=DXGI_FORMAT_R32G32B32A32_FLOAT)throw std::runtime_error("Distance field format invalid");}if(distanceFieldSceneView.p==(value?value->view.p:nullptr))return;detail::Com<ID3D11ShaderResourceView> next;if(value){next.p=value->view.p;next.p->AddRef();}distanceFieldSceneView=std::move(next);}
-    void releasePostProcess(){releaseCameraViews();distanceFieldSceneView={};pathEnvironmentView={};geometrySceneView={};postLookupView={};postLookupSize=0;releaseTransmission();post().release();}
+    void releasePostProcess(){releaseFracture();releaseCameraViews();distanceFieldSceneView={};pathEnvironmentView={};geometrySceneView={};postLookupView={};postLookupSize=0;releaseTransmission();post().release();}
     std::array<std::uint64_t,9> shaderCompilationInfo()const{return post().compilationInfo();}
     void setAsyncShaderPreparation(bool value){asyncCameraShaders=value;for(auto& entry:cameraBlooms)entry.second->setAsyncShaderPreparation(value);post().setAsyncShaderPreparation(value);lightTiles.setAsyncPreparation(value);probes.setAsyncPreparation(value);}
     auto shaderPreparationInfo()const{auto result=bloom.shaderPreparationInfo();bool ready=!result.enabled||result.ready;for(const auto& entry:cameraBlooms){const auto info=entry.second->shaderPreparationInfo();result.enabled=result.enabled||info.enabled;result.pending=result.pending||info.pending;ready=ready&&(!info.enabled||info.ready);result.revision+=info.revision;if(!info.error.empty())result.error=info.error;const unsigned rank[]={0,2,3,1,4};for(std::size_t i=0;i<result.stages.size();++i)if(rank[info.stages[i]]>rank[result.stages[i]])result.stages[i]=info.stages[i];}result.ready=result.enabled&&ready;return result;}

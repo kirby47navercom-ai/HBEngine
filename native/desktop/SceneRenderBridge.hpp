@@ -257,6 +257,7 @@ public:
             if(draw.material.transmission)renderer->captureTransmission();
             drawOne(key,false);
         }
+        {const auto& fracture=data.value("screenFracture",Json());if(fracture.is_object()){const auto phase=fracture.at("phase").get<std::string>();const float duration=fracture.at("duration").get<float>(),time=fracture.at("time").get<float>();if(phase!="capture"&&phase!="animate")throw std::runtime_error("Screen fracture phase invalid");renderer->setScreenFracture(phase=="animate"?2:1,fracture.at("id").get<std::uint64_t>(),duration>0?time/duration:1.f);}else renderer->setScreenFracture(0,0,0);}
         const auto present=[&]{
             if constexpr(std::is_same<Backend,SceneRenderD3D12>::value)renderer->present(interval,data.value("allowTearing",false));
             else renderer->present(interval);

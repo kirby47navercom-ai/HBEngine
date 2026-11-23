@@ -115,3 +115,17 @@ AI 조회는 `hb context "네이티브 반복 타일" --symbol syncSprite --comp
 Windows native 빌드 프로필에서 `nativeGraphicsAPI`를 `auto`(기본), `d3d11`, `d3d12`, `d3d12-11on12`로 선택해요. 같은 선택을 CLI `--graphics-api`로 명시할 수 있어요. `d3d12`는 직접 D3D12 렌더러(`SceneMeshRenderer`, 명령 목록 직접 기록)로 그리고 진단에 `backend:D3D12`, `nativeCommandLists:true`를 표시해요. `d3d12-11on12`는 이전 호환 경로(실제12 장치 위 D3D11On12, `backend:D3D12-11on12`)예요. `auto`는 하드웨어 GPU에서 직접 D3D12를 먼저 시도하고, 실패하면 실패 이유를 `backendFallback`에 남긴 채 D3D11(HW, 다음 WARP)로 이어가요. 값을 정하지 않은 프로필과 새 프로필은 `auto`예요. 이미 `d3d11`을 저장한 프로필은 그대로예요. 실제 게임 FPS 비교는 [D3D12_PORT.md](D3D12_PORT.md) 4-2단계에 있어요.
 
 UI worker와 엔진 main은 이미 분리돼 있고, 이번에는 불변 위젯 가지·입력 행렬·타일 버퍼·업로드 직렬화 비용과 삭제된 UI/월드/렌더러 참조를 줄였어요. 다른 월드가 쓰지 않는 C++ 모듈은 객체/spawn 세계 참조만 비우며, 실행 코드/정적 상태는 유지해요. C++ 종료는 실제 child close와 큐 종료를 기다려요. report에 실행 중 `ui`와 EndPlay 후 `finalUI`를 구분해요. 상세 [NATIVE_RUNTIME_COSTS.md](NATIVE_RUNTIME_COSTS.md).
+
+## 화면 깨짐 (2026-11-24)
+
+게임 상태 `screenFracture`로 지금 화면을 얼려 삼각 조각(16×9×2개)으로 흩어지게 해요. C++은 `Game::SetStateText`로 상태 JSON을 바꾸고, 블루프린트는 게임 상태 노드로 같은 값을 써요.
+
+    {"screenFracture":{"id":1,"phase":"capture","time":0,"duration":1.2}}
+
+- `id`: 1 이상 정수. 같은 id에서는 화면을 한 번만 복사해요. 새 깨짐마다 id를 올려요.
+- `phase`: `capture`는 그 프레임(DirectX 3D 화면과 D3D12의 UI 오버레이 포함)을 복사하고 화면은 평소대로 보여 줘요. `animate`는 복사한 화면을 조각으로 그려요(아직 복사하지 않았으면 그 프레임을 복사). 필드를 지우거나 다른 값이면 꺼지고 복사본을 해제해요.
+- `time`/`duration`: 진행도 = time/duration(0–1). 1에서 조각이 거의 다 화면 밖이고 배경은 검정이에요.
+- 네이티브 실행기는 첫 프레임에 `renderCapabilities.screenFracture = true`를 넣어요. 브라우저 실행에는 없어서 게임이 대체 연출을 고를 수 있어요.
+- 조각 위에 현재 UI는 계속 그려져요. 창 크기가 바뀌면 복사본을 버리고 검정으로 그려요. D3D11 호환 경로의 복사본에는 UI가 들어가지 않아요.
+
+소유자: `SceneRenderD3D12.hpp`/`SceneRender.hpp`의 `setScreenFracture`·`fracturePass`, `SceneRenderBridge.hpp`, `native-scene-renderer.js`의 `hbSetScreenFracture`, `native-game-runner.mjs`. 검사: `tools/check-camera-views-native.mjs`의 fracture 단계(D3D12·D3D11 실제 캡처).

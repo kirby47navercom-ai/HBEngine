@@ -221,6 +221,51 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         list->SetPipelineState(pipeline.p);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(3,1,0,0);
         if(sourceWidth!=targetWidth||sourceHeight!=targetHeight)++upscales_;
     }
+    // Screen fracture: the presented frame (with the UI overlay) is copied once per id; animate draws it as 288 triangle shards.
+    int fracturePhase=0;std::uint64_t fractureId=0,fractureCaptured=0,fractureCopies_=0;float fractureTime=0;d3d12::Texture fractureImage;Com<ID3D12RootSignature> fractureRoot;Com<ID3D12PipelineState> fracturePipeline;
+    void releaseFracture(){if(fractureImage.value.p)gpu.release(fractureImage);fractureImage={};fractureCaptured=0;}
+    void fracturePass(){
+        if(!fracturePhase){if(fractureImage.value.p)releaseFracture();return;}
+        if(fractureImage.value.p&&(fractureImage.width!=surfaceWidth||fractureImage.height!=surfaceHeight))releaseFracture();
+        if(fractureCaptured!=fractureId){
+            if(!fractureImage.value.p)fractureImage=gpu.renderTarget(surfaceWidth,surfaceHeight,color.format);
+            gpu.transition(color,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(fractureImage,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(fractureImage.get(),color.get());gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);
+            drawOverlay(fractureImage,surfaceWidth,surfaceHeight);fractureCaptured=fractureId;++fractureCopies_;
+        }
+        if(fracturePhase!=2)return;
+        if(!fracturePipeline.p){
+            static constexpr auto code=R"hlsl(
+Texture2D<float4> src : register(t0);
+cbuffer Fracture : register(b0) { float4 info; };
+struct O { float4 p : SV_Position; float2 uv : TEXCOORD; };
+float N(uint n) { n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15; return float(n & 65535u) / 65535.0; }
+float2 G(int x, int y) { float jx = (x == 0 || x == 16) ? 0 : (N(uint(x + y * 31)) - .5) * .6, jy = (y == 0 || y == 9) ? 0 : (N(uint(x * 71 + y)) - .5) * .6; return float2((x + jx) / 16.0, (y + jy) / 9.0); }
+O VS(uint id : SV_VertexID) {
+    uint tri = id / 3, k = id % 3, cell = tri / 2, lower = tri % 2; int x = int(cell % 16), y = int(cell / 16);
+    float2 a = G(x, y), b = lower ? G(x + 1, y + 1) : G(x + 1, y), c = lower ? G(x, y + 1) : G(x + 1, y + 1), m = (a + b + c) / 3;
+    uint index = tri + 1; float r = N(index * 17), delay = r * .1, q = saturate((info.x - delay) / (1 - delay)), angle = (r - .5) * q * 8, cs = cos(angle), sn = sin(angle), scale = 1 - q * .85;
+    float dx = (m.x - .5) * (q * 1.8 + q * q * 2) + (N(index * 41) - .5) * q * .7, dy = (m.y - .5) * q * 1.5 + q * q * (1.2 + r * 2);
+    float2 p = k == 0 ? a : k == 1 ? b : c; float px = (p.x - m.x) * info.y, py = p.y - m.y;
+    O o; o.p = float4(2 * (m.x + dx + (px * cs - py * sn) * scale / info.y) - 1, 1 - 2 * (m.y + dy + (px * sn + py * cs) * scale), 0, 1); o.uv = p; return o;
+}
+float4 PS(O i) : SV_Target { return src.Load(int3(min(int2(i.uv * info.zw), int2(info.zw) - 1), 0)); }
+)hlsl";
+            const D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
+            D3D12_ROOT_PARAMETER params[2]{};params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[0].DescriptorTable={1,&range};params[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+            params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[1].Constants={0,0,4};params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+            D3D12_ROOT_SIGNATURE_DESC rootDesc{};rootDesc.NumParameters=2;rootDesc.pParameters=params;fractureRoot=gpu.rootSignature(rootDesc);
+            const auto vs=Device::shader(code,"HBScreenFracture","VS","vs_5_0"),ps=Device::shader(code,"HBScreenFracture","PS","ps_5_0");
+            auto desc=Device::defaults(fractureRoot.p,vs,ps,color.format);desc.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;desc.DepthStencilState.DepthEnable=FALSE;desc.DSVFormat=DXGI_FORMAT_UNKNOWN;
+            fracturePipeline=gpu.pipeline(desc);
+        }
+        const float constants[4]={fractureTime,float(surfaceWidth)/float(surfaceHeight),float(surfaceWidth),float(surfaceHeight)};
+        auto table=gpu.table(1);gpu.device->CreateShaderResourceView(fractureImage.get(),nullptr,table.cpuAt(0));gpu.transition(fractureImage,readable);gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.keep(fractureImage.get());
+        auto* list=gpu.list.p;const float black[4]={0,0,0,1};list->ClearRenderTargetView(color.rtv,black,0,nullptr);
+        const D3D12_VIEWPORT viewport{0,0,float(surfaceWidth),float(surfaceHeight),0,1};const D3D12_RECT scissor{0,0,LONG(surfaceWidth),LONG(surfaceHeight)};
+        list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);list->OMSetRenderTargets(1,&color.rtv,FALSE,nullptr);
+        list->SetGraphicsRootSignature(fractureRoot.p);list->SetGraphicsRootDescriptorTable(0,table.gpu);list->SetGraphicsRoot32BitConstants(1,4,constants,0);
+        list->SetPipelineState(fracturePipeline.p);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(16*9*2*3,1,0,0);
+    }
     void drawOverlay(d3d12::Texture& target,UINT targetWidth,UINT targetHeight){
         if(!overlay.value.p||overlay.width!=targetWidth||overlay.height!=targetHeight)return;
         if(!overlayPipeline.p){
@@ -1268,6 +1313,7 @@ public:
             cameraSequence.clear();cameraIndex=0;
         }
         if(ldrAA>0)ldrFxaa();
+        fracturePass();
         const bool scaled=scaledOutput(),display=swapchain&&(scaled||displayGamma!=1||displayBrightness!=1||displayColorblind>0||hdrActive);
         if(!display)drawOverlay(color,surfaceWidth,surfaceHeight);
         if(swapchain){auto& back=swapchain->acquire();
@@ -1283,7 +1329,10 @@ public:
             swapchain->finish(back);}
         closeTiming();gpu.end();begun=false;if(swapchain)swapchain->present(interval,allowTearing);++presents_;return true;
     }
-    void releasePostProcess(){releaseScreen();releaseHDR();releaseTransmission();postLookup=nullptr;geometryScene=pathEnvironment=distanceField=nullptr;}
+    // phase 0 off, 1 capture, 2 animate; progress = animation time / duration (0–1).
+    void setScreenFracture(int phase,std::uint64_t id,float progress){if(phase<0||phase>2||(phase&&!id)||!std::isfinite(progress))throw std::runtime_error("Screen fracture invalid");fracturePhase=phase;fractureId=id;fractureTime=std::clamp(progress,0.f,1.f);}
+    std::uint64_t fractureCopies()const{return fractureCopies_;}
+    void releasePostProcess(){releaseFracture();releaseScreen();releaseHDR();releaseTransmission();postLookup=nullptr;geometryScene=pathEnvironment=distanceField=nullptr;}
     void releaseProbes(){endProbe();setGlobalProbes({});setSkyEnvironment(nullptr);}
     void releaseParticles(){gpu.retire(std::move(particleAlive.value));gpu.retire(std::move(particleKeys.value));particleCapacity=0;}
     void resize(std::uint32_t w,std::uint32_t h){
