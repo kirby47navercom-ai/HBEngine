@@ -26,7 +26,7 @@ function presetGroups(p,at,yaw,paths){
   // A street of its own: two pavements, crossings with lights, and lanes for cars between them.
   const cars=Math.min(p.cars||0,Math.max(0,crowdLimit-p.count)),road=cars||W>5?W*.5:0,walk=Math.max(1.2,(W-road)*.92),middle=road+(W-road)/2,out=[],group={paths:[]};
   if(!road)group.paths.push({points:[place(-L,0),place(L,0)],width:W*2*.92});else{for(const side of [-1,1])group.paths.push({points:[place(-L,middle*side),place(L,middle*side)],width:walk});}
-  const crossings=road?Math.max(1,Math.floor(L*2/45)):0,green=9,red=16;for(let k=0;k<crossings;k++){const l=-L+(k+.5)*L*2/crossings;group.paths.push({points:[place(l,-road-.7),place(l,road+.7)],width:4,signal:{green,red,offset:0}});}
+  const crossings=road?Math.max(1,Math.floor(L*2/45)):0,green=8+(road*2+1.4)/1.3,red=18;for(let k=0;k<crossings;k++){const l=-L+(k+.5)*L*2/crossings;group.paths.push({points:[place(l,-road-.7),place(l,road+.7)],width:4,signal:{green,red,offset:0}});}
   out.push(walkers('people',p.count,'street',group));
   if(cars)out.push({name:'cars',kind:'drive',count:cars,behavior:'traffic',paths:[1,-1].map(k=>({points:[place(-L*k,road/2*(along?k:-k)),place(L*k,road/2*(along?k:-k))],width:1,twoWay:false,end:'respawn',stops:Array.from({length:crossings},(_,i)=>({at:(i+.5)*L*2/crossings-4,green:red-4,red:green+4,offset:-green-2}))}))});return out;
 }
@@ -54,6 +54,6 @@ export async function buildCrowd({object,properties:p,objects=[],position=[0,0,0
     const source=typeof g.behavior==='object'&&g.behavior?g.behavior:crowdPresets[g.behavior]||await readBehavior?.(g.behavior),own=!list(p.groups).length&&p.behavior&&g.kind!=='drive'?await readBehavior?.(p.behavior):null,data=own||source;if(!data)throw Error('군중 행동 에셋을 찾지 못했어요: '+g.behavior);const wrong=crowdBehaviorError(data);if(wrong)throw Error('군중 행동: '+wrong);
     const paths=[];for(const path of g.paths)try{paths.push(world.addPath({width:p.pathWidth,...path,radius:g.kind==='drive'?1:p.radius}));}catch(error){if(g.paths.length===1)throw error;notes.push(error.message);}
     const id=world.addGroup({name:g.name||'group'+(k+1),kind:g.kind||'walk',radius:g.kind==='drive'?1.05:p.radius,behavior:compileCrowdBehavior(data),looks:g.looks,paths,area:g.area?.map(v=>[...v])||[low,high],goal:g.goal,team:g.team||0,facing:g.facing,cluster:g.cluster===true,pace:(g.pace||1)*p.speed,health:g.health??p.health,damage:g.damage});world.finishGroup(id);
-    world.used=new Set();for(let i=Math.round(g.count*share);i>0;i--)if(world.add(id)<0)break;world.used=null;}
+    world.used=new Set();for(let i=Math.round(g.count*share);i>0;i--)if(world.add(id)<0){notes.push('자리가 가득 차서 "'+world.groups[id].name+'"은(는) '+i+'명(대)을 놓지 못했어요. 영역이나 경로를 넓히세요.');break;}world.used=null;}
   world.settle();return {world,looks,notes:[...new Set(notes)],flat:ground.flat};
 }

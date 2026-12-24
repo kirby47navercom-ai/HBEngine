@@ -39,7 +39,7 @@ export class CrowdWorld {
     if(end==='loop')line.push(line[0]);const xs=[],zs=[];let carry=0;
     for(let i=1;i<line.length;i++){const [ax,,az]=line[i-1],[bx,,bz]=line[i],length=Math.hypot(bx-ax,bz-az);if(length<1e-6)continue;let at=carry;for(;at<length;at++){xs.push(ax+(bx-ax)*at/length);zs.push(az+(bz-az)*at/length);}carry=at-length;}
     const last=line.at(-1);if(end!=='loop'){xs.push(last[0]);zs.push(last[2]);}if(xs.length<2)throw Error('군중 경로가 너무 짧아요. 1 m보다 길게 놓으세요.');
-    const n=xs.length,p={x:Float32Array.from(xs),z:Float32Array.from(zs),dx:new Float32Array(n),dz:new Float32Array(n),across:Math.floor(width*2)*2+1,slots:new Float32Array(n*(Math.floor(width*2)*2+1)),free:new Uint16Array(n),count:n,width,twoWay,end,signal,stops:stops.map(s=>({...s,at:Math.max(0,Math.min(n-1,s.at))})),links:[[],[]],exits:[]};
+    const n=xs.length,p={x:Float32Array.from(xs),z:Float32Array.from(zs),dx:new Float32Array(n),dz:new Float32Array(n),across:Math.floor(width*2)*2+1,slots:new Float32Array(n*(Math.floor(width*2)*2+1)),free:new Uint16Array(n),count:n,width,twoWay,end,signal,stops:stops.map(s=>({...s,at:Math.max(0,Math.min(n-1,s.at))})),links:[[],[]],exits:[],queue:[0,0],queued:[0,0]};
     for(let i=0;i<n;i++){const a=end==='loop'?(i+n-1)%n:Math.max(0,i-1),b=end==='loop'?(i+1)%n:Math.min(n-1,i+1),dx=xs[b]-xs[a],dz=zs[b]-zs[a],l=Math.hypot(dx,dz)||1;p.dx[i]=dx/l;p.dz[i]=dz/l;
       this.openLanes(p,i,radius);}
     this.paths.push(p);return this.paths.length-1;
@@ -58,7 +58,7 @@ export class CrowdWorld {
     for(const k of ['vx','vz','tx','tz','kx','kz','stuckFor','detour','timeB','blend','speed','flags'])this[k][i]=0;this.spot[i]=this.target[i]=-1;this.path[i]=-1;this.lane[i]=this.rand(i);this.sign[i]=1;this.timeA[i]=this.rand(i);this.clipA[i]=this.clipB[i]=this.looks[this.look[i]].idle;this.clipFor[i]=1;
     this.setState(i,g.behavior.start);let x,z,turn=this.rand(i)*TAU;
     if(position){[x,,z]=position;const c=this.grid.nearestOpen(x,z,this.radius[i]);if(c>=0&&c!==this.grid.at(x,z)){x=this.grid.centerX(c);z=this.grid.centerZ(c);}if(g.paths.length)this.joinPath(i,x,z);}
-    else [x,z,turn]=this.place(i,g);
+    else{const at=this.place(i,g);if(!at){this.alive[i]=0;this.free.push(i);return -1;}[x,z,turn]=at;}
     this.put(i,x,this.grid.heightAt(x,z),z,yaw??turn);this.aimX[i]=x;this.aimZ[i]=z;this.flags[i]=flag.teleport;g.count++;return i;
   }
   put(i,x,y,z,yaw){this.x[i]=this.px[i]=this.qx[i]=x;this.y[i]=this.py[i]=this.qy[i]=y;this.z[i]=this.pz[i]=this.qz[i]=z;this.yaw[i]=this.pyaw[i]=this.qyaw[i]=yaw;this.anchorX[i]=x;this.anchorZ[i]=z;this.stuckFor[i]=0;}
@@ -70,7 +70,8 @@ export class CrowdWorld {
         this.path[i]=a;this.along[i]=this.rand(i)*(p.count-1.01);this.sign[i]=p.twoWay&&this.rand(i)<.5?0:1;this.lane[i]=this.rand(i);const s=Math.floor(this.along[i]),off=this.laneOffset(i,p,s);x=p.x[s]-p.dz[s]*off;z=p.z[s]+p.dx[s]*off;turn=Math.atan2(p.dx[s]*(this.sign[i]?1:-1),p.dz[s]*(this.sign[i]?1:-1));
       }else{const [low,high]=g.area;if(g.cluster){let c=g.standing;if(!c||c.left<=0)c=g.standing={x:low[0]+(high[0]-low[0])*this.rand(i),z:low[2]+(high[2]-low[2])*this.rand(i),left:2+Math.floor(this.rand(i)*4),n:0};const around=c.n*TAU/5+.3,ring=.55+g.radius;x=c.x+Math.sin(around)*ring;z=c.z+Math.cos(around)*ring;turn=around+Math.PI;if(grid.clear[Math.max(0,grid.at(x,z))]>g.radius){c.n++;c.left--;}else g.standing=null;}
         else{x=low[0]+(high[0]-low[0])*this.rand(i);z=low[2]+(high[2]-low[2])*this.rand(i);if(g.facing!==undefined)turn=g.facing;}}
-      const c=grid.at(x,z);if(c>=0&&grid.walk[c]&&grid.clear[c]>=g.radius&&(g.paths.length&&tries>18||!this.taken(x,z)))return [x,z,turn];}
+      const c=grid.at(x,z);if(g.kind==='drive'&&this.crowded(i,x,z))continue;if(c>=0&&grid.walk[c]&&grid.clear[c]>=g.radius&&(g.paths.length&&tries>18||!this.taken(x,z)))return [x,z,turn];}
+    if(g.kind==='drive'&&this.crowded(i,x,z))return null; // the lanes are full
     // A full area grows until everyone has room to stand.
     if(!g.paths.length&&this.used&&(g.grown=(g.grown||0)+1)<4000){g.area=[g.area[0].map((v,k)=>k===1?v:v-.25),g.area[1].map((v,k)=>k===1?v:v+.25)];return this.place(i,g);}
     const c=grid.nearestOpen(x,z,g.radius,60);if(c<0)throw Error('군중을 세울 바닥이 없어요. 영역이나 경로를 바닥이 있는 곳으로 옮기세요.');return [grid.centerX(c),grid.centerZ(c),turn];}
@@ -123,7 +124,7 @@ export class CrowdWorld {
     const {alive,high}=this;this.time+=crowdStep;for(let k=this.dangers.length-1;k>=0;k--)if(this.dangers[k].until<this.time)this.dangers.splice(k,1);if(this.signals.size)for(const [name,until] of this.signals)if(until<this.time)this.signals.delete(name);
     this.sort();
     // Big crowds think in 10 parts (every member 6 times a second), small ones in 4.
-    const parts=high>4000?10:4,part=this.tick%parts;for(let i=part;i<high;i+=parts)if(alive[i]===1)this.think(i,parts*crowdStep);
+    const parts=high>4000?10:4,part=this.tick%parts;if(!part)for(const p of this.paths){[p.queue,p.queued]=[p.queued,p.queue];p.queued[0]=p.queued[1]=0;}for(let i=part;i<high;i+=parts)if(alive[i]===1)this.think(i,parts*crowdStep);
     if(this.tick++&1){// Tight places get more rounds, so nobody is squeezed into a neighbour.
       for(let k=0;this.separate(.6)>.1&&k<3;k++)this.refresh();const {x,z,qx,qz,y,grid}=this;for(let i=0;i<high;i++)if(alive[i]===1){this.keepOutOfWalls(i,qx[i],qz[i]);y[i]=grid.heightAt(x[i],z[i]);}}
     else this.move(crowdStep*2);
@@ -147,7 +148,7 @@ export class CrowdWorld {
     if(wants>.2&&!(flags&flag.waiting)){if((x-this.anchorX[i])**2+(z-this.anchorZ[i])**2>.25){this.anchorX[i]=x;this.anchorZ[i]=z;this.stuckFor[i]=0;}else this.stuckFor[i]+=dt;}else{this.stuckFor[i]=0;this.anchorX[i]=x;this.anchorZ[i]=z;}
     if(this.detour[i]>0){this.detour[i]-=dt;const dx=this.aimX[i]-x,dz=this.aimZ[i]-z,d=Math.hypot(dx,dz);if(d>.3){wantX=dx/d*pace;wantZ=dz/d*pace;}else this.detour[i]=0;}
     else if(this.stuckFor[i]>3&&g.kind!=='drive'&&s.move!==MOVE.fight&&s.move!==MOVE.wander){this.lane[i]=this.rand(i);const turn=this.rand(i)*TAU,far=1+this.rand(i)*1.5,ax=x+Math.sin(turn)*far,az=z+Math.cos(turn)*far;if(this.grid.open(x,z,ax,az,this.radius[i]*.9)){this.aimX[i]=ax;this.aimZ[i]=az;this.detour[i]=1.5;}}
-    if(g.kind==='drive'){this.drive(i,g,wantX,wantZ,pace,dt);if(this.halt)flags|=flag.waiting;}else if(wants){const near=this.avoid(i,wantX,wantZ,Math.max(pace*1.25,wants),dt,s.move===MOVE.path||s.move===MOVE.flee);
+    if(g.kind==='drive'){this.drive(i,g,wantX,wantZ,pace,dt);if(this.halt){flags|=flag.waiting;this.stuckFor[i]=0;}}else if(wants){const near=this.avoid(i,wantX,wantZ,Math.max(pace*1.25,wants),dt,s.move===MOVE.path||s.move===MOVE.flee);
       // Behind the front of a full square there is nowhere to go yet: that is waiting, not being stuck.
       if(near===NEAR&&this.stuckFor[i]>1.5&&(s.move===MOVE.fight||s.move===MOVE.goal)){flags|=flag.waiting;this.stuckFor[i]=1.5;this.tx[i]*=.3;this.tz[i]*=.3;}}else{this.tx[i]=this.tz[i]=0;}
     this.flags[i]=flags;
@@ -182,14 +183,14 @@ export class CrowdWorld {
     const before=this.along[i];let along=before+((x-p.x[s])*p.dx[s]+(z-p.z[s])*p.dz[s]-(before-s));along=before+Math.max(-1.2,Math.min(1.2,along-before));if(loop)along=(along%n+n)%n;else along=Math.max(0,Math.min(n-1,along));this.along[i]=along;s=Math.min(n-1,Math.floor(along));
     const side=-(x-p.x[s])*p.dz[s]+(z-p.z[s])*p.dx[s],away=Math.max(Math.abs(side),Math.hypot(x-p.x[s],z-p.z[s])-1.5);
     const own=this.laneOffset(i,p,s);if(away>p.width/2+1.2||away>1&&!this.grid.open(x,z,p.x[s]-p.dz[s]*own,p.z[s]+p.dx[s]*own,0)){const o=this.joinPath(i,x,z);if(o&&g.home.next[this.grid.at(x,z)]<8&&this.grid.along(g.home,x,z,out)){out[0]*=pace;out[1]*=pace;}return out;}
-    // Side streets and crossings that start along this path.
-    for(const e of p.exits)if(before!==along&&(e.at-before)*(e.at-along)<=0&&Math.abs(along-before)<2&&this.rand(i)<.3){this.take(i,e.path,e.entry,e.sign);return this.followPath(i,g,pace,dt);}
+    // Side streets and crossings that start along this path. Nobody joins a kerb that is full of people waiting.
+    for(const e of p.exits)if(before!==along&&(e.at-before)*(e.at-along)<=0&&Math.abs(along-before)<2&&this.rand(i)<.3&&this.paths[e.path].queue[e.sign>0?0:1]<this.paths[e.path].width*1.5){this.take(i,e.path,e.entry,e.sign);return this.followPath(i,g,pace,dt);}
     if(!loop&&(forward>0?along>n-1.6:along<.6)){const links=p.links[forward>0?1:0];
       if(links.length){const l=links[Math.floor(this.rand(i)*links.length)],q=this.paths[l.path];
         if(!q.signal||this.mayCross(q)){this.take(i,l.path,l.at,l.sign||(q.twoWay&&this.rand(i)<.5?-1:1));}else this.halt=true;return out;}
       if(p.end==='respawn'||!p.twoWay){this.teleport(i,p,forward);return out;}this.sign[i]^=1;return out;}
     // Red lights: wait at the kerb of a crossing, or in front of a stop line.
-    if(p.signal&&(forward>0?along<1:along>n-2)&&!this.mayCross(p)){this.halt=true;return out;}
+    if(p.signal&&(forward>0?along<1:along>n-2)&&!this.mayCross(p)){p.queued[forward>0?0:1]++;this.halt=true;return out;}
     for(const stop of p.stops){const gap=(stop.at-along)*forward;if(gap>-.2&&gap<Math.max(1.5,pace*pace*.12)&&!this.green(stop)){if(gap<1.6||g.kind!=='drive'){this.halt=gap<1.6;if(this.halt)return out;}pace=Math.min(pace,Math.max(.4,(gap-1.2)*.9));}}
     if(this.spots.length)this.lookForSpot(i);
     const ahead=g.kind==='drive'?Math.max(3,pace*.7):1.8;let t=Math.floor(along+ahead*forward);if(loop)t=(t%n+n)%n;else t=Math.max(0,Math.min(n-1,t));const off=this.laneOffset(i,p,t);let dx=p.x[t]-p.dz[t]*off-x,dz=p.z[t]+p.dx[t]*off-z;if(!loop&&(t===0||t===n-1)){dx+=p.dx[t]*forward;dz+=p.dz[t]*forward;}const l=Math.hypot(dx,dz)||1;out[0]=dx/l*pace;out[1]=dz/l*pace;return out;
@@ -198,19 +199,23 @@ export class CrowdWorld {
   take(i,path,at,sign){this.path[i]=path;this.along[i]=at;this.sign[i]=sign>0||!this.paths[path].twoWay?1:0;this.lane[i]=this.rand(i);}
   teleport(i,p,forward){const s=forward>0?0:p.count-1,off=this.laneOffset(i,p,s);const x=p.x[s]-p.dz[s]*off,z=p.z[s]+p.dx[s]*off;
     // The entrance has to be free, or a queue of new members would grow inside the one that stands there.
-    if(this.crowded(x,z,this.radius[i]*2.2)){this.halt=true;return;}this.along[i]=s;this.put(i,x,this.grid.heightAt(x,z),z,Math.atan2(p.dx[s]*forward,p.dz[s]*forward));this.flags[i]|=flag.teleport;}
-  crowded(x,z,r){for(let i=0;i<this.high;i++)if(this.alive[i]===1&&(this.x[i]-x)**2+(this.z[i]-z)**2<r*r)return true;return false;}
+    if(this.crowded(i,x,z)){this.halt=true;return;}this.along[i]=s;this.put(i,x,this.grid.heightAt(x,z),z,Math.atan2(p.dx[s]*forward,p.dz[s]*forward));this.flags[i]|=flag.teleport;}
+  // Is the place taken? Cars keep a car length from cars, and everyone their own room from the rest.
+  crowded(i,x,z){const car=this.groups[this.group[i]].kind==='drive',own=this.radius[i]*2.2,long=this.nose(i);for(let j=0;j<this.high;j++){if(j===i||this.alive[j]!==1)continue;const r=car&&this.groups[this.group[j]].kind==='drive'?long+this.nose(j)+.5:own;if((this.x[j]-x)**2+(this.z[j]-z)**2<r*r)return true;}return false;}
   lookForSpot(i){if(this.rand(i)>.02)return;for(let k=0;k<this.spots.length;k++){const s=this.spots[k];if(s.users>=s.capacity||(s.x-this.x[i])**2+(s.z-this.z[i])**2>s.radius*s.radius||this.rand(i)>s.chance||!this.grid.open(this.x[i],this.z[i],s.x,s.z,0))continue;s.users++;this.spot[i]=k;this.entered[i]=this.time;return;}}
   // Walks to a bench or window, turns to it, plays its animation, and goes on after its time.
   atSpot(i,pace){const out=this.result,s=this.spots[this.spot[i]%1000],sitting=this.spot[i]>=1000,dx=s.x-this.x[i],dz=s.z-this.z[i],d=Math.hypot(dx,dz);out[0]=out[1]=0;out[2]=false;
     if(!sitting){if(d>.35){if(this.time-this.entered[i]>20||this.stuckFor[i]>3){this.leaveSpot(i);return out;}const k=Math.min(pace,d*2);out[0]=dx/d*k;out[1]=dz/d*k;return out;}this.spot[i]+=1000;this.entered[i]=this.time;this.playClip(i,s.clip);out[2]=true;return out;}
     this.kx[i]=dx*3;this.kz[i]=dz*3;this.yaw[i]+=turnTo(this.yaw[i],s.yaw)*.3;const wait=s.duration[0]+(s.duration[1]-s.duration[0])*this.roll[i];if(this.time-this.entered[i]>wait){this.leaveSpot(i);this.entered[i]=this.time;return out;}out[2]=true;return out;}
+  // How far a member reaches forward: a car is longer than its circle.
+  nose(i){return this.groups[this.group[i]].kind==='drive'?this.looks[this.look[i]].reach*.95*this.scale[i]:this.radius[i];}
   // Cars follow the car ahead and stop for anyone in front; they turn, but never slide sideways.
   drive(i,g,wantX,wantZ,pace,dt){
-    this.halt=false;const want=Math.hypot(wantX,wantZ),x=this.x[i],z=this.z[i],now=this.speed[i],hx=Math.sin(this.yaw[i]),hz=Math.cos(this.yaw[i]),{cellCols,cellRows,cellStart,order,sx,sz,svx,svz,sr,cell,grid}=this,look=4+now*1.4,wide=this.radius[i]*.55;let limit=want,blocked=false;
-    const x0=Math.max(0,Math.floor((Math.min(x,x+hx*look)-2-grid.minX)/cell)),x1=Math.min(cellCols-1,Math.floor((Math.max(x,x+hx*look)+2-grid.minX)/cell)),z0=Math.max(0,Math.floor((Math.min(z,z+hz*look)-2-grid.minZ)/cell)),z1=Math.min(cellRows-1,Math.floor((Math.max(z,z+hz*look)+2-grid.minZ)/cell));
-    for(let k=z0;k<=z1;k++)for(let a=cellStart[k*cellCols+x0];a<cellStart[k*cellCols+x1+1];a++){if(order[a]===i)continue;const dx=sx[a]-x,dz=sz[a]-z,ahead=dx*hx+dz*hz,side=Math.abs(dx*hz-dz*hx);if(ahead<=0||side>wide+Math.min(sr[a],1)||ahead>look+sr[a])continue;const theirs=Math.max(0,svx[a]*hx+svz[a]*hz),gap=ahead-this.radius[i]-sr[a]-1,safe=Math.max(0,Math.min(theirs+gap*.7,gap*1.1));if(safe<limit){limit=safe;blocked=true;}}
-    if(blocked&&limit<.3)this.halt=true;this.tx[i]=want>0?wantX/want*limit:0;this.tz[i]=want>0?wantZ/want*limit:0;
+    this.halt=false;const want=Math.hypot(wantX,wantZ),x=this.x[i],z=this.z[i],now=this.speed[i],hx=Math.sin(this.yaw[i]),hz=Math.cos(this.yaw[i]),{cellCols,cellRows,cellStart,order,sx,sz,svx,svz,sr,cell,grid}=this,look=4+now*1.4,wide=this.radius[i]*.55;let limit=want,front=-1;
+    const x0=Math.max(0,Math.floor((Math.min(x,x+hx*look)-3-grid.minX)/cell)),x1=Math.min(cellCols-1,Math.floor((Math.max(x,x+hx*look)+3-grid.minX)/cell)),z0=Math.max(0,Math.floor((Math.min(z,z+hz*look)-3-grid.minZ)/cell)),z1=Math.min(cellRows-1,Math.floor((Math.max(z,z+hz*look)+3-grid.minZ)/cell));
+    for(let k=z0;k<=z1;k++)for(let a=cellStart[k*cellCols+x0];a<cellStart[k*cellCols+x1+1];a++){if(order[a]===i)continue;const dx=sx[a]-x,dz=sz[a]-z,ahead=dx*hx+dz*hz,side=Math.abs(dx*hz-dz*hx);if(ahead<=0||side>wide+Math.min(sr[a],1)||ahead>look+3)continue;const j=order[a],theirs=Math.max(0,svx[a]*hx+svz[a]*hz),gap=ahead-this.nose(i)-(j<this.capacity?this.nose(j):sr[a])-.8,safe=Math.max(0,Math.min(theirs+gap*.7,gap*1.1));if(safe<limit){limit=safe;front=j;}}
+    // Behind a car that waits for the light this one waits too; behind anything else it counts as held up.
+    if(front>=0&&front<this.capacity&&limit<.3&&this.flags[front]&flag.waiting)this.halt=true;this.tx[i]=want>0?wantX/want*limit:0;this.tz[i]=want>0?wantZ/want*limit:0;
   }
   avoid(i,wantX,wantZ,most,dt,pushes){
     const {cellCols,cellRows,cellStart,order,sx,sz,svx,svz,sr,cell,grid,nearId,nearDistance,line,flags,capacity}=this,x=this.x[i],z=this.z[i],vx=this.vx[i],vz=this.vz[i],r=this.radius[i],ci=Math.floor((x-grid.minX)/cell),ck=Math.floor((z-grid.minZ)/cell);let found=0;

@@ -10,7 +10,7 @@ import {connect,makeNode} from '../prototype/blueprint-model.js';
 import {createAsset} from '../prototype/asset-documents.js';
 import {spawn} from 'node:child_process';
 import readline from 'node:readline';
-import {place} from './native-shot.mjs';
+import {place,shot,sunRotation} from './native-shot.mjs';
 import {createProject} from './project-manifest.mjs';
 import {runProject} from './run-project.mjs';
 const root=path.resolve(import.meta.dirname,'..'),work=await fs.mkdtemp(path.join(root,'native/build/crowd-'));process.env.HB_USER_DATA_DIR=path.join(work,'UserData');
@@ -69,5 +69,17 @@ try{
     const made=read(await call({preset:'plaza',count:300,size:[20,10,20],seconds:3,behavior:{path:'Assets/AI/Stroll.hbcrowd.json',start:'walk',states:[{name:'walk',move:'wander',speed:[1,1.4]}]}}));assert.equal(made.state?.members,300,JSON.stringify(made).slice(0,900));assert.equal(made.state.stuck,0);assert.ok(made.state.averageSpeed>.5&&made.state.stepMs>0);
     const again=read(await call({count:50,seconds:1}));assert.equal(again.state.members,50);assert.equal(again.crowd,made.crowd,'the same object changed');report.mcp={members:made.state.members,averageSpeed:made.state.averageSpeed,stepMs:made.state.stepMs};
   }finally{mcp.kill();}
+
+  if(process.argv.includes('--render')){
+    // Pictures from the hidden player: the members are there, cheaper levels keep the same poses, a wall saves the ones
+    // behind it, and ten thousand members have a price. Every shot runs with the Direct3D checks on.
+    const sun=place('directionalLight',{id:'sun',position:[0,20,0],rotation:sunRotation([.5,.8,.45])}),picture=(p,camera,more={},cubes=[])=>shot(work,{objects:[ground(160,160),sun,...cubes,...(p?[crowd({preset:'plaza',seed:4,...p})]:[])],camera,frames:60,env:{HB_D3D12_VALIDATION:'1'},...more}).then(s=>{assert.deepEqual(s.renderer.validation||[],[]);return s;});
+    const differ=(a,b)=>{let n=0;for(let i=0;i<a.pixels.length;i+=4)if(Math.abs(a.pixels[i]-b.pixels[i])+Math.abs(a.pixels[i+1]-b.pixels[i+1])+Math.abs(a.pixels[i+2]-b.pixels[i+2])>60)n++;return n/(a.width*a.height);},camera={position:[0,1.6,9],target:[0,.9,0]},few={count:40,size:[10,10,6]};
+    const empty=await picture(null,camera),near=await picture(few,camera),low=await picture({...few,detail:.1},camera),there=differ(empty,near),same=differ(near,low);
+    assert.equal(near.renderer.crowds.visible,40);assert.ok(near.renderer.crowds.shadows>0);assert.ok(there>.04,'members cover '+there);assert.ok(same<there*.45,'the far form keeps the pose: '+same+' of '+there);assert.ok(low.renderer.crowds.levels[2]+low.renderer.crowds.levels[3]===40);
+    const wall=[place('cube',{id:'Wall',position:[0,3,34],scale:[9,6,.4]})],behind=await picture({count:2000,size:[60,10,60]},{position:[0,1.7,40],target:[0,1,0]},{},wall);assert.ok(behind.renderer.crowds.occluded>200,'hidden behind the wall: '+JSON.stringify(behind.renderer.crowds));
+    const high={position:[0,40,85],target:[0,0,0]},big={size:[1920,1080],env:{}},without=await picture(null,high,big),many=await picture({count:10000,size:[130,10,130]},high,big);assert.ok(many.renderer.crowds.visible>9000);
+    report.render={covers:+there.toFixed(3),lowDetailDiffers:+same.toFixed(3),occluded:behind.renderer.crowds.occluded,visible:many.renderer.crowds.visible,gpuMs1080p:+many.renderer.gpuTimeMs.toFixed(2),gpuMsWithout:+without.renderer.gpuTimeMs.toFixed(2),prepareMs:+many.renderer.crowds.prepareMs.toFixed(2)};
+  }
   console.log(JSON.stringify({passed:true,...report}));
 }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
