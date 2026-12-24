@@ -1,4 +1,4 @@
-import {objectRevision,objectMapOf,objectsWhere,touchTransform,revisionTrust,revisionConfig,revisionSnapshot,sameRevision,reportRevisionMismatch,subscribeObjectChanges,unsubscribeObjectChanges,listVersion,watchObjectList} from './object-revision.js';
+import {objectRevision,touchComponents,objectMapOf,objectsWhere,touchTransform,revisionTrust,revisionConfig,revisionSnapshot,sameRevision,reportRevisionMismatch,subscribeObjectChanges,unsubscribeObjectChanges,listVersion,watchObjectList} from './object-revision.js';
 import {JointRuntimeRecords} from './joint-runtime-records.js';
 import {validActorScale} from './transform-scale.js';
 import {DeformableWorld} from './deformable-physics.js';
@@ -54,6 +54,9 @@ export function createRigidPhysics(objects,options={}){
   const crouchShapes={CapsuleCollider:1,BoxCollider:1,CapsuleCollider2D:1,BoxCollider2D:1};
   // forceObjects: ConstantForce owners found by the latest sync (the force loop runs right after it).
   const forceObjects=new Set(),movementObjects=new Set();
+  // Objects whose own body and colliders are replaced by bodies of a feature (ragdoll, broken pieces, soft body): object ->
+  // record that receives impulses and velocities meant for the object.
+  const bodyOwners=new Map();
   // Partial sync (docs/CHANGE_TRACKING_DESIGN.md): while physics revisions are trusted, a sync visits only announced
   // objects plus bodies with physics properties (scripts may set their velocities) and parented bodies (parents move
   // them). Membership changes of the object list (watched methods, index replacement, length), material count,
@@ -84,7 +87,7 @@ export function createRigidPhysics(objects,options={}){
   const typeOf=p=>options.queryOnly||!p?'static':p.isKinematic?'kinematic':p.bodyType||'dynamic';
   const record=(o,dim)=>spaces.get(dim)?.bodies.get(o.id);
   const constrained=(r,v,angular=false)=>v.map((value,i)=>(angular?(r.p?.movement?[1,1,1]:r.p?.freezeRotation)?.[i]||r.dim===2&&i!==2:r.p?.freezePosition?.[i]||r.dim===2&&i===2)?0:value);
-  const dynamic=o=>{alive();if(!writingBatch)sync();const r=record(o,2)?.p?record(o,2):record(o,3);if(!r?.p||!r.body.isDynamic())throw Error('활성화된 동적 Rigidbody가 필요해요.');return r;};
+  const dynamic=o=>{alive();if(bodyOwners.has(o))return bodyOwners.get(o);if(!writingBatch)sync();const r=record(o,2)?.p?record(o,2):record(o,3);if(!r?.p||!r.body.isDynamic())throw Error('활성화된 동적 Rigidbody가 필요해요.');return r;};
   // Mass and CCD are read again only after the body's colliders/configuration changed (massValue/ccdValue reset).
   const mirror=(r,sleeping)=>{
     if(options.queryOnly||!r.p)return;
@@ -160,7 +163,7 @@ export function createRigidPhysics(objects,options={}){
     for(const [dim,space] of spaces){
       space.syncSerial=(space.syncSerial||0)+1;const {R,world}=space,active=new Set(),deformableObjects=[],jointOwners=space.jointOwners??=new Set(),deformableType=dim===2?'Rope2D':'Cloth',jointType=dim===2?'PhysicsConstraint2D':'PhysicsConstraint';if(!partial)jointOwners.clear();
       for(const o of list){
-        if(partial)jointOwners.delete(o);if(o.poolActive===false)continue;const authoredComponents=objectComponents(o),kinds=componentKinds(o,authoredComponents);if(kinds[jointType])jointOwners.add(o);if(kinds.force)forceObjects.add(o);if(kinds.movement)movementObjects.add(o);if(!options.queryOnly&&kinds[deformableType])deformableObjects.push(o);if(o.kind==='component'||o.kind==='widget')continue;
+        if(partial)jointOwners.delete(o);if(o.poolActive===false||bodyOwners.has(o))continue;const authoredComponents=objectComponents(o),kinds=componentKinds(o,authoredComponents);if(kinds[jointType])jointOwners.add(o);if(kinds.force)forceObjects.add(o);if(kinds.movement)movementObjects.add(o);if(!options.queryOnly&&kinds[deformableType])deformableObjects.push(o);if(o.kind==='component'||o.kind==='widget')continue;
         const previous=space.bodies.get(o.id),fixed=previous?.staticState;let source;const sourceOf=()=>source??=(options.staticCache?physicsSourceComponents(authoredComponents):null);
         // Revisions (docs/CHANGE_TRACKING_DESIGN.md): an announced-unchanged static collider is reused without the deep
         // check while physics is trusted; verify mode always checks, and one in (sampleMask+1) skips is sampled.
@@ -288,14 +291,14 @@ export function createRigidPhysics(objects,options={}){
   // Fixed contacts depend only on fixed bodies/colliders: a pose change of a moving body does not rebuild them.
   const fixedKey=space=>space.fixedVersion||0;
   const matrix=Array.isArray(options.collisionMatrix)&&options.collisionMatrix.length===32?options.collisionMatrix:null,layerMask=p=>matrix?((p.mask>>>0)&(matrix[p.layer]>>>0))>>>0:p.mask>>>0;
-  const pairAllowed=(space,a,b)=>{const x=space.colliders.get(a),y=space.colliders.get(b);return !!x&&!!y&&x.object!==y.object&&(layerMask(x.p)&(1<<y.p.layer))!==0&&(layerMask(y.p)&(1<<x.p.layer))!==0&&!(x.p.collisionMode==='query'&&y.p.collisionMode==='physics'||y.p.collisionMode==='query'&&x.p.collisionMode==='physics');};
+  const pairAllowed=(space,a,b)=>{const x=space.colliders.get(a),y=space.colliders.get(b);return !!x&&!!y&&(x.object!==y.object||x.part!==undefined&&y.part!==undefined&&!x.apart?.has(y.part)&&!y.apart?.has(x.part))&&(layerMask(x.p)&(1<<y.p.layer))!==0&&(layerMask(y.p)&(1<<x.p.layer))!==0&&!(x.p.collisionMode==='query'&&y.p.collisionMode==='physics'||y.p.collisionMode==='query'&&x.p.collisionMode==='physics');};
   function fixedContacts(space,dim){
     // Rapier skips fixed/fixed event pairs. Preserve editor-authored static
     // trigger/hit events with cached exact tests, using a conservative sweep.
     // Fixed colliders only change when sync changes a body or collider (space.structure); otherwise reuse the contacts.
     if(space.fixedContacts&&space.fixedStructure===fixedKey(space))return space.fixedContacts;space.fixedStructure=fixedKey(space);
     // Flat value list compared element-wise: no per-frame JSON of every static collider.
-    const fixed=[...space.colliders.values()].filter(c=>!c.softBody&&c.collider.parent()?.isFixed()),signature=[];
+    const fixed=[...space.colliders.values()].filter(c=>!c.softBody&&c.part===undefined&&c.collider.parent()?.isFixed()),signature=[];
     for(const c of fixed){const t=c.collider.translation(),r=c.collider.rotation();signature.push(c.collider.handle,c.signature,t.x,t.y,t.z??0);if(typeof r==='number')signature.push(r);else signature.push(r.x,r.y,r.z,r.w);}
     const old=space.fixedSignature;if(old&&old.length===signature.length&&old.every((v,i)=>v===signature[i]))return space.fixedContacts;space.fixedSignature=signature;
     const bounds=fixed.map(c=>{const p=c.collider.translation(),shape=c.collider.shape,radius=c.radius??(shape.radius!==undefined?shape.radius+(shape.halfHeight||0):Math.hypot(...array(shape.halfExtents).slice(0,dim)));return {c,position:array(p),radius,min:p.x-radius,max:p.x+radius};}).sort((a,b)=>a.min-b.min),contacts=[];
@@ -432,7 +435,14 @@ export function createRigidPhysics(objects,options={}){
   }
   const state={backend:'rapier',objects,gameplay:options.gameplay||null,
     // Called before every fixed step with (step seconds, physics clock): forces that must not depend on the frame rate.
-    stepForces:new Set(),get elapsed(){return elapsed;},
+    // afterStep runs right after every fixed step with the same arguments, before positions and contacts are published.
+    stepForces:new Set(),afterStep:new Set(),get elapsed(){return elapsed;},
+    space(dimension){alive();return spaces.get(dimension);},
+    ownBodies(o,record){alive();if(record)bodyOwners.set(o,record);else if(!bodyOwners.delete(o))return;touchComponents(o);},
+    // One collider of a feature-owned body: shares filters, queries, hits and events with authored colliders. part numbers
+    // colliders of one object that may touch each other, apart lists the ones that may not.
+    addPart(space,row){space.colliders.set(row.collider.handle,{is2D:false,signature:'',...row,p:{layer:0,mask:-1,collisionMode:'both',trigger:false,...row.p}});space.structure=(space.structure||0)+1;},
+    removePart(space,handle){if(space.colliders.delete(handle))space.structure=(space.structure||0)+1;},
     bodyState(o){const r=dynamic(o);return {dimension:r.dim,mass:r.body.mass(),gravity:Math.hypot(...gravity)*Math.abs(r.p.gravityScale??1),center:array(r.body.worldCom()),rotation:r.dim===2?new Quaternion().setFromAxisAngle(new Vector3(0,0,1),r.body.rotation()):new Quaternion().copy(r.body.rotation()),velocity:array(r.body.linvel()),angularVelocity:r.dim===2?[0,0,r.body.angvel()]:array(r.body.angvel())};},
     // Only consecutive synchronous velocity/force/sleep writes share a sync.
     // Scene edits and queries remain outside this scope and synchronize normally.
@@ -483,7 +493,7 @@ export function createRigidPhysics(objects,options={}){
     timings(){return {...timing};},
     step(delta,limit=maxSubsteps){alive();if(!prepared)throw Error('물리 월드를 먼저 준비하세요.');if(!Number.isFinite(delta)||delta<0)throw Error('물리 시간을 확인하세요.');const at=options.profile?performance.now():0;accumulator=Math.min(accumulator+delta,dt*maxSubsteps);let count=0;
       while(accumulator+1e-9>=dt&&count<limit){sync();if(movement(dt))sync();if(state.stepForces.size)state.writeBatch(()=>{for(const f of state.stepForces)f(dt,elapsed);});for(const o of forceObjects)for(const c of objectComponents(o).filter(c=>['ConstantForce','ConstantForce2D'].includes(c.type)&&c.properties?.enabled!==false)){const p={...componentDefaultValues(c.type),...c.properties},r=record(o,c.type.endsWith('2D')?2:3);if(!r?.body.isDynamic())continue;r.body.addForce(xyz(p.force),p.force.some(v=>v!==0));r.body.addTorque(r.dim===2?p.torque[2]:xyz(p.torque),p.torque.some(v=>v!==0));}
-        for(const[dimension,s]of spaces){wakeMotorJoints(s);checkJointBreaks(s,dimension);s.vehicles?.step(dt);s.deformables?.step(dt);const solverAt=options.profile?performance.now():0;stepWorld(s.world,s.eventQueue,s.hooks);if(options.profile)timing.solverMs+=performance.now()-solverAt;s.deformables?.postStep(dt);checkJointBreaks(s,dimension,elapsed+dt);}updateObjects();for(const s of spaces.values()){s.vehicles?.publish();s.deformables?.publish();}collectContacts();trackLandings();elapsed+=dt;accumulator=Math.max(0,accumulator-dt);count++;jumps.clear();
+        for(const[dimension,s]of spaces){wakeMotorJoints(s);checkJointBreaks(s,dimension);s.vehicles?.step(dt);s.deformables?.step(dt);const solverAt=options.profile?performance.now():0;stepWorld(s.world,s.eventQueue,s.hooks);if(options.profile)timing.solverMs+=performance.now()-solverAt;s.deformables?.postStep(dt);checkJointBreaks(s,dimension,elapsed+dt);}for(const f of state.afterStep)f(dt,elapsed);updateObjects();for(const s of spaces.values()){s.vehicles?.publish();s.deformables?.publish();}collectContacts();trackLandings();elapsed+=dt;accumulator=Math.max(0,accumulator-dt);count++;jumps.clear();
         inputs.clear();for(const s of spaces.values())for(const r of s.pRecords??[])if(r.p){r.body.resetForces(false);r.body.resetTorques(false);}
       }
       if(count){inputs.clear();for(const s of spaces.values())for(const r of s.pRecords??[])if(r.p){r.body.resetForces(false);r.body.resetTorques(false);}}

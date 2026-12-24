@@ -17,12 +17,14 @@ import {feature as water} from './water.js';
 import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
 import {feature as vfx} from './vfx.js';
+import {feature as ragdoll} from './ragdoll.js';
 export const features=[
   spline,
   characterMovement,
   http,
   localFog,
   outline,
+  ragdoll,
   rayTracing,
   splitScreen,
   testing,
