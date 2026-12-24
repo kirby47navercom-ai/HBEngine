@@ -18,10 +18,10 @@ export function localFogVolumes(objects){
 const grids={low:[24,40],medium:[16,48],high:[12,64],epic:[10,80]};
 export const usesVolumetricFog=environment=>!!(environment?.fog?.volumetric&&environment.fog.density>0||environment?.fogVolumes?.length);
 // Settings of the native renderer's fog pass (VolumetricFog.hpp), or null when nothing needs it.
-export function volumetricFogPacket(environment,quality,eye){
-  if(!usesVolumetricFog(environment))return null;const fog=environment.fog,global=!!(fog?.volumetric&&fog.density>0),[cell,slices]=grids[quality]||grids.epic,far=v=>v.center.reduce((sum,x,i)=>sum+(x-eye.getComponent(i))**2,0);
+export function volumetricFogPacket(environment,quality,eye,origin=[0,0,0]){
+  if(!usesVolumetricFog(environment))return null;const fog=environment.fog,global=!!(fog?.volumetric&&fog.density>0),[cell,slices]=grids[quality]||grids.epic,far=v=>v.center.reduce((sum,x,i)=>sum+(x-origin[i]-eye.getComponent(i))**2,0);
   const volumes=environment.fogVolumes.length>maxFogVolumes?[...environment.fogVolumes].sort((a,b)=>far(a)-far(b)).slice(0,maxFogVolumes):environment.fogVolumes;
-  return {cell,slices,distance:clamp(finite(fog?.volumetricDistance,100),1,10000),anisotropy:clamp(finite(fog?.anisotropy,.3),-.9,.9),scattering:clamp(finite(fog?.lightScattering,1),0,1000),global,volumes:volumes.map(v=>[...v.rows.flat(),...v.color,v.density,v.sphere?1:0,v.edge,v.falloff,v.scattering])};
+  return {cell,slices,distance:clamp(finite(fog?.volumetricDistance,100),1,10000),anisotropy:clamp(finite(fog?.anisotropy,.3),-.9,.9),scattering:clamp(finite(fog?.lightScattering,1),0,1000),global,volumes:volumes.map(v=>[...v.rows.flatMap(r=>[r[0],r[1],r[2],r[3]+r[0]*origin[0]+r[1]*origin[1]+r[2]*origin[2]]),...v.color,v.density,v.sphere?1:0,v.edge,v.falloff,v.scattering])};
 }
 const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v);};
 export function fogVolumeDensity(v,at){const q=v.rows.map(r=>r[0]*at[0]+r[1]*at[1]+r[2]*at[2]+r[3]),edge=1-(v.sphere?Math.hypot(...q):Math.max(...q.map(Math.abs)));return edge<=0?0:v.density*smooth(edge/Math.max(v.edge,1e-3))*Math.exp(-v.falloff*(q[1]+1));}
