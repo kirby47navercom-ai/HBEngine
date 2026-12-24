@@ -51,6 +51,10 @@ try{
   const built=await call('scene_write',{remove:['Player'],add:[{id:'Hero',kind:'cube',position:[0,.5,0],color:'#3366ff',blueprint:bp},{id:'Goal',kind:'sphere',position:[3,.5,0],components:{PointLight:{intensity:20},SphereCollider:{trigger:true}}}],modify:[{object:'Camera',position:[1.5,5,9],components:{Camera:{followTarget:''}}}]});
   assert.deepEqual(built.removed,['Player']);assert.equal(built.undoSteps,1,'one undoable edit');assert.equal(await disk(scene),before,'not saved yet');
 
+  // Level settings: ray tracing and upscaling are written, read back and refused by name.
+  await fails('scene_write',{settings:{rayTracing:true}},/rayTracing.*rayTracedReflections/s);await fails('scene_write',{settings:{upscaling:'ultra'}},/upscaling/);
+  await call('scene_write',{settings:{rayTracedShadows:true,upscaling:'balanced'}});assert.deepEqual((await call('scene_objects',{query:'Hero'})).settings,{rayTracedShadows:true,upscaling:'balanced'});await call('scene_write',{settings:{rayTracedShadows:false,upscaling:'off'}});
+
   // Calls sent without waiting are applied in order, and a play test sees exactly the edits sent before it.
   const [first,second,seen]=await Promise.all([call('add_object',{path:scene,kind:'cube',position:[0,9,0]}),call('scene_write',{add:[{id:'Later',kind:'empty'}]}),call('play',{seconds:.1,watch:['Later']}),call('scene_write',{remove:['Later']})]);
   assert.ok(first.dirty&&second.added.length===1);assert.equal(seen.objects[0].id,'Later');

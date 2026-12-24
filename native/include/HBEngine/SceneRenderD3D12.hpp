@@ -14,6 +14,8 @@
 // GPU timestamps, texture region / ray-scene row updates, explicit mip levels. Still D3D11-only: particle emit/interact.
 #include "SceneRender.hpp"
 #include "D3D12Direct.hpp"
+#include "RayTracingD3D12.hpp"
+#include "TemporalUpscaler.hpp"
 #include "D3D12Particles.hpp"
 #include "TextureCompression.hpp"
 #if defined(_WIN32) && !defined(HB_COMPUTE_UNAVAILABLE)
@@ -99,13 +101,13 @@ float3 toSrgb(float3 v){return lerp(12.92*v,1.055*pow(max(v,0),1.0/2.4)-.055,ste
 
 class SceneMeshRenderer {
 public:
-    struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::vector<SceneVertex> streamVertices;
+    struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::uint64_t serial=0,revision=0;std::vector<SceneVertex> streamVertices;
         std::uint64_t bufferBytes()const{return vertices.size+indices.size+uv1.size;}std::uint64_t cpuBytes()const{return std::uint64_t(streamVertices.capacity())*sizeof(SceneVertex);}};
     // Node material: graph PS (single target), surface PS (screen-effect MRT), shadow PS, float parameters in t7.
     struct Program {std::vector<unsigned char> ps,surface,shadow;Buffer parameters;std::vector<float> current;
         std::array<std::shared_ptr<detail::ShaderPreparationQueue::Job>,3> preparation{};
         std::shared_ptr<const std::string> preparationBase,preparationSurface;
-        mutable std::array<Com<ID3D12PipelineState>,144> pipelines;mutable std::map<UINT,Com<ID3D12PipelineState>> surfacePipelines;mutable std::array<Com<ID3D12PipelineState>,6> shadowPipelines;mutable std::map<UINT,Com<ID3D12PipelineState>> pipelines2D;
+        mutable std::array<Com<ID3D12PipelineState>,144> pipelines;mutable std::map<UINT,Com<ID3D12PipelineState>> surfacePipelines;mutable std::array<Com<ID3D12PipelineState>,12> shadowPipelines;mutable std::map<UINT,Com<ID3D12PipelineState>> pipelines2D;
         bool ready()const{return !ps.empty()&&!surface.empty()&&!shadow.empty();}
         SceneProgramPreparation::Info preparationInfo()const{
             using Status=detail::ShaderPreparationQueue::Status;
@@ -136,9 +138,9 @@ public:
     struct Bindings2D {Scene2D settings;std::array<const Texture*,8> maps{};std::uint32_t maskSampling=16;};
     // Particle pools live in d3d12::Particles (D3D12Particles.hpp).
     using Particles=d3d12::Particles;
-    struct Instances {Buffer data,previous;std::vector<Matrix> previousValues;UINT capacity=0,count=0,stride=sizeof(SceneInstance);bool mirrored=false;std::uint64_t bytes()const{return data.size+previous.size;}
+    struct Instances {Buffer data,previous;std::vector<Matrix> previousValues;UINT capacity=0,count=0,stride=sizeof(SceneInstance);bool mirrored=false;std::vector<std::array<float,12>> rayRows;std::uint64_t bytes()const{return data.size+previous.size;}
         bool positionsOnly()const{return stride==16;}std::uint32_t capacityCount()const{return capacity;}};
-    struct Deformation {Buffer skin,morph,pose,previousPose;std::uint32_t vertexCount=0,boneCount=0,morphCount=0,poseBytes=0;std::vector<float> current,previous;std::uint64_t bytes()const{return skin.size+morph.size+pose.size+previousPose.size;}};
+    struct Deformation {Buffer skin,morph,pose,previousPose;std::uint32_t vertexCount=0,boneCount=0,morphCount=0,poseBytes=0;std::uint64_t serial=0,revision=0;std::vector<float> current,previous;std::uint64_t bytes()const{return skin.size+morph.size+pose.size+previousPose.size;}};
     // HDR cube capture (R16G16B16A16F), prefiltered mip chain, 9 SH irradiance coefficients.
     struct Probe {d3d12::Texture capture,filtered,depth;Buffer coefficients;std::array<D3D12_CPU_DESCRIPTOR_HANDLE,6> faces{};D3D12_CPU_DESCRIPTOR_HANDLE source{},view{},irradiance{};UINT size=0,mips=0;bool ready=false;std::uint64_t identity=0,revision=0;
         bool available()const{return ready;}
@@ -347,7 +349,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     using Constants=SceneRenderer::Constants;
     struct Slot {D3D12_SRV_DIMENSION dimension=D3D12_SRV_DIMENSION_TEXTURE2D;UINT stride=0;bool raw=false;};
     Device& gpu;UINT surfaceWidth,surfaceHeight;
-    std::vector<unsigned char> vs,ps,shadowPs,surfacePs;Com<ID3D12RootSignature> root;std::array<Com<ID3D12PipelineState>,144> pipelines;std::map<UINT,Com<ID3D12PipelineState>> surfacePipelines;std::array<Com<ID3D12PipelineState>,6> shadowPipelines;
+    std::vector<unsigned char> vs,ps,shadowPs,surfacePs;Com<ID3D12RootSignature> root;std::array<Com<ID3D12PipelineState>,144> pipelines;std::map<UINT,Com<ID3D12PipelineState>> surfacePipelines;std::array<Com<ID3D12PipelineState>,12> shadowPipelines;
     std::map<UINT,UINT> cbuffers;std::vector<Slot> slots;UINT samplerCount=0,srvRoot=0,samplerRoot=0;
     Com<ID3D12DescriptorHeap> nulls;DescriptorPool views;
     std::map<std::vector<std::uint32_t>,D3D12_GPU_DESCRIPTOR_HANDLE> samplerTables;UINT samplerUsed=0;
@@ -391,6 +393,8 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     Probe* activeProbe=nullptr;bool probeIndirect=false;UINT probeFace=0;SceneFrame savedProbe;
     Probe skyProbe;const Texture* skySource=nullptr;std::uint32_t skySize=0;ProbeSettings skySettings{};std::uint64_t probeIdentities=0;
     // HDR scene + BloomPass port (same shaderCode, constants and level chain).
+    // Previous screen positions need full floats: half floats are off by up to .6 pixels at 1280, which drifts temporal history.
+    static constexpr DXGI_FORMAT motionFormat=DXGI_FORMAT_R32G32B32A32_FLOAT;
     struct Image {d3d12::Texture texture;D3D12_CPU_DESCRIPTOR_HANDLE rtv{};};
     ReflectedLayout bloomCompute,bloomGraphics,mipLayout;Com<ID3D12PipelineState> extractKernel,blurKernel,meterKernel,compositePipeline,fxaaPipeline,mipKernel;
     Image hdr,aaImage;std::vector<std::array<Image,2>> levels;std::array<Image,2> exposureImages;std::size_t exposureIndex=0;bool exposureValid=false,hdrPending=false;
@@ -454,7 +458,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
         // ponytail: tables are immutable; a full heap waits for the GPU once and starts over.
         const UINT n=UINT(keys.size());if(samplerUsed+n>SamplerCapacity){gpu.end();gpu.waitIdle();gpu.begin();samplerTables.clear();samplerUsed=0;}
         const auto cpu=gpu.samplers->GetCPUDescriptorHandleForHeapStart();auto at=gpu.samplers->GetGPUDescriptorHandleForHeapStart();
-        for(UINT i=0;i<n;i++){const auto d=samplerDesc(keys[i]);gpu.device->CreateSampler(&d,{cpu.ptr+SIZE_T(samplerUsed+i)*gpu.samplerStride});}
+        for(UINT i=0;i<n;i++){auto d=samplerDesc(keys[i]);d.MipLODBias=samplerBias;gpu.device->CreateSampler(&d,{cpu.ptr+SIZE_T(samplerUsed+i)*gpu.samplerStride});}
         at.ptr+=UINT64(samplerUsed)*gpu.samplerStride;samplerUsed+=n;return samplerTables[keys]=at;
     }
     // Screen-effect MRT: color, normal, albedo, motion, ambient (SceneRenderer::surfaceShader outputs).
@@ -498,7 +502,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     ID3D12PipelineState* surfacePipeline(std::size_t raster,std::size_t blend,std::size_t depthMode,UINT targets,const Program* program=nullptr){
         auto& p=(program?program->surfacePipelines:surfacePipelines)[UINT(raster+6*(blend+3*depthMode))+72u*targets];if(p.p)return p.p;
         static const D3D12_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",1,DXGI_FORMAT_R32G32_FLOAT,1,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
-        auto d=Device::defaults(root.p,vs,program?program->surface:surfacePs,DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_D32_FLOAT);d.InputLayout={elements,5};d.NumRenderTargets=5;for(UINT i=1;i<5;i++)d.RTVFormats[i]=(targets>>(i-1))&1?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_UNKNOWN;
+        auto d=Device::defaults(root.p,vs,program?program->surface:surfacePs,DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_D32_FLOAT);d.InputLayout={elements,5};d.NumRenderTargets=5;for(UINT i=1;i<5;i++)d.RTVFormats[i]=(targets>>(i-1))&1?(i==3?motionFormat:DXGI_FORMAT_R16G16B16A16_FLOAT):DXGI_FORMAT_UNKNOWN;
         d.RasterizerState.CullMode=raster%3==0?D3D12_CULL_MODE_BACK:raster%3==1?D3D12_CULL_MODE_FRONT:D3D12_CULL_MODE_NONE;d.RasterizerState.FrontCounterClockwise=raster<3;
         // IndependentBlendEnable stays FALSE: RT0's blend applies to every target, as with the D3D11 blend state.
         auto& t=d.BlendState.RenderTarget[0];t.BlendEnable=blend!=2;t.SrcBlend=D3D12_BLEND_SRC_ALPHA;t.DestBlend=blend==1?D3D12_BLEND_ONE:D3D12_BLEND_INV_SRC_ALPHA;t.BlendOp=D3D12_BLEND_OP_ADD;t.SrcBlendAlpha=D3D12_BLEND_ONE;t.DestBlendAlpha=D3D12_BLEND_INV_SRC_ALPHA;t.BlendOpAlpha=D3D12_BLEND_OP_ADD;t.LogicOp=D3D12_LOGIC_OP_NOOP;
@@ -526,11 +530,12 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
         gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2);timingOpen=true;
     }
     void closeTiming(){if(!timingOpen)return;const UINT slot=gpu.frameIndex();gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);gpu.list->ResolveQueryData(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timestampReadback.get(),slot*16);timingPending[slot]=true;timingOpen=false;}
-    ID3D12PipelineState* shadowPipeline(std::size_t raster,const Program* program=nullptr){
-        auto& p=(program?program->shadowPipelines:shadowPipelines)[raster];if(p.p)return p.p;
+    // exact: the unbiased scene depth that shadow rays start from.
+    ID3D12PipelineState* shadowPipeline(std::size_t raster,const Program* program=nullptr,bool exact=false){
+        auto& p=(program?program->shadowPipelines:shadowPipelines)[raster+(exact?6:0)];if(p.p)return p.p;
         auto d=Device::defaults(root.p,vs,program?program->shadow:shadowPs,DXGI_FORMAT_UNKNOWN,DXGI_FORMAT_D32_FLOAT);d.NumRenderTargets=0;
         static const D3D12_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",1,DXGI_FORMAT_R32G32_FLOAT,1,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};d.InputLayout={elements,5};
-        auto& rs=d.RasterizerState;rs.CullMode=raster%3==0?D3D12_CULL_MODE_BACK:raster%3==1?D3D12_CULL_MODE_FRONT:D3D12_CULL_MODE_NONE;rs.FrontCounterClockwise=raster<3;rs.SlopeScaledDepthBias=1;rs.DepthBiasClamp=.01f;
+        auto& rs=d.RasterizerState;rs.CullMode=raster%3==0?D3D12_CULL_MODE_BACK:raster%3==1?D3D12_CULL_MODE_FRONT:D3D12_CULL_MODE_NONE;rs.FrontCounterClockwise=raster<3;if(!exact){rs.SlopeScaledDepthBias=1;rs.DepthBiasClamp=.01f;}
         return created(p,d,program);
     }
     void structured(const DescriptorTable& t,UINT slot,const Buffer& b,UINT stride,UINT count){
@@ -695,14 +700,14 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     }
     // ScreenEffectsPass::begin image allocation and per-frame surface clears.
     void beginScreen(const SceneFrame& value){
-        if(!value.screenEffects){releaseScreen();return;}auto settings=*value.screenEffects;ScreenEffectsPass::validateSettings(settings);screen=settings;
+        if(!value.screenEffects){releaseScreen();return;}auto settings=*value.screenEffects;ScreenEffectsPass::validateSettings(settings);if(value.screenEffects->motion[3]>0)settings.motion[3]=1;screen=settings;// ray tracing and upscaling need motion without a screen effect
         const auto keep=[&](Image& i,bool want,bool target,DXGI_FORMAT format=DXGI_FORMAT_R16G16B16A16_FLOAT,UINT w=0,UINT h=0){if(!want){release(i);return false;}if(!i.texture.value.p){i=image(w?w:surfaceWidth,h?h:surfaceHeight,target,format);return true;}return false;};
         keep(photons,settings.path[0]>0&&settings.pathCaustics[0]>0&&settings.pathCaustics[3]>0,false,DXGI_FORMAT_R32G32B32A32_FLOAT,128,16);
         const bool denoise=settings.path[0]>0&&settings.pathDenoise[0]>0;keep(denoiseAux,denoise&&(settings.pathLens[0]>0||settings.pathFilter[0]>0),false);
         if(keep(denoiseGuide,denoise,false)){release(filtered[0]);release(filtered[1]);filtered[0]=image(surfaceWidth,surfaceHeight,false);filtered[1]=image(surfaceWidth,surfaceHeight,false);}if(!denoise){release(filtered[0]);release(filtered[1]);}
         if(denoiseGuide.texture.value.p&&settings.pathFilter[0]>0){if(keep(denoisePreviousGuide,true,false)){denoiseHistory[0]=image(surfaceWidth,surfaceHeight,false);denoiseHistory[1]=image(surfaceWidth,surfaceHeight,false);filterValid=false;}}else{release(denoisePreviousGuide);release(denoiseHistory[0]);release(denoiseHistory[1]);filterValid=false;}
         if(!history[0].texture.value.p){history[0]=image(surfaceWidth,surfaceHeight,false);history[1]=image(surfaceWidth,surfaceHeight,false);historyValid=false;}
-        const bool surfaces=settings.reflection[0]>0||settings.indirect[0]>0||settings.geometry[0]>0||settings.ambientAO[2]>0;keep(surfaceNormal,surfaces,true);keep(surfaceAlbedo,surfaces,true);keep(surfaceMotion,settings.motion[3]>0,true);keep(surfaceAmbient,settings.ambientAO[2]>0,true);
+        const bool surfaces=rayLighting()||upscaler!=nullptr||settings.reflection[0]>0||settings.indirect[0]>0||settings.geometry[0]>0||settings.ambientAO[2]>0;keep(surfaceNormal,surfaces,true);keep(surfaceAlbedo,surfaces,true);keep(surfaceMotion,settings.motion[3]>0,true,motionFormat);keep(surfaceAmbient,settings.ambientAO[2]>0,true);
         const float neutral[4]={.5f,.5f,.5f,1},zero[4]={};
         for(auto [i,clear]:{std::pair<Image*,const float*>{&surfaceNormal,neutral},{&surfaceAlbedo,zero},{&surfaceMotion,zero},{&surfaceAmbient,zero}})if(i->texture.value.p){gpu.transition(i->texture,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.list->ClearRenderTargetView(i->rtv,clear,0,nullptr);}
         if(!nullTargets[0].ptr)for(auto& t:nullTargets){t=gpu.rtvs.take();D3D12_RENDER_TARGET_VIEW_DESC v{};v.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;v.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2D;gpu.device->CreateRenderTargetView(nullptr,&v,t);}
@@ -710,6 +715,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     // Same sequence as BloomPass::complete; the extract/composite source is the screen-effect resolve.
     void completeHDR(){
         if(!hdrPending){return;}
+        traceRayLighting();
         ID3D12Resource* screenSource=resolveScreen(postArea);
         BloomPass::Constants values;values.effect={bloomSettings.threshold,bloomSettings.strength,bloomSettings.radius,frame.exposure};gpu.transition(hdr.texture,readable);
         for(std::size_t index=0;index<levels.size();index++){auto& layer=levels[index];auto* input=index?levels[index-1][0].texture.get():screenSource;const auto inputWidth=index?levels[index-1][0].texture.width:hdr.texture.width,inputHeight=index?levels[index-1][0].texture.height:hdr.texture.height;
@@ -754,6 +760,13 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
         if(!back.empty())gpu.list->ResourceBarrier(UINT(back.size()),back.data());
     }
     // Frame data lives in the upload ring; re-upload after any submit (read, sampler flush).
+    // Hardware ray tracing (RayTracingD3D12.hpp); null until a project turns it on.
+    static constexpr int rayDepthPass=INT_MAX;bool rayDepthKept=true,rayPaused=false;std::unique_ptr<RayTracing> ray;RayTracingSettings raySettings;std::vector<RayTracing::Item> rayItems;std::array<std::array<float,4>,4> raySky{};std::string rayReason;bool rayChecked=false;std::uint64_t resourceSerial=0;
+    RayTracing* rays()const{return rayPaused?nullptr:ray.get();}
+    bool rayLighting()const{return rays()&&(raySettings.reflections||raySettings.diffuse);}
+    // Temporal upscaling to the output size (TemporalUpscaler.hpp); null until a project turns it on.
+    std::unique_ptr<TemporalUpscaler> upscaler;bool upscaled=false;Matrix upscaleInverse=identity,upscalePrevious=identity;std::array<float,4> upscaleJitter{};bool upscaleReady=false,upscaleHistory=false,upscaleOrthographic=false;d3d12::Texture captureImage;
+    float mipBias()const{return upscaler&&scaledOutput()?std::log2(float(surfaceWidth)/float(outputWidth))-.25f:0.f;}float samplerBias=0;
     void uploadFrame(){
         frameBuffers.clear();std::array<ProbeSettings,3> probeData{};for(auto& p:probeData)p.options[0]=0;const Scene2D settings{};
         for(const auto& [reg,size]:cbuffers){if(reg==0)continue;auto u=gpu.upload(size,256);std::memset(u.cpu,0,size);
@@ -761,7 +774,9 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
             if(reg==2){std::memcpy(u.cpu,probeData.data(),std::min<std::size_t>(size,sizeof(probeData)));}
             if(reg==3&&tilesActive){std::memcpy(u.cpu,&tileSettings,std::min<std::size_t>(size,sizeof(tileSettings)));}
             frameBuffers[reg]=u.gpu;}
-        lightData={};if(!lights.empty()){lightData=gpu.upload(lights.size()*sizeof(SceneLight),sizeof(SceneLight));std::memcpy(lightData.cpu,lights.data(),lights.size()*sizeof(SceneLight));}
+        lightData={};if(!lights.empty()){lightData=gpu.upload(lights.size()*sizeof(SceneLight),sizeof(SceneLight));std::memcpy(lightData.cpu,lights.data(),lights.size()*sizeof(SceneLight));
+            // cone.w: shadow map index + 1, plus 4096 * (ray traced mask channel + 1).
+            if(rays()&&ray->shadowsReady())for(std::size_t i=0;i<lights.size();i++){const int channel=ray->channel(i);if(channel>=0)reinterpret_cast<SceneLight*>(lightData.cpu)[i].cone[3]+=4096.f*float(channel+1);}}
         uploaded=gpu.submitted();
     }
 public:
@@ -792,7 +807,7 @@ public:
         vs=Device::shader(source,"HBSceneRender","VS","vs_5_0");shadowPs=Device::shader(source,"HBSceneRender","ShadowPS","ps_5_0");ps=basePs.get();surfacePs=surfaceCode.get();
         reflect(vs);reflect(ps);reflect(surfacePs);if(slots.empty()||samplerCount>16||!cbuffers.count(0))throw std::runtime_error("Direct3D12 scene shader layout unexpected");
         // Node programs may bind t7..t23 and any of s0..s15 (D3D11 binds 16 samplers and 53 views).
-        samplerCount=16;if(slots.size()<53)slots.resize(53);
+        samplerCount=16;if(slots.size()<59)slots.resize(59);// t57, t58: ray traced shadow masks
         std::vector<D3D12_ROOT_PARAMETER> params;for(const auto& c:cbuffers){D3D12_ROOT_PARAMETER p{};p.ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;p.Descriptor={c.first,0};p.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;params.push_back(p);}
         const D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,UINT(slots.size()),0,0,0},samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,samplerCount,0,0,0};
         D3D12_ROOT_PARAMETER table{};table.ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;table.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;table.DescriptorTable={1,&srvRange};srvRoot=UINT(params.size());params.push_back(table);
@@ -812,7 +827,7 @@ public:
     Mesh createMesh(const std::vector<SceneVertex>& vertices,const std::vector<std::uint32_t>& indices,const std::vector<std::array<float,2>>& uv1={},bool dynamic=false){record();
         if(vertices.empty()||indices.empty()||indices.size()%3||(!uv1.empty()&&uv1.size()!=vertices.size())||std::any_of(indices.begin(),indices.end(),[&](std::uint32_t i){return i>=vertices.size();}))throw std::runtime_error("Direct3D12 scene mesh invalid");
         ++uploads_;Mesh m;m.count=UINT(indices.size());m.vertexCount=UINT(vertices.size());
-        m.vertices=gpu.buffer(vertices.data(),vertices.size()*sizeof(SceneVertex),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);m.indices=gpu.buffer(indices.data(),indices.size()*4,D3D12_RESOURCE_STATE_INDEX_BUFFER);
+        m.serial=++resourceSerial;m.vertices=gpu.buffer(vertices.data(),vertices.size()*sizeof(SceneVertex),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);m.indices=gpu.buffer(indices.data(),indices.size()*4,D3D12_RESOURCE_STATE_INDEX_BUFFER|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         if(!uv1.empty()){m.uv1=gpu.buffer(uv1.data(),uv1.size()*8,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);}
         if(dynamic){m.streamVertices=vertices;}
         return m;
@@ -821,7 +836,7 @@ public:
     void updateMeshVertices(Mesh& mesh,const std::vector<std::array<float,6>>& values){record();
         if(mesh.streamVertices.empty()||values.size()!=mesh.streamVertices.size()||std::any_of(values.begin(),values.end(),[](const auto& v){return !SceneRenderer::finite(v);}))throw std::runtime_error("Dynamic mesh vertex count/data invalid");
         for(std::size_t i=0;i<values.size();i++){std::copy_n(values[i].begin(),3,mesh.streamVertices[i].position.begin());std::copy_n(values[i].begin()+3,3,mesh.streamVertices[i].normal.begin());}
-        gpu.update(mesh.vertices,mesh.streamVertices.data(),mesh.streamVertices.size()*sizeof(SceneVertex));++meshUpdates_;meshUpdateBytes_+=mesh.streamVertices.size()*sizeof(SceneVertex);
+        gpu.update(mesh.vertices,mesh.streamVertices.data(),mesh.streamVertices.size()*sizeof(SceneVertex));++mesh.revision;++meshUpdates_;meshUpdateBytes_+=mesh.streamVertices.size()*sizeof(SceneVertex);
     }
     // ponytail: one mip level; SceneRenderer's GPU mip generation lands with phase 3 compute.
     Texture createTexture(UINT w,UINT h,const std::vector<std::uint8_t>& rgba,bool srgb=true,bool mipmaps=true){record();
@@ -879,6 +894,7 @@ public:
         if(target.stride!=sizeof(SceneInstance)||values.size()>target.capacity)throw std::runtime_error("Instance data format invalid");
         for(const auto& item:values)if(!SceneRenderer::finite(item.world)||!SceneRenderer::finite(item.normal)||!SceneRenderer::finite(item.color))throw std::runtime_error("Instance values must be finite");
         gpu.update(target.data,values.data(),values.size()*sizeof(SceneInstance));target.count=UINT(values.size());target.mirrored=std::any_of(values.begin(),values.end(),[](const SceneInstance& i){return SceneRenderer::orientation(i.world)<0;});
+        target.rayRows.clear();if(keepRayRows){target.rayRows.resize(values.size());for(std::size_t i=0;i<values.size();i++)for(int y=0;y<3;y++)for(int x=0;x<4;x++)target.rayRows[i][y*4+x]=values[i].world[x*4+y];}
     }
     void setShotPositions(Instances& target,const std::vector<std::array<float,4>>& values){record();
         if(target.stride!=16||values.size()>target.capacity)throw std::runtime_error("Shot position format invalid");
@@ -890,7 +906,7 @@ public:
         if(!vertexCount||(!boneCount&&!morphCount)||skin.size()!=(boneCount?vertexCount:0)||std::uint64_t(vertexCount)*morphCount!=morph.size()||poseSize>UINT_MAX)throw std::runtime_error("Deformation dimensions invalid");
         for(const auto& v:skin){if(!SceneRenderer::finite(v.weights)||std::any_of(v.weights.begin(),v.weights.end(),[](float w){return w<0;})||std::none_of(v.weights.begin(),v.weights.end(),[](float w){return w>0;}))throw std::runtime_error("Skin weights invalid");for(auto j:v.joints)if(j>=boneCount)throw std::runtime_error("Skin joint out of bounds");}
         for(const auto& v:morph)if(!SceneRenderer::finite(v.position)||!SceneRenderer::finite(v.normal)||!SceneRenderer::finite(v.color))throw std::runtime_error("Morph values must be finite");
-        Deformation out;out.vertexCount=vertexCount;out.boneCount=boneCount;out.morphCount=morphCount;out.poseBytes=UINT(poseSize);
+        Deformation out;out.serial=++resourceSerial;out.vertexCount=vertexCount;out.boneCount=boneCount;out.morphCount=morphCount;out.poseBytes=UINT(poseSize);
         if(boneCount)out.skin=gpu.buffer(skin.data(),skin.size()*sizeof(SceneSkin),readable);
         if(morphCount)out.morph=gpu.buffer(morph.data(),morph.size()*sizeof(SceneMorph),readable);
         out.pose=gpu.buffer(poseSize,readable,D3D12_RESOURCE_FLAG_NONE);return out;
@@ -902,7 +918,7 @@ public:
         values.insert(values.end(),weights.begin(),weights.end());values.resize(target.poseBytes/4,0);if(target.boneCount)std::copy(bindTranslation.begin(),bindTranslation.end(),values.end()-4);
         if(previous){if(values==target.previous)return false;if(!target.previousPose.value.p)target.previousPose=gpu.buffer(target.poseBytes,readable,D3D12_RESOURCE_FLAG_NONE);gpu.update(target.previousPose,values.data(),values.size()*4);target.previous=std::move(values);return true;}
         if(values==target.current)return false;
-        gpu.update(target.pose,values.data(),values.size()*4);target.current=std::move(values);return true;
+        gpu.update(target.pose,values.data(),values.size()*4);++target.revision;target.current=std::move(values);return true;
     }
     void release(Instances& t){gpu.retire(std::move(t.data.value));t.count=t.capacity=0;}
     void release(Deformation& t){gpu.retire(std::move(t.skin.value));gpu.retire(std::move(t.morph.value));gpu.retire(std::move(t.pose.value));t.current.clear();}
@@ -931,6 +947,41 @@ public:
         if(!begun||activeShadow>=0||index>=shadows.size())throw std::runtime_error("Shadow pass index invalid");
         ++shadowPasses_;shadowFrame=frame;frame.viewProjection=shadows[index].viewProjection;frame.viewport={0,0,shadows[index].size[0],shadows[index].size[1]};frame.scissor.reset();activeShadow=int(index);
         gpu.transition(shadowImage,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.list->ClearDepthStencilView({shadowTargets->GetCPUDescriptorHandleForHeapStart().ptr+index*dsvStride},D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
+    }
+    // ---- ray tracing: the bridge lists this frame's draws, then the passes hook in around the main pass ----
+    std::string rayUnavailable(){if(!rayChecked){rayReason=RayTracing::unavailable(gpu);rayChecked=true;}return rayReason;}
+    bool keepRayRows=false;// set by the bridge before setInstances while ray tracing is on
+    bool rayActive()const{return rays()!=nullptr;}const RayTracing* rayTracing()const{return ray.get();}const RayTracingSettings& rayTracingSettings()const{return raySettings;}
+    // paused: this camera view (an overlay) draws without rays; the other views keep their state.
+    void setRayTracing(const RayTracingSettings& value,bool paused=false){
+        rayPaused=paused;if(paused)return;
+        raySettings=value.any()&&rayUnavailable().empty()?value:RayTracingSettings{};if(!raySettings.any()){if(ray){if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();begun=false;ray.reset();}return;}
+        if(!ray)ray=std::make_unique<RayTracing>(gpu);ray->configure(raySettings);
+    }
+    // sceneRows/rows: CPU transforms when the draw is instanced by a host set; mask 1 = seen by reflections and bounces, 2 = casts shadows.
+    void addRayDraw(const Mesh& mesh,const Matrix& world,const SceneMaterial& material,const std::array<const Texture*,6>& maps,const std::array<std::uint32_t,6>& sampling,std::uint32_t first,std::uint32_t count,const Instances* instances,const std::vector<SceneInstance>* sceneRows,const Deformation* deformation,unsigned mask,const std::vector<std::array<float,4>>* program=nullptr,const std::vector<std::pair<std::uint32_t,RayTracing::Map>>* programMaps=nullptr){
+        RayTracing::Item i;i.mesh=mesh.serial;i.revision=mesh.revision;i.dynamic=!mesh.streamVertices.empty();i.vertices=mesh.vertices.get();i.indices=mesh.indices.get();i.vertexCount=mesh.vertexCount;i.first=first;i.count=count?count:mesh.count-first;i.world=world;i.material=&material;i.sampling=sampling;i.mask=mask;i.program=program;i.programMaps=programMaps;
+        for(std::size_t k=0;k<6;k++)if(maps[k])i.maps[k]={maps[k]->get(),maps[k]->srv};
+        if(instances){i.instances=instances->data.get();i.sceneRows=sceneRows?sceneRows->data():nullptr;i.rows=instances->rayRows.data();i.rowCount=sceneRows?UINT(std::min<std::size_t>(sceneRows->size(),instances->count)):UINT(std::min<std::size_t>(instances->rayRows.size(),instances->count));if(!i.rowCount)return;}
+        if(deformation){if(deformation->current.empty())return;i.deformation=deformation->serial;i.pose=deformation->revision;i.skin=deformation->skin.get();i.morph=deformation->morph.get();i.poseData=deformation->pose.get();i.boneCount=deformation->boneCount;i.morphCount=deformation->morphCount;}
+        rayItems.push_back(i);
+    }
+    static RayTracing::Map rayMap(const Texture& texture){return {texture.get(),texture.srv};}
+    void setRaySky(const SceneMaterial& m){raySky={m.skyTop,m.skyHorizon,m.sunDirection,m.sunColor};raySky[0][3]=1;}
+    void buildRayScene(){
+        if(!rays()){rayItems.clear();return;}record();RayTracing::FrameInput f;f.viewProjection=frame.viewProjection;const auto& rect=frame.viewport;f.area=rect[2]>0&&rect[3]>0?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};f.eye=frame.eye;f.eye[3]=frame.viewDirection[3];f.viewDirection=frame.viewDirection;f.ambient=frame.ambient;f.fog=frame.fog;f.fogRange=frame.fogRange;f.heightFog=frame.heightFog;f.camera=activeCamera;
+        for(int i=0;i<3;i++)f.clear[i]=frame.clear[i]<=.04045f?frame.clear[i]/12.92f:std::pow((frame.clear[i]+.055f)/1.055f,2.4f);
+        if(frame.screenEffects){f.previousVP=frame.screenEffects->previousVP;f.jitter=frame.screenEffects->jitter;f.historyValid=frame.screenEffects->temporal[3]>0;}
+        if(skyProbe.ready){f.sky=skyProbe.filtered.get();f.skyView=skyProbe.view;f.skyRotation={skySettings.minimum[0],skySettings.minimum[1],skySettings.center[3],float(skyProbe.mips-1)};f.skyDiffuse=skySettings.options[1];gpu.keep(f.sky);}
+        ray->beginFrame(surfaceWidth,surfaceHeight);f.drawnSky=raySky;ray->buildScene(rayItems,lights,f);rayItems.clear();raySky={};rayDepthKept=false;
+    }
+    // Opaque depth before the lit pass, so every light's rays start at the visible surface.
+    bool beginRayDepth(){if(!rays()||!ray->wantsShadows()||activeShadow>=0)return false;record();shadowFrame=frame;activeShadow=rayDepthPass;return true;}
+    void endRayDepth(){endShadow();ray->traceShadows(depth);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);uploadFrame();}
+    // After the opaque draws and before transparent ones; completeHDR runs it for scenes without transparency.
+    void traceRayLighting(){
+        if(!rays())return;record();if(ray->wantsLighting()&&hdr.texture.value.p&&surfaceNormal.texture.value.p&&surfaceAlbedo.texture.value.p){ray->traceLighting(depth,surfaceNormal.texture,surfaceAlbedo.texture,surfaceMotion.texture,hdr.texture,hdr.rtv);rayDepthKept=false;}
+        if(!rayDepthKept){ray->keepDepth(depth);rayDepthKept=true;}gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
     void endShadow(){if(activeShadow<0)return;frame=shadowFrame;activeShadow=-1;}
     std::size_t shadowLayers()const{return shadows.size();}
@@ -1168,12 +1219,16 @@ public:
         gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.transition(transmissionDepth,readable);gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(transmissionImage,readable);
         generateMips(transmissionImage,transmissionMips,DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_R16G16B16A16_FLOAT,false);transmissionReady=true;++transmissionCopies_;
     }
-    void begin(const SceneFrame& value){record();
+    void begin(const SceneFrame& value){
+        // Sharper mips while upscaling: the output has more pixels than the rendered image.
+        if(const float bias=mipBias();std::abs(bias-samplerBias)>.01f){samplerBias=bias;if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();samplerTables.clear();samplerUsed=0;}
+        record();
         endProbe();end2D();endShadow();for(const auto& light:lights)if(light.position[3]<3&&light.cone[3]>0&&light.cone[3]+(light.position[3]==1?5:0)>shadows.size())throw std::runtime_error("Shadow light reference invalid");
         // ponytail: post settings are range-checked by BloomPass::begin on the D3D11 path; here only finiteness is enforced.
         if(value.postProcess)for(const auto* row:{&value.postProcess->grade,&value.postProcess->filter,&value.postProcess->effects,&value.postProcess->vignette,&value.postProcess->vignetteColor,&value.postProcess->balance,&value.postProcess->lift,&value.postProcess->gamma,&value.postProcess->gain,&value.postProcess->lens,&value.postProcess->bokeh,&value.postProcess->focus,&value.postProcess->occlusion,&value.postProcess->lookup,&value.postProcess->camera,&value.postProcess->exposure,&value.postProcess->adapt})if(!SceneRenderer::finite(*row))throw std::runtime_error("Post-process non-finite value");
         if(value.postProcess&&value.postProcess->lookup[1]>0&&(!postLookup||value.postProcess->lookup[1]!=float(postLookup->height)))throw std::runtime_error("Post lookup size mismatch");
         if(!SceneRenderer::finite(value.viewProjection)||!SceneRenderer::finite(value.clear)||!SceneRenderer::finite(value.viewport)||!std::isfinite(value.exposure))throw std::runtime_error("Scene frame invalid");
+        upscaleReady=false;if(upscaler&&value.screenEffects&&(value.viewport[2]<=0||value.viewport[2]>=surfaceWidth-1.f&&value.viewport[3]>=surfaceHeight-1.f)){const auto& e=*value.screenEffects;upscaleReady=true;upscaleInverse=e.inverseVP;upscalePrevious=e.previousVP;upscaleJitter=e.jitter;upscaleHistory=e.temporal[3]>0;upscaleOrthographic=e.eye[3]>.5f;}
         frame=value;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
         gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
         gpu.list->ClearRenderTargetView(color.rtv,frame.clear.data(),0,nullptr);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);tilesActive=false;uploadFrame();
@@ -1253,6 +1308,7 @@ public:
         if(program){structured(srvs,7,program->parameters,4,UINT(program->parameters.size/4));for(std::size_t i=0;i<programMaps.size();i++)copy(UINT(8+i),programMaps[i]->srv);}
         if(transmissive){copy(44,transmissionView);copy(45,transmissionDepthView);mask|=4096u;}
         const bool toHDR=hdr.texture.value.p&&!activeProbe&&activeShadow<0&&!active2D;if(toHDR){mask|=128u;hdrPending=true;gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);}
+        if(rays()&&activeShadow<0&&!activeProbe&&!active2D&&material.blend==ParticleBlend::Opaque&&!material.transmission&&material.depthWrite){if(ray->shadowsReady()){mask|=2097152u;for(UINT i=0;i<RayTracing::MaskCount;i++)if(ray->mask(i).value.p)srvAt(srvs,57+i,ray->mask(i).get());}if(toHDR&&ray->wantsLighting()){if(raySettings.reflections)mask|=4194304u;if(raySettings.diffuse)mask|=8388608u;}}
         if(lightmap){copy(49,lightmap->srv);mask|=32768u|(material.lightmapReflectionMix?262144u:0u);}
         const auto& rect=frame.viewport;const bool custom=rect[2]>0&&rect[3]>0;const std::array<float,4> area=custom?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};
         const auto* screenSettings=frame.screenEffects?&*frame.screenEffects:nullptr;Matrix prior=identity;if(screenSettings&&motionFlag!=0)prior=SceneRenderer::multiplyMatrix(screenSettings->previousVP,previousWorld?*previousWorld:world);
@@ -1261,7 +1317,7 @@ public:
         auto u=gpu.upload(std::max<std::size_t>(sizeof(data),cbuffers.at(0)),256);std::memset(u.cpu,0,std::max<std::size_t>(sizeof(data),cbuffers.at(0)));std::memcpy(u.cpu,&data,sizeof(data));
         const std::size_t raster=(SceneRenderer::orientation(world)<0?3:0)+(material.doubleSided||(instances&&instances->mirrored)?2:material.backSide?1:0);
         auto* list=gpu.list.p;list->SetGraphicsRootSignature(root.p);const bool mrt=!active2D&&toHDR&&screen&&(surfaceNormal.texture.value.p||surfaceMotion.texture.value.p);UINT surfaceTargets=0;{UINT bit=1;for(auto* i:{&surfaceNormal,&surfaceAlbedo,&surfaceMotion,&surfaceAmbient}){if(i->texture.value.p)surfaceTargets|=bit;bit<<=1;}}
-        auto* state=active2D?pipeline2D(raster,blend2D,stencil2D,active2D->stencilView.ptr!=0,program):activeShadow>=0?shadowPipeline(raster,program):mrt?surfacePipeline(raster,blend,(material.depthTest?1:0)|(material.depthWrite?2:0),surfaceTargets,program):pipeline(raster,blend,(material.depthTest?1:0)|(material.depthWrite?2:0),activeProbe!=nullptr||toHDR,program);if(!state)return;list->SetPipelineState(state);
+        auto* state=active2D?pipeline2D(raster,blend2D,stencil2D,active2D->stencilView.ptr!=0,program):activeShadow>=0?shadowPipeline(raster,program,activeShadow==rayDepthPass):mrt?surfacePipeline(raster,blend,(material.depthTest?1:0)|(material.depthWrite?2:0),surfaceTargets,program):pipeline(raster,blend,(material.depthTest?1:0)|(material.depthWrite?2:0),activeProbe!=nullptr||toHDR,program);if(!state)return;list->SetPipelineState(state);
         if(program)gpu.keep(state);// program PSOs belong to the caller's Program;
         const auto probeAddress=gpu.constants(probeData.data(),sizeof(probeData)),settingsAddress=gpu.constants(&settings,sizeof(settings));
         UINT index=0;for(const auto& c:cbuffers)list->SetGraphicsRootConstantBufferView(index++,c.first==0?u.gpu:c.first==1?settingsAddress:c.first==2?probeAddress:frameBuffers.at(c.first));
@@ -1272,7 +1328,7 @@ public:
         else if(activeProbe){list->OMSetRenderTargets(1,&activeProbe->faces[probeFace],FALSE,&activeProbe->depth.dsv);}
         else if(mrt){std::array<D3D12_CPU_DESCRIPTOR_HANDLE,5> targets{hdr.rtv,nullTargets[0],nullTargets[1],nullTargets[2],nullTargets[3]};std::size_t k=1;for(auto* i:{&surfaceNormal,&surfaceAlbedo,&surfaceMotion,&surfaceAmbient}){if(i->texture.value.p){gpu.transition(i->texture,D3D12_RESOURCE_STATE_RENDER_TARGET);targets[k]=i->rtv;}++k;}list->OMSetRenderTargets(5,targets.data(),FALSE,&depth.dsv);}
         else if(activeShadow<0){list->OMSetRenderTargets(1,toHDR?&hdr.rtv:&color.rtv,FALSE,&depth.dsv);}
-        else{const D3D12_CPU_DESCRIPTOR_HANDLE layer{shadowTargets->GetCPUDescriptorHandleForHeapStart().ptr+SIZE_T(activeShadow)*dsvStride};list->OMSetRenderTargets(0,nullptr,FALSE,&layer);}
+        else{const D3D12_CPU_DESCRIPTOR_HANDLE layer=activeShadow==rayDepthPass?depth.dsv:D3D12_CPU_DESCRIPTOR_HANDLE{shadowTargets->GetCPUDescriptorHandleForHeapStart().ptr+SIZE_T(activeShadow)*dsvStride};list->OMSetRenderTargets(0,nullptr,FALSE,&layer);}
         list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
         const UINT64 bytes=UINT64(mesh.vertexCount)*sizeof(SceneVertex);
         const D3D12_VERTEX_BUFFER_VIEW buffers[2]={{mesh.vertices.address(),UINT(bytes),sizeof(SceneVertex)},mesh.uv1.value.p?D3D12_VERTEX_BUFFER_VIEW{mesh.uv1.address(),mesh.vertexCount*8,8}:D3D12_VERTEX_BUFFER_VIEW{mesh.vertices.address()+24,UINT(bytes-24),sizeof(SceneVertex)}};
@@ -1286,7 +1342,17 @@ public:
         if(deformation){for(auto* r:{deformation->skin.get(),deformation->morph.get(),deformation->pose.get(),deformation->previousPose.get()})gpu.keep(r);}
         for(const auto* b:bound)if(b){gpu.keep(b->filtered.get());gpu.keep(b->coefficients.get());}
     }
-    std::vector<std::uint8_t> readPixels(){finish();++captures_;return gpu.read(color);}
+    // The picture the player sees: upscaled, with the UI on top, when the scene renders at another size than the output.
+    std::vector<std::uint8_t> readPixels(){
+        finish();++captures_;if(!scaledOutput())return gpu.read(color);
+        if(captureImage.width!=outputWidth||captureImage.height!=outputHeight){if(captureImage.value.p)gpu.release(captureImage);captureImage=gpu.renderTarget(outputWidth,outputHeight,DXGI_FORMAT_R8G8B8A8_UNORM);}
+        record();if(upscaled)displayPass(upscaler->output(),outputWidth,outputHeight,captureImage,outputWidth,outputHeight,{0,1,1,0});else displayPass(color,surfaceWidth,surfaceHeight,captureImage,outputWidth,outputHeight,{upscaleSharpness,1,1,0});drawOverlay(captureImage,outputWidth,outputHeight);
+        gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);return gpu.read(captureImage);
+    }
+    std::uint32_t captureWidth()const{return scaledOutput()?outputWidth:surfaceWidth;}std::uint32_t captureHeight()const{return scaledOutput()?outputHeight:surfaceHeight;}
+    // Temporal instead of spatial upscaling whenever the scene is smaller than the output.
+    void setTemporalUpscaling(bool on){if(on==(upscaler!=nullptr))return;if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();begun=false;if(on)upscaler=std::make_unique<TemporalUpscaler>(gpu);else upscaler.reset();upscaled=false;}
+    double upscaleMilliseconds()const{return upscaler?upscaler->milliseconds():0;}bool temporalUpscaled()const{return upscaled;}
     void finish(){record();endProbe();end2D();endShadow();completeHDR();}
     void swapCamera(CameraState& c){
         using std::swap;swap(c.exposure,exposureImages);swap(c.history,history);swap(c.denoiseHistory,denoiseHistory);swap(c.denoisePreviousGuide,denoisePreviousGuide);swap(c.exposureIndex,exposureIndex);swap(c.historyIndex,historyIndex);swap(c.filterIndex,filterIndex);
@@ -1356,16 +1422,18 @@ public:
         }
         if(ldrAA>0)ldrFxaa();
         fracturePass();
-        const bool scaled=scaledOutput(),display=swapchain&&(scaled||displayGamma!=1||displayBrightness!=1||displayColorblind>0||hdrActive);
-        if(!display)drawOverlay(color,surfaceWidth,surfaceHeight);
+        const UINT ow=outputWidth?outputWidth:surfaceWidth,oh=outputHeight?outputHeight:surfaceHeight;d3d12::Texture* shown=&color;UINT shownWidth=surfaceWidth,shownHeight=surfaceHeight;upscaled=upscaler&&upscaleReady&&scaledOutput()&&!fracturePhase&&!activeCamera.size()&&surfaceMotion.texture.value.p;
+        if(upscaled){upscaler->apply(color,depth,surfaceMotion.texture,upscaleInverse,upscalePrevious,upscaleJitter,upscaleHistory,upscaleOrthographic,upscaleSharpness,ow,oh);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);shown=&upscaler->output();shownWidth=ow;shownHeight=oh;++upscales_;}
+        upscaleReady=false;const bool scaled=!upscaled&&scaledOutput(),display=swapchain&&(scaled||displayGamma!=1||displayBrightness!=1||displayColorblind>0||hdrActive);
+        if(!display)drawOverlay(*shown,shownWidth,shownHeight);
         if(swapchain){auto& back=swapchain->acquire();
-            const UINT ow=outputWidth?outputWidth:surfaceWidth,oh=outputHeight?outputHeight:surfaceHeight;const std::array<float,4> tone{scaled?upscaleSharpness:0.f,displayGamma,displayBrightness,0};
-            if(!display){gpu.transition(color,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(back,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(back.get(),color.get());}
-            else if(!hdrActive){displayPass(color,surfaceWidth,surfaceHeight,back,ow,oh,tone);drawOverlay(back,ow,oh);}
+            const std::array<float,4> tone{scaled?upscaleSharpness:0.f,displayGamma,displayBrightness,0};
+            if(!display){gpu.transition(*shown,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(back,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(back.get(),shown->get());}
+            else if(!hdrActive){displayPass(*shown,shownWidth,shownHeight,back,ow,oh,tone);drawOverlay(back,ow,oh);}
             else{
                 // HDR: scale and tone into an SDR image, add the UI there, then encode that image for the HDR swap chain.
                 if(displayImage.width!=ow||displayImage.height!=oh){if(displayImage.value.p)gpu.release(displayImage);displayImage=gpu.renderTarget(ow,oh,DXGI_FORMAT_R8G8B8A8_UNORM);}
-                displayPass(color,surfaceWidth,surfaceHeight,displayImage,ow,oh,tone);drawOverlay(displayImage,ow,oh);displayPass(displayImage,ow,oh,back,ow,oh,{0,1,1,1});
+                displayPass(*shown,shownWidth,shownHeight,displayImage,ow,oh,tone);drawOverlay(displayImage,ow,oh);displayPass(displayImage,ow,oh,back,ow,oh,{0,1,1,1});
             }
             gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);
             swapchain->finish(back);}

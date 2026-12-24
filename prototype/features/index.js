@@ -8,6 +8,8 @@ import {feature as spline} from './spline.js';
 import {feature as characterMovement} from './character-movement.js';
 import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
+import {feature as rayTracing} from './ray-tracing.js';
+import {feature as upscaling} from './upscaling.js';
 import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
 import {feature as testing} from './testing.js';
@@ -16,9 +18,11 @@ export const features=[
   characterMovement,
   http,
   outline,
+  rayTracing,
   splitScreen,
   testing,
   uiNavigation,
+  upscaling,
   video,
 ];
 export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));

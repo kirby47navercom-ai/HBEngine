@@ -133,6 +133,12 @@ public:
     DescriptorPool rtvs,dsvs;bool software=false,debug=false;
     DXGI_ADAPTER_DESC1 adapter{};
 
+    // Debug layer errors kept so far (HB_D3D12_DEBUG=1), newest last; empty without the layer.
+    std::vector<std::string> debugErrors()const{
+        std::vector<std::string> out;Com<ID3D12InfoQueue> info;if(!debug||FAILED(device->QueryInterface(__uuidof(ID3D12InfoQueue),reinterpret_cast<void**>(&info.p))))return out;
+        for(UINT64 i=0,n=info->GetNumStoredMessages();i<n&&out.size()<20;i++){SIZE_T bytes=0;info->GetMessage(i,nullptr,&bytes);std::vector<unsigned char> data(bytes);auto* m=reinterpret_cast<D3D12_MESSAGE*>(data.data());if(SUCCEEDED(info->GetMessage(i,m,&bytes))&&m->Severity<=D3D12_MESSAGE_SEVERITY_ERROR)out.push_back(m->pDescription);}
+        return out;
+    }
     explicit Device(DeviceDriver driver=DeviceDriver::Automatic,bool validation=false,std::uint64_t uploadBytesPerFrame=8u<<20,UINT descriptorsPerFrame=16384){
         auto& dll=detail::libraries();auto& dll12=detail::libraries12();
         if(validation){

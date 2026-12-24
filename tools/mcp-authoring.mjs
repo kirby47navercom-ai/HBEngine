@@ -13,7 +13,7 @@ import {removeSceneObjects,validParent} from '../prototype/scene-editor.js';
 import {assetSuffix,assetTypes,assetValidationError,createAsset,validAsset} from '../prototype/asset-documents.js';
 import {blueprintClasses} from '../prototype/class-types.js';
 import {createBlueprintResolver} from '../prototype/blueprint-inheritance.js';
-import {defaultSurface,validScene} from '../prototype/model.js';
+import {defaultRuntimeSettings,defaultSurface,validRuntimeSettings,validScene} from '../prototype/model.js';
 import {assetKind,assetReferences} from './project-service.mjs';
 import {describeWidget,editWidget} from './mcp-widgets.mjs';
 import {synthesizeSound} from '../prototype/sound-synth.js';
@@ -316,9 +316,16 @@ async function applyObject(scene,object,row,where,access,doc){
   if(row.solid!==undefined){if(row.solid!==false)throw Error(where+'.solid: 통과할 수 있는 장식일 때만 false로 적으세요. 부딪히게 하려면 components에 BoxCollider나 BoxCollider2D를 적으세요.');object.components=objectComponents(object).filter(c=>!isCollider(c));}
   if(row.components!==undefined)applyComponents(object,row.components,where);
 }
-export async function editScene(scene,{add=[],modify=[],remove=[]},access,doc){
+export async function editScene(scene,{add=[],modify=[],remove=[],settings},access,doc){
   for(const [name,list] of Object.entries({add,modify,remove}))if(!Array.isArray(list)||list.length>1000)throw Error(name+'는 1000개 이하 목록이에요.');
-  if(!add.length&&!modify.length&&!remove.length)throw Error('add, modify, remove 중 하나를 채우세요.');
+  if(!add.length&&!modify.length&&!remove.length&&!settings)throw Error('add, modify, remove, settings 중 하나를 채우세요.');
+  if(settings){
+    if(doc.kind!=='scene'||typeof settings!=='object')throw Error('settings는 장면의 실행 설정이에요. {"rayTracedReflections":true}처럼 적으세요.');
+    for(const [key,value] of Object.entries(settings)){
+      if(!own(defaultRuntimeSettings,key))throw Error('settings: "'+key+'" 설정은 없어요. 쓸 수 있는 설정: '+Object.keys(defaultRuntimeSettings).join(', '));
+      const runtime={...defaultRuntimeSettings,...scene.runtime,[key]:value};if(!validRuntimeSettings(runtime))throw Error('settings.'+key+': 쓸 수 없는 값이에요: '+short(value));scene.runtime=runtime;
+    }
+  }
   const known=(row,where,extra=[])=>{for(const key of Object.keys(row))if(![...objectKeys,...extra].includes(key))throw Error(where+': "'+key+'" 항목은 없어요. 쓸 수 있는 항목: '+[...extra,...objectKeys].join(', ')+(Object.hasOwn(componentDefinitions,key)?'. 컴포넌트는 components 안에 적으세요.':''));};
   const removed=[],added=[],changed=[],pending=[];
   if(remove.length){const ids=remove.map(ref=>findObject(scene.objects,ref)).map(o=>{if(o.locked)throw Error('"'+o.name+'"은 잠겨 있어요. 편집기에서 잠금을 푸세요.');return o.id;});for(const o of removeSceneObjects(scene.objects,ids))removed.push(o.name);}
@@ -345,7 +352,8 @@ export function describeScene(scene,{objects,query}={}){
   const brief=o=>({id:o.id,...(o.name!==o.id?{name:o.name}:{}),kind:o.kind,...(o.parent?{parent:o.parent}:{}),position:o.position,...(o.rotation.some(Boolean)?{rotation:o.rotation}:{}),...(o.scale.some(v=>v!==1)?{scale:o.scale}:{}),...(o.visible===false?{visible:false}:{}),...(o.blueprintAsset?{blueprint:o.blueprintAsset}:{}),...(o.tags?.length?{tags:o.tags}:{}),components:(o.components||[]).map(c=>c.type).filter(t=>t!=='Transform')});
   if(objects?.length)return {objects:objects.map(ref=>{const o=findObject(scene.objects,ref);return {...brief(o),components:Object.fromEntries((o.components||[]).filter(c=>c.type!=='Transform').map(c=>{const base=componentDefaults(c.type);return [c.type,Object.fromEntries(Object.entries(c.properties||{}).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(base[k])))];}))};}),note:'components show only values that differ from the defaults'};
   const rows=query?scene.objects.filter(o=>(o.name+' '+o.kind+' '+(o.tags||[]).join(' ')).toLowerCase().includes(String(query).toLowerCase())):scene.objects;
-  return {total:rows.length,...(rows.length>200?{more:(rows.length-200)+' more; use query'}:{}),objects:rows.slice(0,200).map(brief)};
+  const settings=Object.fromEntries(Object.entries(scene.runtime||{}).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(defaultRuntimeSettings[k])));
+  return {total:rows.length,...(Object.keys(settings).length?{settings}:{}),...(rows.length>200?{more:(rows.length-200)+' more; use query'}:{}),objects:rows.slice(0,200).map(brief)};
 }
 
 // ---- session commands ----
