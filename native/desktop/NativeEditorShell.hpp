@@ -1402,6 +1402,7 @@ class NativeEditorShell {
                 view="event";graphSelection.clear();selectedTransition.clear();graph.resetView();model=request("graph.read",{{"view",view}});
             }
         }else model=updated;
+        if(model.value("kind",std::string())=="vfx")view=model.at("view").get<std::string>();
         graph.update(model);markChanges();
         const auto previous=SendMessageW(palette,CB_GETCURSEL,0,0);
         SendMessageW(palette,CB_RESETCONTENT,0,0);
@@ -1427,6 +1428,12 @@ class NativeEditorShell {
         graphInputs=request("graph.inputs",{{"view",view},{"id",graphSelection}});
         form.update({{"rows",graphInputRows(graphInputs)},{"revision",++formRevision}});
     }
+    // Menu with the project's assets of one kind at the cursor; empty when the person picks none.
+    std::string chooseAssetOfKind(const std::string& kind,const std::string& current){
+        const auto paths=request("content.assetsOfKind",{{"kind",kind}}).at("paths");HMENU menu=CreatePopupMenu();if(paths.empty())AppendMenuW(menu,MF_STRING|MF_GRAYED,0,L"이 종류의 에셋이 없어요");
+        for(std::size_t i=0;i<paths.size()&&i<80;++i)AppendMenuW(menu,MF_STRING|(paths[i]==current?MF_CHECKED:0),UINT(100+i),wide(paths[i].get<std::string>()).c_str());
+        POINT at{};GetCursorPos(&at);const int choice=popup(menu,at);DestroyMenu(menu);return choice?paths.at(std::size_t(choice-100)).get<std::string>():std::string();
+    }
     static Json graphInputRows(const Json& inputs){
         if(inputs.empty())return Json::array({{{"kind","message"},{"text","노드 입력과 속성을 표시해요."}}});
         Json rows=Json::array({{{"kind","heading"},{"text","노드 입력과 속성"}}});
@@ -1445,7 +1452,10 @@ class NativeEditorShell {
         const auto& pin=input.at("id");
         if(pin=="refreshFunction")return {{"action","refreshFunction"},{"id",selection}};
         Json value;
-        if(input.contains("assetKind")){
+        if(input.contains("assetKind")&&input.at("id").get<std::string>().rfind("layer:",0)!=0){
+            const auto asset=chooseAssetOfKind(input.at("assetKind"),input.at("value").is_string()?input.at("value").get<std::string>():std::string());if(asset.empty())return nullptr;
+            value=asset;
+        }else if(input.contains("assetKind")){
             const bool blend=input.at("assetKind")=="materialblend";
             const auto asset=chooseProjectAsset(blend?L"머테리얼 블렌드":L"머테리얼 레이어",blend?L".hbmaterialblend.json":L".hbmateriallayer.json");
             if(asset.empty())return nullptr;
@@ -1468,6 +1478,13 @@ class NativeEditorShell {
     }
     bool canPreview()const{return !gameplayGraphOpen()&&(document.value("graph",false)||document.value("kind",std::string())=="materialinstance"||modelOpen()||worldOpen());}
     void queuePreview(){if(previewOpen&&canPreview()&&!sourceMode)SetTimer(window,5,35,nullptr);}
+    // Living particles and GPU time of the visual effects a view shows, in the status bar.
+    void showEffectCost(const Json& result){
+        const auto effects=result.value("effects",Json::array());if(effects.empty()||GetTickCount64()-effectCostShown<250)return;effectCostShown=GetTickCount64();
+        std::size_t alive=0;double gpu=0;std::string error;for(const auto& e:effects){alive+=e.value("alive",std::size_t(0));if(e.contains("gpuMs")&&e.at("gpuMs").is_number())gpu+=e.at("gpuMs").get<double>();if(e.contains("error"))error=e.at("error").get<std::string>();}
+        wchar_t text[96];swprintf(text,96,L"%zu · GPU %.2f ms",alive,gpu);SetWindowTextW(status,error.empty()?(hb::editor_english::translate(std::wstring(L"파티클"))+L" "+text).c_str():wide(error).c_str());
+    }
+    std::uint64_t effectCostShown=0;
     Json drawPreview(Json input=Json::object()){
         const auto size=previewViewport.size();
         if(size.cx<=0||size.cy<=0)return Json::object();
@@ -1479,6 +1496,8 @@ class NativeEditorShell {
         const auto result=request("asset.preview",input);
         const auto prep=result.value("shaderPreparation",Json::object());
         if(prep.value("pending",false))SetTimer(window,5,120,nullptr);
+        else if(result.value("animating",false))SetTimer(window,5,16,nullptr);
+        showEffectCost(result);
         if(!result.at("warnings").empty())SetWindowTextW(status,wide(result.at("warnings").front()).c_str());
         return result;
     }
@@ -1824,6 +1843,7 @@ class NativeEditorShell {
                 const auto& values=preview.at(f.at("via").get<std::string>());const int c=f.at("component");if(c<int(values.size()))form.setValue(int(i),shortNumber(f.value("sign",1)*values.at(c).get<double>()));}
         }
         // Focus fly-to: keep drawing frames until the camera arrives.
+        showEffectCost(state);
         if(state.value("animating",false)&&!viewportQueued)viewportQueued=PostMessageW(window,WM_APP+47,0,0)!=0;
         const auto action=input.value("command",std::string());
         if(action=="pick")selectActor(state.value("selection",std::string()),input.value("add",false)||(GetKeyState(VK_CONTROL)&0x8000)?1:0);
@@ -2378,6 +2398,7 @@ class NativeEditorShell {
         auto state=request(item.assetPreview?"asset.preview":"scene.viewport",input);
         if(item.assetPreview){
             if(state.at("shaderPreparation").value("pending",false))scheduleWindowScene(owner,item,120);
+            else if(state.value("animating",false))scheduleWindowScene(owner,item);
             else if(!state.at("warnings").empty())SetWindowTextW(item.status,wide(state.at("warnings").front()).c_str());
             return state;
         }
@@ -2452,6 +2473,7 @@ class NativeEditorShell {
                 item.view="event";input["view"]=item.view;
                 item.model=request("graph.read",input);item.graph->resetView();
             }
+            if(item.model.value("kind",std::string())=="vfx")item.view=item.model.at("view").get<std::string>();
             item.graph->update(item.model);
             SendMessageW(item.viewPicker,CB_RESETCONTENT,0,0);
             int index=0;
@@ -5254,6 +5276,18 @@ private:
         graph.probeConnect({{"node",model.at("nodes").front().at("id")},{"pin","out"}},{{"node",model.at("nodes").back().at("id")},{"pin","in"}});
         if(model.at("edges").size()!=1)throw std::runtime_error("Native state machine transition failed");
         command(Save);
+        // Visual effect: a module from the palette, a value typed in the details panel, and the preview running on the GPU.
+        showDocument(request("document.open",{{"path","Assets/VFX_Native.hbvfx.json"}}));
+        if(model.at("views").size()<2||view!=model.at("view"))throw std::runtime_error("Native effect graph emitters missing");
+        editGraph({{"action","add"},{"key","update/limitSpeed"},{"x",1120},{"y",900}});
+        graphSelection=Json::parse(document.at("text").get<std::string>()).at("emitters").at(0).at("update").back().at("id").get<std::string>();refreshGraphInputs();
+        form.probe({{"action","edit"},{"i",1},{"text","6.5"}});
+        if(Json::parse(document.at("text").get<std::string>()).at("emitters").at(0).at("update").back().at("speed")!=6.5)throw std::runtime_error("Native effect value edit failed");
+        command(PreviewAsset);
+        std::size_t effectAlive=0;for(int i=0;i<200&&!effectAlive;i++){Sleep(40);const auto shown=drawPreview();for(const auto& e:shown.value("effects",Json::array())){if(e.contains("error"))throw std::runtime_error("Native effect preview: "+e.dump());if(e.value("source",std::string())=="gpu")effectAlive+=e.value("alive",std::size_t(0));}}
+        if(!effectAlive)throw std::runtime_error("Native effect preview shows no particles");
+        command(PreviewAsset);
+        command(Save);
         showDocument(request("document.open",{{"path","Assets/W_Native.hbwidget.json"}}));
         editWidget({{"action","add"},{"key","Button"}});
         const auto widget=widgetSelection;
@@ -5595,6 +5629,8 @@ private:
         bool lightBuilt=false;{const auto keep=sceneSelection;auto baked=request("scene.bakeLightmaps",{{"path",document.at("path")},{"objects",Json::array()},{"settings",{{"resolution",16},{"samples",4},{"bounces",1}}},{"expectedRevision",document.at("revision")}});const auto info=baked.value("lightmap",Json::object());showDocument(std::move(baked));lightBuilt=!info.value("updated",Json::array()).empty()&&info.value("path",std::string()).rfind("Assets/Lighting/LM_",0)==0&&document.at("text").get<std::string>().find(info.value("path",std::string()))!=std::string::npos;command(Undo);sceneSelection=keep;}
         // Particle preview: a ParticleSystem on the selection emits in the editor viewport over a few frames.
         bool particlePreview=false;{const auto host=sceneSelection;if(!host.empty()){editScene({{"action","component"},{"id",host},{"key","ParticleSystem"}});particlePlaying=true;std::size_t most=0;for(int i=0;i<6;i++){Sleep(60);most=std::max<std::size_t>(most,drawViewport().value("particles",0));}particlePreview=most>0;command(Undo);drawViewport();}}
+        // A placed visual effect plays in the scene viewport too.
+        bool effectPreview=false;{const auto host=sceneSelection;if(!host.empty()){editScene({{"action","component"},{"id",host},{"key","VisualEffect"}});const auto placed=Json::parse(document.at("text").get<std::string>());std::string row,column;for(std::size_t o=0;o<placed.at("objects").size();o++)if(placed.at("objects")[o].at("id")==host){row=std::to_string(o);column=std::to_string(placed.at("objects")[o].at("components").size()-1);}showDocument(request("asset.fieldEdit",{{"parts",{"objects",row,"components",column,"properties"}},{"key","effect"},{"value","Assets/VFX_Native.hbvfx.json"},{"expectedRevision",document.at("revision")}}));particlePlaying=true;for(int i=0;i<200&&!effectPreview;i++){Sleep(40);const auto shown=drawViewport();for(const auto& e:shown.value("effects",Json::array()))if(e.value("source",std::string())=="gpu"&&e.value("alive",0)>0)effectPreview=true;}command(Undo);command(Undo);drawViewport();}}
         // Level streaming ranges: each LevelStreaming component draws its load and unload rings.
         const auto streamingHost=sceneSelection.empty()?std::string():sceneSelection;if(!streamingHost.empty())editScene({{"action","component"},{"id",streamingHost},{"key","LevelStreaming"}});showStreaming=true;const auto streamingOn=drawViewport().value("streamingRings",0);if(!streamingHost.empty())command(Undo);showStreaming=false;const auto streamingOff=drawViewport().value("streamingRings",0);const bool streamingView=streamingOn>=2&&streamingOff==0;
         // Show collision: the scene's colliders add wire segments to the viewport.
@@ -5816,8 +5852,8 @@ private:
             bool refused=false;try{request("cpp.reload");}catch(const std::exception& error){refused=std::string(error.what()).find("플레이")!=std::string::npos;}
             cppTools=atLine&&workspace&&refused&&GetMenuState(buildMenuHandle,ReloadCpp,MF_BYCOMMAND)!=UINT(-1)&&GetMenuState(buildMenuHandle,DebugCpp,MF_BYCOMMAND)!=UINT(-1);
             if(!keepPath.empty())showDocument(request("document.open",{{"path",keepPath}}));}
-        const Json editingBasics={{"cppTools",cppTools},{"multiEdit",multiEdit},{"selectChildren",selectChildren},{"cutPaste",cutPaste},{"windowMenu",windowMenu},{"scaleSnap",scaleSnap},{"autosaveSetting",autosaveSetting},{"graphTools",graphTools},{"graphTips",graphTips},{"wireEdit",wireEdit},{"wireDrop",wireDrop},{"realKeys",realKeys},{"tabCycle",tabCycle},{"gridKeys",gridKeys},{"orthoKeys",orthoKeys},{"graphMulti",graphMulti},{"measure",measure},{"findBlueprints",findBlueprints},{"replaceAsset",replaceAsset},{"batchRename",batchRename},{"favorite",favorite},{"outlinerFolder",outlinerFolder},{"collapseAll",collapseAll},{"selectSimilar",selectSimilar},{"gridSnap",gridSnap},{"english",english},{"screenshot",screenshot},{"about",about},{"maximize",maximize},{"dirtyTitle",dirtyTitle},{"browserView",browserView},{"altDuplicate",altDuplicate},{"nudge",nudge},{"outlinerKeys",outlinerKeys},{"tabMenu",tabMenu},{"multiSelect",multiSelect},{"copyPaste",pasted},{"undo",undone},{"searchFilter",filtered&&unfiltered},{"focusOnDoubleClick",focusMoved},{"gizmo",gizmoShown},{"console",consoleSet},{"fps",fpsShown},{"cameraSpeed",speedSet},{"cameraLens",cameraLens},{"boxSelect",boxSelected},{"viewModes",wireframe&&unlit},{"gameView",gameViewHidden},{"quad",quad},{"history",history},{"consoleLog",consoleLog},{"palette",palette},{"browserMultiSelect",browserMultiSelect},{"dropImport",dropImport},{"selectAll",selectAll},{"detailsFilter",detailsFilter},{"editorHide",editorHide},{"busyIndicator",busyIndicator},{"aiBridge",aiBridge},{"frameAll",frameAll},{"transformCopy",transformCopy},{"namedLayout",namedLayout},{"prefabMode",prefabEditor},{"shortcutBinding",shortcutBinding},{"engineThumbnail",engineThumb},{"collisionView",collisionView},{"streamingView",streamingView},{"particlePreview",particlePreview},{"lightBuild",lightBuilt}};
-        if(!cppTools||!multiEdit||!selectChildren||!cutPaste||!windowMenu||!scaleSnap||!autosaveSetting||!graphTools||!graphTips||!wireEdit||!wireDrop||!realKeys||!tabCycle||!gridKeys||!orthoKeys||!graphMulti||!measure||!findBlueprints||!replaceAsset||!batchRename||!favorite||!outlinerFolder||!collapseAll||!selectSimilar||!gridSnap||!english||!screenshot||!about||!maximize||!dirtyTitle||!cameraLens||!browserView||!altDuplicate||!nudge||!outlinerKeys||!tabMenu||!multiSelect||!pasted||!undone||!filtered||!unfiltered||!focusMoved||!gizmoShown||!consoleSet||!fpsShown||!speedSet||!boxSelected||!wireframe||!unlit||!gameViewHidden||!quad||!history||!consoleLog||!palette||!browserMultiSelect||!dropImport||!selectAll||!detailsFilter||!editorHide||!busyIndicator||!aiBridge||!frameAll||!transformCopy||!namedLayout||!prefabEditor||!shortcutBinding||!engineThumb||!collisionView||!streamingView||!particlePreview||!lightBuilt)throw std::runtime_error("Native editing basics failed: "+editingBasics.dump());
+        const Json editingBasics={{"cppTools",cppTools},{"multiEdit",multiEdit},{"selectChildren",selectChildren},{"cutPaste",cutPaste},{"windowMenu",windowMenu},{"scaleSnap",scaleSnap},{"autosaveSetting",autosaveSetting},{"graphTools",graphTools},{"graphTips",graphTips},{"wireEdit",wireEdit},{"wireDrop",wireDrop},{"realKeys",realKeys},{"tabCycle",tabCycle},{"gridKeys",gridKeys},{"orthoKeys",orthoKeys},{"graphMulti",graphMulti},{"measure",measure},{"findBlueprints",findBlueprints},{"replaceAsset",replaceAsset},{"batchRename",batchRename},{"favorite",favorite},{"outlinerFolder",outlinerFolder},{"collapseAll",collapseAll},{"selectSimilar",selectSimilar},{"gridSnap",gridSnap},{"english",english},{"screenshot",screenshot},{"about",about},{"maximize",maximize},{"dirtyTitle",dirtyTitle},{"browserView",browserView},{"altDuplicate",altDuplicate},{"nudge",nudge},{"outlinerKeys",outlinerKeys},{"tabMenu",tabMenu},{"multiSelect",multiSelect},{"copyPaste",pasted},{"undo",undone},{"searchFilter",filtered&&unfiltered},{"focusOnDoubleClick",focusMoved},{"gizmo",gizmoShown},{"console",consoleSet},{"fps",fpsShown},{"cameraSpeed",speedSet},{"cameraLens",cameraLens},{"boxSelect",boxSelected},{"viewModes",wireframe&&unlit},{"gameView",gameViewHidden},{"quad",quad},{"history",history},{"consoleLog",consoleLog},{"palette",palette},{"browserMultiSelect",browserMultiSelect},{"dropImport",dropImport},{"selectAll",selectAll},{"detailsFilter",detailsFilter},{"editorHide",editorHide},{"busyIndicator",busyIndicator},{"aiBridge",aiBridge},{"frameAll",frameAll},{"transformCopy",transformCopy},{"namedLayout",namedLayout},{"prefabMode",prefabEditor},{"shortcutBinding",shortcutBinding},{"engineThumbnail",engineThumb},{"collisionView",collisionView},{"streamingView",streamingView},{"particlePreview",particlePreview},{"effectPreview",effectPreview},{"lightBuild",lightBuilt}};
+        if(!cppTools||!multiEdit||!selectChildren||!cutPaste||!windowMenu||!scaleSnap||!autosaveSetting||!graphTools||!graphTips||!wireEdit||!wireDrop||!realKeys||!tabCycle||!gridKeys||!orthoKeys||!graphMulti||!measure||!findBlueprints||!replaceAsset||!batchRename||!favorite||!outlinerFolder||!collapseAll||!selectSimilar||!gridSnap||!english||!screenshot||!about||!maximize||!dirtyTitle||!cameraLens||!browserView||!altDuplicate||!nudge||!outlinerKeys||!tabMenu||!multiSelect||!pasted||!undone||!filtered||!unfiltered||!focusMoved||!gizmoShown||!consoleSet||!fpsShown||!speedSet||!boxSelected||!wireframe||!unlit||!gameViewHidden||!quad||!history||!consoleLog||!palette||!browserMultiSelect||!dropImport||!selectAll||!detailsFilter||!editorHide||!busyIndicator||!aiBridge||!frameAll||!transformCopy||!namedLayout||!prefabEditor||!shortcutBinding||!engineThumb||!collisionView||!streamingView||!particlePreview||!effectPreview||!lightBuilt)throw std::runtime_error("Native editing basics failed: "+editingBasics.dump());
         // Optional evidence for UI-scale review: open the startup scene and save the whole window as a BMP.
         if(const char* capture=std::getenv("HB_EDITOR_CAPTURE")){showDocument(request("document.open",{{"path",startupScenePath}}));layout();UpdateWindow(window);if(!browserTiles)setBrowserTiles(true);navigateFolder("Assets");refreshFiles();if(!hierarchyOrder.empty())selectActor(hierarchyOrder.back());if(const char* orbit=std::getenv("HB_EDITOR_CAPTURE_ORBIT")){double dx=0,dy=0;std::sscanf(orbit,"%lf,%lf",&dx,&dy);drawViewport({{"command","orbit"},{"dx",dx},{"dy",dy}});}layout();UpdateWindow(window);captureWindow(fs::path(capture));}
         // Theme review: HB_EDITOR_SMOKE_CAPTURE=<file.bmp> saves the window as the smoke test leaves it.

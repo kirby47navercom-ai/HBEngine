@@ -80,6 +80,19 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"초기화",L"Reset"},{L"제거",L"Remove"},{L"활성화",L"Enabled"},{L"밉 자동 상주",L"Auto Mip Residency"},{L"텍스처 우선순위",L"Texture Priority"},{L"메시",L"Mesh"},{L"머테리얼",L"Material"},{L"라이트맵",L"Lightmap"},
         {L"간접광 강도",L"Indirect Intensity"},{L"반사·라이트맵 혼합",L"Reflection / Lightmap Blend"},{L"베이크 기여",L"Contributes to Bake"},{L"표시",L"Visible"},{L"그림자 생성",L"Cast Shadows"},{L"그림자 받기",L"Receive Shadows"},
         {L"부모",L"Parent"},{L"태그",L"Tags"},{L"레이어",L"Layer"},{L"잠금",L"Locked"},{L"블루프린트",L"Blueprint"},{L"색",L"Color"},{L"강도",L"Intensity"},{L"범위",L"Range"},{L"시야각",L"Field of View"},{L"근거리",L"Near Clip"},{L"원거리",L"Far Clip"},
+        // visual effect graph
+        {L"파티클",L"Particles"},{L"견본으로 바꾸기",L"Replace with Template"},{L"고르기",L"Choose"},{L"바꾸기",L"Replace"},{L"길이 (초)",L"Duration (s)"},{L"반복",L"Loop"},{L"미리 돌려 두기 (초)",L"Prewarm (s)"},{L"매개변수",L"Parameter"},
+        {L"매개변수 추가",L"Add Parameter"},{L"숫자",L"Number"},{L"벡터",L"Vector"},{L"사용",L"Enabled"},{L"공간",L"Space"},{L"최대 개수 (0 자동)",L"Capacity (0 = Auto)"},{L"무작위 번호",L"Seed"},{L"이미터",L"Emitter"},
+        {L"순서",L"Order"},{L"위로",L"Up"},{L"아래로",L"Down"},{L"비우기",L"Clear"},{L"세기",L"Strength"},{L"크기 (m)",L"Size (m)"},{L"초당 개수",L"Rate"},{L"개수",L"Count"},
+        {L"시각 (초)",L"Time"},{L"반복 횟수",L"Cycles"},{L"간격 (초)",L"Interval"},{L"1m마다 개수",L"Per meter"},{L"사건",L"On"},{L"사건마다 개수",L"Count"},{L"수명 (초)",L"Lifetime"},{L"모양",L"Shape"},
+        {L"반지름 (m)",L"Radius"},{L"원뿔 각도",L"Angle"},{L"두께 (0 표면, 1 속까지)",L"Thickness"},{L"위치 이동",L"Offset"},{L"바깥으로 속도 (m/s)",L"Speed"},{L"메시 (비우면 이 오브젝트)",L"Mesh"},{L"표면에서 거리 (m)",L"Offset"},{L"속도 (m/s)",L"Velocity"},
+        {L"각도",L"Angle"},{L"초당 회전",L"Spin"},{L"비율",L"Amount"},{L"배율",L"Scale"},{L"가속도 (m/s²)",L"Force"},{L"세기 (m/s²)",L"Strength"},{L"무늬 촘촘함",L"Frequency"},{L"흐르는 속도",L"Scroll"},
+        {L"도는 힘 (m/s²)",L"Strength"},{L"안으로 당김 (m/s²)",L"Pull"},{L"축",L"Axis"},{L"중심 (이펙트 기준)",L"Center"},{L"범위 (m)",L"Radius"},{L"위치 (이펙트 기준)",L"Center"},{L"따라가는 정도",L"Amount"},{L"최고 속도 (m/s)",L"Speed"},
+        {L"대상",L"With"},{L"튀는 정도",L"Bounce"},{L"마찰",L"Friction"},{L"크기 배율",L"Radius scale"},{L"바닥 높이 (이펙트 기준)",L"Plane height"},{L"부딪히면",L"Then"},{L"없앨 곳",L"Where"},{L"0보다 크면 없앰",L"When"},
+        {L"곱할 색",L"Color"},{L"곱할 크기",L"Size"},{L"텍스처 (비우면 모양)",L"Texture"},{L"섞기",L"Blend"},{L"방향",L"Facing"},{L"시트 가로 칸",L"Columns"},{L"시트 세로 칸",L"Rows"},{L"수명 동안 재생 횟수",L"Cycles"},
+        {L"프레임 섞기",L"Blend frames"},{L"부드러운 가장자리 (m)",L"Softness"},{L"속도만큼 늘이기 (초)",L"Stretch"},{L"가로 비율",L"Aspect"},{L"밝기",L"Brightness"},{L"가리는 정도",L"Occlusion"},{L"빛 받기",L"Lit"},{L"먼 것부터 그리기",L"Sort"},
+        {L"텍스처",L"Texture"},{L"폭 배율",L"Width"},{L"텍스처 반복",L"Tiling"},{L"메시 (비우면 기본 모양)",L"Mesh"},{L"기본 모양",L"Primitive"},{L"닿는 거리 (m)",L"Range"},{L"최대 개수",L"Max lights"},{L"값",L"Value"},
+        {L"최소",L"Min"},{L"최대",L"Max"},{L"입력",L"X"},{L"점",L"Keys"},{L"색점",L"Keys"},{L"촘촘함",L"Frequency"},{L"지수",L"Exponent"},
     };
     return words;
 }

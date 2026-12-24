@@ -12,6 +12,13 @@ import {checkKey,checkSteps,stepPlayer} from './mcp-steps.mjs';
 const self=fileURLToPath(import.meta.url),root=path.resolve(import.meta.dirname,'..');
 const fps=60,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
+// The project with its startup scene swapped for one that only holds an effect asset over a floor.
+export async function effectScene(source,path){
+  const [{createAsset},{createPlacedObject},{addSceneComponent}]=await Promise.all(['asset-documents','placement-catalog','scene-components'].map(f=>import('../prototype/'+f+'.js')));
+  const scene=createAsset('scene','Effect'),effect=createPlacedObject('empty',{id:'Effect'}),ground=createPlacedObject('plane',{id:'Ground'});ground.position=[0,-.08,0];ground.scale=[8,1,8];addSceneComponent(effect,'VisualEffect').properties.effect=path;scene.objects=[...scene.objects.filter(o=>o.components?.some(c=>/Light|Camera/.test(c.type))),ground,effect];
+  return {...source,overlay:{...source.overlay,[source.startupScene]:JSON.stringify(scene)}};
+}
+
 // [{key,at,until,value}] or [{click:[x,y],at}] in seconds → per-frame engine input packets.
 export function inputPackets(inputs=[],frames,size=[1280,720]){
   if(!Array.isArray(inputs)||inputs.length>500)throw Error('inputs는 500개 이하 목록이에요.');const packets=[];
@@ -84,7 +91,7 @@ export async function renderFrame(source,{seconds,inputs,played,scene,camera,wid
     const pixels=await fs.readFile(report+'.rgba').catch(()=>null);
     if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}
     const stats=JSON.parse(await fs.readFile(report,'utf8')),[w,h]=stats.canvas||[width,height],{encodePng}=await import('./png-encode.mjs');
-    return {width:w,height:h,png:encodePng(w,h,pixels).toString('base64')};
+    return {width:w,height:h,png:encodePng(w,h,pixels).toString('base64'),effects:stats.effects};
   }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}
 }
 
