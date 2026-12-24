@@ -10,9 +10,10 @@
 //                                   onConnection(connection) is called once for each player whose secure channel is ready.
 //   async list({timeout=1000,address?})  → [SessionListing …]; an empty array when nothing answers. address: ask one machine.
 //   async connect(target,{timeout=8000,signal?})  → Connection. target = {id} from list(), {code}, or {address,key?}.
-//   invite?(userId)                 optional: sends the platform's own invitation to a friend. Only while hosting or joined.
-//   onInvite?                       optional: the engine sets this function; the provider calls it with a target when the
-//                                   player accepts an invitation (also one that started the game).
+//   invite?(userId)                 optional, reserved: sends the platform's own invitation to a friend.
+//   onInvite?                       optional, reserved: function the provider calls with a target when the player accepts an
+//                                   invitation. The engine does not call or set these two yet; until then the platform's
+//                                   own invitation event has to run Join Session with the id.
 //   user?()                         optional: {id,name} of the signed-in platform user; name becomes the default player name.
 //   dispose()                       closes everything.
 //

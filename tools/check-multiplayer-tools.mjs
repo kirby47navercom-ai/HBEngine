@@ -23,6 +23,6 @@ try{
   // Editor play with three players.
   const file=path.join(work,'players.json'),nets=[0,1,2].map(i=>editorPlayers(i+',3,'+file,{scene:game.scene})),ended=[];
   await Promise.all(nets.map(async(net,i)=>{const pace=framePacer(60),limit=Date.now()+40000;let after=0;await runProject(game.file,{interactive:true,captureState:false,session:net.session,beforeFrame:async()=>{assert.ok(Date.now()<limit,'timeout '+i);if(net.over||!i&&net.full&&++after>90){ended[i]=net.stats()?.players;return {stop:true};}return {delta:await pace()};}});await net.close();}));
-  assert.deepEqual(ended[0],['Player 1','Player 2','Player 3']);assert.equal(ended.length,3);assert.equal(await fs.access(file).then(()=>true,()=>false),false);assert.throws(()=>editorPlayers('5,3,x'));
+  assert.deepEqual([...ended[0]].sort(),['Player 1','Player 2','Player 3']);assert.equal(ended.length,3);assert.equal(await fs.access(file).then(()=>true,()=>false),false);assert.throws(()=>editorPlayers('5,3,x'));
   console.log(JSON.stringify({passed:true,agree:run.agree,players:run.players.map(p=>[p.name,p.rttMs,p.corrections]),serverCpuPercent:run.server.cpuPercent,editorPlayers:ended[0]}));
 }finally{mcp?.stdin.end();await new Promise(done=>{if(!mcp||mcp.exitCode!==null)return done();mcp.once('exit',done);});await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}

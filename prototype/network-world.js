@@ -189,7 +189,7 @@ async function dropScenePawn(host,vm){
 export class ClientWorld extends NetworkWorldBase{
   get authority(){return false;}
   constructor(session,host){
-    super(session,host);this.entries=[];this.byId=new Map();this.byObject=new WeakMap();this.tick=0;this.view=0;this.clock=null;this.jitter=0;this.rate=1;this.interval=2;this.delay=.1;this.sequence=0;this.received=[];this.packet=0;this.sentAt=new Map();this.rtt=null;this.commands=[];this.own=null;this.replay=new CharacterReplay();this.offset=[0,0,0];this.pawn=null;this.settle=0;this.corrections={count:0,largest:0,largestShown:0,last:0,snaps:0,clockSteps:0,clockLargest:0};this.sinceSend=0;this.log=[];
+    super(session,host);this.entries=[];this.byId=new Map();this.byObject=new WeakMap();this.tick=0;this.view=0;this.clock=null;this.jitter=0;this.rate=1;this.interval=2;this.delay=.1;this.sequence=0;this.received=[];this.packet=0;this.sentAt=new Map();this.rtt=null;this.commands=[];this.own=null;this.replay=new CharacterReplay();this.offset=[0,0,0];this.pawn=null;this.settle=0;this.corrections={count:0,largest:0,largestShown:0,fastestShown:0,last:0,snaps:0,clockSteps:0,clockLargest:0};this.sinceSend=0;this.log=[];
   }
   async begin(vm){await super.begin(vm);this.session.control(null,{type:'world',epoch:this.epoch});}
   entry(index){return this.entries[index]??={index,id:'',ticks:[],value:{},samples:[],pending:new Set()};}
@@ -294,7 +294,7 @@ export class ClientWorld extends NetworkWorldBase{
   late(vm,delta){
     const o=this.pawn;if(o&&!o.netProxy&&this.offset.some(v=>v)){
       // The screen slides over a correction: fast enough to stay honest, too slow to see as a jump.
-      const keep=Math.exp(-delta*10),next=this.offset.map(v=>Math.abs(v*keep)<.0005?0:v*keep);this.corrections.largestShown=Math.max(this.corrections.largestShown,distance(this.offset,next));this.offset=next;const mesh=this.host.hooks.mesh?.(o.id);if(mesh&&!o.parentId&&!o.parent){mesh.position.set(o.position[0]+next[0],o.position[1]+next[1],o.position[2]+next[2]);touchTransform(o);}
+      const far=Math.hypot(...this.offset),/* a large one glides at 6 m/s at most */keep=Math.max(Math.exp(-delta*10),1-6*delta/far),next=this.offset.map(v=>Math.abs(v*keep)<.0005?0:v*keep);this.corrections.largestShown=Math.max(this.corrections.largestShown,distance(this.offset,next));if(delta>0)this.corrections.fastestShown=Math.max(this.corrections.fastestShown,distance(this.offset,next)/delta);this.offset=next;const mesh=this.host.hooks.mesh?.(o.id);if(mesh&&!o.parentId&&!o.parent){mesh.position.set(o.position[0]+next[0],o.position[1]+next[1],o.position[2]+next[2]);touchTransform(o);}
     }
     if(!this.clock||this.commands.length&&this.sinceSend<2||!this.commands.length&&this.now()-(this.lastSend||0)<33)return;this.sinceSend=0;this.lastSend=this.now();
     let bits=0;for(const s of this.received){const back=this.sequence-s;if(back>0&&back<=31)bits+=2**(back-1);}
