@@ -24,6 +24,7 @@ export async function createStoreOutput(record,{build='',depotId=0,description='
   if(manifest.distributionSettings)manifest.distributionSettings.update={url:'',publicKey:manifest.distributionSettings.update.publicKey,checkOnStart:false,limitKBps:0};
   await fs.writeFile(path.join(content,'game.hbpack.json'),JSON.stringify(manifest,null,2)+'\n');
   const dlc=[],warnings=[];for(const p of settings.packs){const from=path.join(record.root,'Builds/Packs',p.id+'-'+p.version,'DLC',p.id);if(!await fs.stat(path.join(from,'pack.sig')).catch(()=>null)){warnings.push('콘텐츠 팩을 아직 만들지 않았어요: '+p.id+' '+p.version);continue;}if(!p.steamAppId){warnings.push('콘텐츠 팩에 Steam 앱 ID가 없어서 넣지 않았어요: '+p.id);continue;}await fs.cp(from,path.join(content,'DLC',p.id),{recursive:true});dlc.push(p);}
+  const depots=[depot,...dlc.map(p=>p.steamAppId)];if(new Set(depots).size!==depots.length)throw Error('Steam 디포 번호가 겹쳐요: '+depots.join(', ')+'. 콘텐츠 팩의 Steam 앱 ID나 depotId를 바꿔 주세요.');
   const files=(at,skip=[])=>`\t\t{
 \t\t\t"FileMapping"
 \t\t\t{
@@ -47,6 +48,6 @@ ${files('*',dlc.length?['DLC\\*']:[])}${dlc.map(p=>'\t\t'+quote(p.steamAppId)+'\
 }
 `);
   const steamLibrary=await fs.stat(path.join(content,'steam_api64.dll')).then(()=>true,()=>false);
-  return {folder:out,script,appId,depots:[depot,...dlc.map(p=>p.steamAppId)],files:manifest.files.length+1,bytes,steamLibrary,executable:manifest.windowsApplication.executable,warnings:[...warnings,...steamLibrary?[]:['이 빌드에는 steam_api64.dll이 없어서 Steam 기능이 로컬로 동작해요.']],
+  return {folder:out,script,appId,depots,files:manifest.files.length+1,bytes,steamLibrary,executable:manifest.windowsApplication.executable,warnings:[...warnings,...steamLibrary?[]:['이 빌드에는 steam_api64.dll이 없어서 Steam 기능이 로컬로 동작해요.']],
     next:'Steamworks SDK의 steamcmd에서 본인 계정으로 run_app_build "'+script+'"를 실행하세요. 디포 번호가 다르면 depotId로 알려 주세요.'};
 }
