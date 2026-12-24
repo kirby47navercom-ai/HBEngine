@@ -17,6 +17,8 @@ import {AssetDocuments, assetDocumentSource, assetValidationError, assetSuffix, 
 import {documentRevision, patchAsset} from '../prototype/automation.js';
 import {blueprintClipboard, catalog, collapseNodes, defaultInputValue, defaultsFor, effectivePins, graphContext, makeComment, makeDefinition, makeNode, nodeTitle, pasteNodes, sampleTimeline, timelineLength, typeColors, variableTypes} from '../prototype/blueprint-model.js';
 import {connectAutomatic} from '../prototype/blueprint-connections.js';
+import {editBookmark,listBookmarks} from '../prototype/blueprint-bookmarks.js';
+import {editBlueprintVariable} from '../prototype/blueprint-variables.js';
 import {connectMaterial, copyMaterialNodes, disconnectMaterial, evaluateMaterial, resolveMaterialAsset, makeMaterialFunctionCall, makeMaterialNode, materialCatalog, materialFunctionDependencies, materialFunctionTypes, materialGraph, materialLiteralDefault, materialPins, materialPortName, newMaterialLayer, normalizedMaterialEdges, pasteMaterialNodes, refreshMaterialFunctionCall, removeMaterialNodes, resolveMaterialPreview, validMaterialLayer} from '../prototype/material-runtime.js';
 import {blueprintClasses} from '../prototype/class-types.js';
 import {blueprintClassDefinition,blueprintClassKind} from '../prototype/blueprint-class-defaults.js';
@@ -356,7 +358,7 @@ export function nativeEditorSession(bridge) {
       : !['surface','functionInput','functionOutput'].includes(row.key)))
       .map(row => ({id:row.key, title:row.title}));
     if(bp){
-      for(const variable of data.variables)for(const prefix of ['get','set'])palette.push({id:prefix+'Variable:'+variable.id,title:(prefix==='get'?'Get ':'Set ')+variable.name});
+      for(const variable of graph.variables)for(const prefix of ['get','set'])palette.push({id:prefix+'Variable:'+variable.id,title:(prefix==='get'?'Get ':'Set ')+variable.name});
       for(const [kind,items] of [['callFunction',data.functions],['callMacro',data.macros]])for(const definition of items||[])if(definition.id!==view)palette.push({id:kind+':'+definition.id,title:definition.name});
       const symbolActions={dispatcherCall:'Call',dispatcherBind:'Bind',dispatcherUnbind:'Unbind',dispatcherEvent:'Event',interfaceCall:'Message'};
       for(const [kind,items] of [['dispatcher',data.dispatchers],['interface',data.interfaces]])for(const symbol of items||[]){
@@ -366,7 +368,7 @@ export function nativeEditorSession(bridge) {
       for(const entry of nativeEntries(graph))if(entry.kind!=='event'||view==='event'&&!graph.nodes.some(node=>node.key===entry.key&&node.nativeId===entry.nativeId))
         palette.push({id:entry.key+':'+entry.nativeId,title:entry.title+' · '+entry.group});
     }
-    return {kind:doc.kind, view, views:bp ? names(data) : [], nodes, edges:bp ? graph.edges : normalizedMaterialEdges(graph), comments:graph.comments || [], palette};
+    return {kind:doc.kind, view, views:bp ? names(data) : [], nodes, edges:bp ? graph.edges : normalizedMaterialEdges(graph), comments:graph.comments || [], palette,...(bp?{bookmarks:listBookmarks(data)}:{})};
   }
   function materialNodeProperties(node,data){
     const field=(id,label,value,extra={})=>({id,label,value,linked:false,property:true,...extra});
@@ -2069,6 +2071,16 @@ export function nativeEditorSession(bridge) {
       change(doc,{...structuredClone(doc.data),runtime},'edit:runtime:'+key+':'+Date.now());return response(doc);
     },
     // Find References: nodes in every graph of this blueprint that use the same variable, function, macro or custom event.
+    // against: 'saved' (file as last opened or saved) or 'commit' (last Git commit). Rows jump with view + focus.
+    'graph.diff': async ({path,against='saved'})=>{
+      const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');if(!['saved','commit'].includes(against))throw Error('비교 대상은 saved 또는 commit이에요.');
+      const text=against==='saved'?doc.saved:(await (await import('./source-control.mjs')).sourceControlBase(project().root,doc.path).catch(error=>{throw /HEAD/.test(error.message)?Error('이 블루프린트는 아직 커밋하지 않았어요. 소스 제어에서 커밋한 뒤 비교하세요.'):error;})).text;
+      return {path:doc.path,against,...(await import('../prototype/blueprint-diff.js')).blueprintDiff(JSON.parse(text.replace(/^\uFEFF/,'')),doc.data)};
+    },
+    // Adds or moves a bookmark ({view,name,x,y,zoom} or node), or removes one ({id,remove:true}). graph.read lists them.
+    'graph.bookmark': async ({path,expectedRevision,...bookmark})=>{
+      const doc=assetOfKind('blueprint',targetDocument(path));await check(doc,expectedRevision);await editGraph(doc,root=>editBookmark(root,bookmark));return response(doc);
+    },
     'graph.references': async ({path,view='event',id})=>{
       const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');const data=structuredClone(doc.data),node=graphFor(doc,data,view).nodes.find(n=>n.id===id);if(!node)throw Error('노드를 선택하세요.');
       const symbol=n=>n.variableId?'v:'+n.variableId:n.definitionId?'d:'+n.definitionId:n.symbolId?'s:'+n.symbolId:['customEvent','callCustomEvent'].includes(n.key)?'e:'+(n.options?.eventName||n.title||''):n.key&&!['print','branch','sequence','reroute'].includes(n.key)?'k:'+n.key:null;
@@ -2155,7 +2167,9 @@ export function nativeEditorSession(bridge) {
       const index=doc.data[key].findIndex(row=>row.id===id);
       return index<0?[]:[key,String(index)];
     },
+    // Members of the open blueprint; `locals` lists every function's own variables.
     'blueprint.members': () => ({
+      locals:(assetOfKind('blueprint').data.functions||[]).filter(d=>d.localVariables?.length).map(d=>({view:d.id,name:d.name,variables:d.localVariables})),
       types:Object.entries(variableTypes).filter(([id])=>id!=='record').map(([id,label])=>({id,label})),
       variables:assetOfKind('blueprint').data.variables,
       dispatchers:assetOfKind('blueprint').data.dispatchers||[],interfaces:assetOfKind('blueprint').data.interfaces||[]
@@ -2179,6 +2193,11 @@ export function nativeEditorSession(bridge) {
         graph.edges=graph.edges.filter(edge=>!(ids.has(edge.from.node)&&changed.has(edge.from.pin.split('.')[0])||ids.has(edge.to.node)&&changed.has(edge.to.pin.split('.')[0])));
       }
       change(doc,next);return response(doc);
+    },
+    // action: add (view + local:true = local variable of that function), rename, type, value (default), delete.
+    'blueprint.variableEdit': async ({path,action,id,view,local=false,name,type,array,value,expectedRevision})=>{
+      const doc=assetOfKind('blueprint',targetDocument(path));await check(doc,expectedRevision);let result;await editGraph(doc,root=>{result=editBlueprintVariable(root,{action,id,view,local,name,type,array,value});});
+      return {...await response(doc),variable:result.variable,local:result.local,removedNodes:action==='delete'?result.nodes:0,removedConnections:result.connections||0};
     },
     'blueprint.memberAdd': async ({kind,name,type,inputs=[],outputs=[],expectedRevision})=>{
       const doc=assetOfKind('blueprint');
@@ -2333,7 +2352,7 @@ export function nativeEditorSession(bridge) {
     const result=edit(next);if(!apply)return result;
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
-  Object.assign(methods,authoringMethods({project,record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
   Object.assign(methods,testMethods({project,source:methods['ai.playSource']}),pluginMethods({record:()=>{project();return record;}}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);

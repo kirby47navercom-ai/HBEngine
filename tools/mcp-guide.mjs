@@ -24,6 +24,7 @@ export const guide=`# Building a game in HBEngine through MCP
 - Object pins take "self", an object id, or a connection. A blueprint attached to an object runs once per object, and "self" is that object.
 - Connections are written "tick.then -> move.exec". "tick -> move" is the same for exec pins. One field of a vector pin is "pos.return.x".
 - int/float/bool to string and int to float are converted automatically.
+- A function can have local variables (hbengine_blueprint_write view + locals). Every call starts from their defaults, recursive calls included.
 - Multiply speeds by the tick delta so movement does not depend on the frame rate.
 
 ## Recipes
@@ -40,6 +41,7 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 ## Testing
 - hbengine_play {seconds:2, inputs:[{key:"D",at:0,until:1.5}], watch:["Player"]} returns ok, logs, error and objects. Time steps are fixed at 1/60 s, so runs repeat exactly.
 - error.node, error.blueprint and error.object say which node failed for which object.
+- trace:{blueprint,object} lists the nodes that ran with their values: use it when a graph does nothing or takes the wrong branch. breakpoints:[{blueprint,node,step:"over",count:5}] shows variables at one node and the nodes after it.
 - sampleEvery records positions during the run (jump arcs, patrols).
 - Keep behaviour checked: hbengine_create_asset {kind:"gametest"} makes a test asset. Set its blueprint (a test-only blueprint using assertTrue, assertEqual, assertNear, assertNearVector and then finishTest), scene, inputs and seconds with hbengine_patch, then hbengine_play {tests:"all"}. Asserts may also sit in game blueprints; packaging removes them.
 
