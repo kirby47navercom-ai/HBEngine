@@ -599,7 +599,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
           handles.geometry.setDrawRange(0,positions.length/3);handles.visible=false;
         }
         // Unreal-style gizmo: arrows (move), rings (rotate), cube tips (scale); the dragged axis turns yellow.
-        solidGizmo??=createSolidGizmo();if(!solidGizmo.parent)world.add(solidGizmo);
+        solidGizmo??=createSolidGizmo();if(solidGizmo.parent!==world)world.add(solidGizmo);
         poseSolidGizmo(solidGizmo,{tool,origin,length,basis:a=>tool==='translate'?axisOf(group,a).multiplyScalar(axisSign(a)):tool==='scale'?localBasis(a).multiplyScalar(axisSign(a)):axisOf(group,a),active:command.startsWith('transform')||command.startsWith('translate')?axis:Number.isInteger(extra.hoverAxis)&&extra.hoverAxis<3?extra.hoverAxis:-1});
       }
     }
