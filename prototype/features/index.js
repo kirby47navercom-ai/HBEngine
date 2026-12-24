@@ -24,6 +24,7 @@ import {feature as destruction} from './destruction.js';
 import {feature as controlRig} from './control-rig.js';
 import {feature as worldPartition} from './world-partition.js';
 import {feature as proceduralPlacement} from './procedural-placement.js';
+import {feature as vr} from './vr.js';
 export const features=[
   spline,
   characterMovement,
@@ -43,6 +44,7 @@ export const features=[
   upscaling,
   vfx,
   video,
+  vr,
   water,
   wind,
   worldPartition,

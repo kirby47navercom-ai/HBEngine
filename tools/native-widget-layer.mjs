@@ -177,7 +177,9 @@ view.fontsReady=async(scale=view.assetScale||1)=>{view.assetScale=scale;if(this.
  scrollTo(hit,value){const next=clamp(value,0,hit.max);if(next!==hit.view.scrollOffsets.get(hit.node.id)){hit.view.scrollOffsets.set(hit.node.id,next);this.revision++;}return true;}
  pointerFocus(hit){if(hit&&!hit.row)hit.view.navFocus=hit.node.id;if(this.navigation.visible){this.navigation.visible=false;this.revision++;}}
  listKey(hit,key){if(!hit.list.key(key,this.modifiers))return false;const list=hit.list,y=list.offset(list.focus)*hit.scale,bottom=list.offset(list.focus+1)*hit.scale,top=hit.view.scrollOffsets.get(hit.node.id)||0;if(Number.isFinite(y)){if(y<top)this.scrollTo(hit,y);else if(bottom>top+hit.h)this.scrollTo(hit,bottom-hit.h);}return true;}
+ hitAt(point){return this.hits.findLast(row=>contains(row,...point)&&row.view.options.acceptInput());}
  input(packet){
+  if(this.vr&&packet.device==='mouse'&&!packet.vr)return false; // in VR a hand points at the UI (prototype/vr-ui.js)
   if(packet.device==='touch')return this.touchInput(packet);
   if(packet.device==='keyboard'&&['shift','control','alt'].includes(packet.key))this.modifiers[packet.key==='shift'?'shiftKey':packet.key==='control'?'ctrlKey':'altKey']=Boolean(packet.value);
   if(this.navigation.input(packet))return true;

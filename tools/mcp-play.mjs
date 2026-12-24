@@ -8,6 +8,8 @@ import path from 'node:path';
 import {execFile,spawn} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {checkKey,checkSteps,stepPlayer} from './mcp-steps.mjs';
+import {checkVRInput} from '../prototype/features/vr-runtime.js';
+import {VRWidgets} from '../prototype/vr-ui.js';
 
 const self=fileURLToPath(import.meta.url),root=path.resolve(import.meta.dirname,'..');
 const fps=60,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -36,6 +38,7 @@ export function inputPackets(inputs=[],frames,size=[1280,720]){
   for(const [i,row] of inputs.entries()){
     const where='inputs['+i+']',at=frame(row?.at??0,where+'.at');
     if(at>=frames)throw Error(where+': 실행 시간('+(frames/fps)+'초) 안에서 시작해야 해요.');
+    if(row.vr){checkVRInput(row.vr,where+'.vr');const end=row.until===undefined?at:frame(row.until,where+'.until');if(end<at)throw Error(where+': until은 at보다 커야 해요.');add(at,{vr:{...row.vr,...(row.until===undefined?{lasting:true}:{})},seconds:(end-at)/fps});continue;}
     const point=row.click||row.move;
     if(point){if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))throw Error(where+': [x,y] 화면 좌표('+size.join('x')+')로 적으세요.');add(at,{device:'mouse',pointer:{position:point,size},...(row.click?{key:'LeftMouseButton',value:1}:{})});if(row.click)add(at+Math.max(1,frame(row.until??row.at??0,where)-at),{device:'mouse',key:'LeftMouseButton',value:0});continue;}
     if(typeof row.key!=='string'||!row.key||row.key.length>80)throw Error(where+': key(예: "D", "Space", "ArrowLeft") 또는 click:[x,y]를 적으세요.');
@@ -101,7 +104,7 @@ export async function renderFrame(source,{seconds,inputs,played,scene,camera,wid
     if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}
     const stats=JSON.parse(await fs.readFile(report,'utf8')),[w,h]=stats.capture||stats.canvas||[width,height],{encodePng}=await import('./png-encode.mjs');
     const {rayTracing,upscaling}=stats.graphics||{};
-    return {width:w,height:h,...(rayTracing?.requested||(upscaling?.mode||'off')!=='off'?{graphics:{rayTracing,upscaling}}:{}),...(stats.renderer?.dense?{denseMeshes:{...stats.renderer.dense,gpuMs:stats.renderer.gpuTimeMs}}:{}),png:encodePng(w,h,pixels).toString('base64'),effects:stats.effects,...(stats.renderer?.crowds?{crowds:{...stats.renderer.crowds,gpuMs:stats.renderer.gpuTimeMs}}:{})};
+    return {width:w,height:h,...(rayTracing?.requested||(upscaling?.mode||'off')!=='off'?{graphics:{rayTracing,upscaling}}:{}),...(stats.renderer?.dense?{denseMeshes:{...stats.renderer.dense,gpuMs:stats.renderer.gpuTimeMs}}:{}),png:encodePng(w,h,pixels).toString('base64'),effects:stats.effects,...(stats.vr?{vr:stats.vr}:{}),...(stats.renderer?.crowds?{crowds:{...stats.renderer.crowds,gpuMs:stats.renderer.gpuTimeMs}}:{})};
   }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}
 }
 
@@ -164,16 +167,16 @@ async function playChild(){
   const testing=job.test?{checks:0,finished:false,failures:[],check(){this.checks++;},fail(message){if(this.finished||this.failures.length>=50)return;this.failures.push({message,seconds:round(vm?.core.time||0),...trace.here()});},finish(message){if(!this.finished){this.finished=true;this.message=message||undefined;}}}:null;
   if(testing)(await import('../prototype/features/testing-runtime.js')).testSession.current=testing;
   // The real UI layer without a window: clicks, gamepad focus and texts work as in the player. Laid out only when needed.
-  const queue=new NativeInputQueue(),packets=new Map(),script=job.steps&&stepPlayer(job.steps,fps),played=[],sounds=[],stored=new Map(Object.entries(job.saved||{}).map(([key,value])=>[key,JSON.stringify(value)]));let layer,laidOut,ui;
+  const queue=new NativeInputQueue(),packets=new Map(),script=job.steps&&stepPlayer(job.steps,fps),played=[],sounds=[],stored=new Map(Object.entries(job.saved||{}).map(([key,value])=>[key,JSON.stringify(value)]));let layer,laidOut,ui,widgets;
   for(const {frame:at,...packet} of job.inputs)packets.set(at,[...packets.get(at)||[],packet]);
-  const layoutUI=async()=>{if(layer?.views.size&&layer.revision!==laidOut){await layer.draw(1280,720);laidOut=layer.revision;}};
+  const layoutUI=async()=>{if(vm?.vr?.active)widgets.place(vm,vm.vr.view(vm).head,vm.vr.view(vm).settings);if(layer?.views.size&&layer.revision!==laidOut){await layer.draw(...layer.vr?.size||[1280,720]);laidOut=layer.revision;}};
   const uiState=()=>[...layer?.views||[]].map(({state,data,navFocus})=>{const nodes=new Map(data.nodes.map(n=>[n.id,n])),shown=n=>!n||n.properties.visible!==false&&shown(nodes.get(n.parent)),texts={};for(const n of data.nodes)if(n.parent&&shown(n)){const p=n.properties;if(['ProgressBar','Slider'].includes(n.type))texts[n.name]=round(p.value);else if(n.type==='CheckBox')texts[n.name]=p.checked;else if(p.text)texts[n.name]=p.text;}
     return {object:state.owner,instance:state.instance,...(layer.navigation.menus.at(-1)?.state===state?{focus:nodes.get(navFocus)?.name||null}:{}),elements:texts};});
   const logs=[],samples=[];let running,world,vm,frame=0,stopped,failure,time=0,logCount=0,initial=new Map();
   const everyFrames=job.sampleEvery?Math.max(1,Math.round(job.sampleEvery*fps)):0;
   const pick=()=>{const objects=vm?.objects||[];if(job.watch)return job.watch.map(ref=>objects.find(o=>o.id===ref)||objects.find(o=>o.name===ref)||{missing:ref});
     return objects.filter(o=>{const before=initial.get(o.id);return !before||before!==JSON.stringify(o.position)||vm.bindings.some(b=>b.self===o.id);}).slice(0,20);};
-  const describeObject=o=>o.missing?{missing:o.missing,message:'실행이 끝났을 때 이 오브젝트가 없어요(파괴됐거나 이름이 달라요).'}:{id:o.id,...(o.name!==o.id?{name:o.name}:{}),position:round(o.position),...(o.rotation?.some(Boolean)?{rotation:round(o.rotation)}:{}),...(o.scale?.some(v=>v!==1)?{scale:round(o.scale)}:{}),...(o.visible===false?{visible:false}:{}),...Object.fromEntries(['ragdoll','destruction','softBody'].filter(k=>o.gameplayDebug?.[k]).map(k=>[k,o.gameplayDebug[k]])),...(o.gameplayDebug?.crowd?{crowd:round(o.gameplayDebug.crowd)}:{}),...(vars=>Object.keys(vars).length?{variables:vars}:{})(Object.fromEntries(vm.bindings.filter(b=>b.self===o.id).flatMap(b=>(b.root.variables||[]).map(v=>[v.name,round(b.variables.get(v.id))]))))};
+  const describeObject=o=>o.missing?{missing:o.missing,message:'실행이 끝났을 때 이 오브젝트가 없어요(파괴됐거나 이름이 달라요).'}:{id:o.id,...(o.name!==o.id?{name:o.name}:{}),position:round(o.position),...(o.rotation?.some(Boolean)?{rotation:round(o.rotation)}:{}),...(o.scale?.some(v=>v!==1)?{scale:round(o.scale)}:{}),...(o.visible===false?{visible:false}:{}),...Object.fromEntries(['ragdoll','destruction','softBody'].filter(k=>o.gameplayDebug?.[k]).map(k=>[k,o.gameplayDebug[k]])),...(o.gameplayDebug?.vr?{vr:o.gameplayDebug.vr}:{}),...(o.gameplayDebug?.crowd?{crowd:round(o.gameplayDebug.crowd)}:{}),...(vars=>Object.keys(vars).length?{variables:vars}:{})(Object.fromEntries(vm.bindings.filter(b=>b.self===o.id).flatMap(b=>(b.root.variables||[]).map(v=>[v.name,round(b.variables.get(v.id))]))))};
   const recorder=job.trace&&await recordTrace(job.trace,trace.describe,()=>frame),breaks=[];let hit,stepsLeft=0,moreBreaks=0;
   const {debugSnapshot,inputValues}=job.breakpoints?.length?await import('../prototype/blueprint-debug.js'):{};
   const debugBreakpoint=debugSnapshot&&((state,node,scope)=>{
@@ -189,11 +192,11 @@ async function playChild(){
   try{
     await runProject(job.file,{scene:job.scene,frames:job.frames,captureState:false,debugBreakpoint,beforeWorldStop:()=>{ui=uiState();if(running?.partition)world=running.partitionState({status:'loaded'});},
       storage:{getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key),keys:()=>[...stored.keys()]},
-      presentation:async({project})=>{await layer?.dispose();layer=new NativeWidgetLayer({readBytes:name=>projectBytes(project,name)},async()=>({}));laidOut=undefined;return {services:{widgetView:layer.create,legacyWidget:layer.legacy,uiNavigation:layer.navigation,
+      presentation:async({project})=>{await layer?.dispose();layer=new NativeWidgetLayer({readBytes:name=>projectBytes(project,name)},async()=>({}));laidOut=undefined;widgets=new VRWidgets(layer);return {services:{vrUI:widgets,widgetView:layer.create,legacyWidget:layer.legacy,uiNavigation:layer.navigation,
         visualEvents:{push:event=>{if(event.type==='audio'&&!/stop/i.test(event.operation)&&sounds.length<200)sounds.push({frame,name:event.asset});}}}};},openProject:async file=>{const record=await readProjectManifest(file);if(job.test?.blueprint)await placeTestBlueprint(record,job);if(job.breakpoints?.length)await placeBreakpoints(record.project,job);overlayProject(record.project,job.overlay);return record;},
       onLog:message=>{logCount++;if(logs.length<200)logs.push({frame,message:String(message?.text??message).slice(0,2000)});},
       beforeFrame:async(at,state)=>{if(vm!==state){vm=state;initial=new Map(vm.objects.map(o=>[o.id,JSON.stringify(o.position)]));}frame=at;if(testing?.finished)return {stop:true};if(Date.now()-began>job.deadlineMs){stopped='timeout';return {stop:true};}
-        if(script?.done)return {stop:true};const now=[...packets.get(at)||[],...script?.frame(at,state)||[]];if(script)for(const packet of now)played.push({frame:at,...packet});if(now.length||layer?.navigation.menus.length)await layoutUI();if(now.length){for(const packet of now)queue.push({event:'input',packet});await queue.apply(state,layer);}},
+        if(script?.done)return {stop:true};const now=[...packets.get(at)||[],...script?.frame(at,state)||[]];if(script)for(const packet of now)played.push({frame:at,...packet});if(now.length||layer?.navigation.menus.length||state.vr)await layoutUI();if(now.length){for(const packet of now)packet.vr?(state.vrInputs??=[]).push({...packet.vr,seconds:packet.seconds}):queue.push({event:'input',packet});await queue.apply(state,layer);}},
       onFrame:(at,state,{services}={})=>{running=services;time=state.core.time;frame=at+1;if(everyFrames&&frame%everyFrames===0&&samples.length<100)samples.push({seconds:round(frame/fps),...Object.fromEntries(pick().filter(o=>!o.missing).map(o=>[o.id,round(o.position)]))});}});
   }catch(error){failure=error;}
   const node=failure&&trace.of(failure),quit=!failure&&!stopped&&!testing?.finished&&frame<job.frames&&!script?.done;
