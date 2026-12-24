@@ -1,5 +1,5 @@
 import {Matrix4,DataTexture,FloatType,RGBAFormat,NearestFilter} from 'three';
-export const objectMotionEnabled=p=>!!(p&&(p.antiAliasing==='taa'&&p.aaStrength>0||p.motionBlurEnabled&&p.motionBlurStrength>0));
+export const objectMotionEnabled=p=>!!(p&&(p.rayTraced||p.temporalUpscale||p.antiAliasing==='taa'&&p.aaStrength>0||p.motionBlurEnabled&&p.motionBlurStrength>0));
 export function motionPose(object){
  const bones=[],m=new Matrix4();if(object.isSkinnedMesh&&object.skeleton){object.skeleton.update();for(let i=0;i<object.skeleton.bones.length;i++)bones.push(m.fromArray(object.skeleton.boneMatrices,i*16).premultiply(object.bindMatrixInverse).multiply(object.bindMatrix).toArray());}
  return {bones,weights:Array.from(object.morphTargetInfluences||[]),bindTranslation:object.isSkinnedMesh?object.bindMatrixInverse.elements.slice(12,15):[0,0,0],instances:object.isInstancedMesh?Array.from(object.instanceMatrix.array.slice(0,object.count*16)):null};

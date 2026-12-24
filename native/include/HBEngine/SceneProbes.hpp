@@ -218,13 +218,15 @@ float3 probeProxyDirection(float3 worldPoint,float3 ray,float3 center,float4 lo,
 }
 
 float3 probeDirection(ProbeSettings p,float3 at,float3 r){if(fmod(p.options.w,2)<.5||all(r==0))return r;[branch] if(p.projectionMinimum.w>.5)return probeProxyDirection(at,r,p.center.xyz,p.projectionMinimum,p.projectionMaximum,p.projectionX,p.projectionY,p.projectionZ);float3 local=probeLocal(p,at),ray=probeLocalRay(p,r);if(fmod(p.options.w,4)>1.5)return probeSphereProject(at,r,p.center.xyz,local,ray,p.maximum.x);if(any(local<p.minimum.xyz)||any(local>p.maximum.xyz))return r;float distance=min(probeAxisExit(local.x,ray.x,p.minimum.x,p.maximum.x),min(probeAxisExit(local.y,ray.y,p.minimum.y,p.maximum.y),probeAxisExit(local.z,ray.z,p.minimum.z,p.maximum.z)));float3 result=at+r*distance-p.center.xyz;return dot(result,result)>1e-20?result:r;}
+// Shares left to probes when ray traced reflections / diffuse bounces replace them (1 = all).
+static float hbRaySpecular=1,hbRayDiffuse=1;
 float3 probeLight(TextureCube<float4> cube,StructuredBuffer<float4> sh,ProbeSettings p,float3 at,float3 n,float3 v,float3 base,float rough,float metal,float ao,float3 dielectricF0,float diffuseWeight,bool mixLightmap,ProbeLobes lobes,out float3 coat){
  float nv=saturate(dot(n,v));float3 f0=lerp(dielectricF0,base,metal),f=f0+(max(1-rough,f0)-f0)*pow(1-nv,5),irradiance=0;[unroll]for(uint i=0;i<9;i++)irradiance+=sh[i].rgb*probeBasis(i,n);irradiance=max(irradiance,0);
  float2 brdf=probeBrdf.SampleLevel(linear2d,float2(nv,rough),0);float3 direction=probeDirection(p,at,reflect(-v,n)),reflected=cube.SampleLevel(linear2d,direction,rough*p.maximum.w).rgb;
  float3 specular=reflected*(f0*brdf.x+brdf.y+lobes.filmScale*(brdf.x+brdf.y))*(mixLightmap?hbProbeLightmapScale(irradiance*p.center.w,rough):1);
  [branch] if(lobes.sheenScale>0){float2 sheenBrdf=probeBrdf.SampleLevel(linear2d,float2(nv,lobes.sheenRough),0);specular+=cube.SampleLevel(linear2d,direction,lobes.sheenRough*p.maximum.w).rgb*(lobes.sheenTint*sheenBrdf.x+sheenBrdf.y)*(mixLightmap?hbProbeLightmapScale(irradiance*p.center.w,lobes.sheenRough):1)*lobes.sheenScale;}
  coat=0;[branch] if(lobes.coatScale>0){float cnv=saturate(dot(lobes.coatNormal,v));float3 ci=0;[unroll]for(uint j=0;j<9;j++)ci+=sh[j].rgb*probeBasis(j,lobes.coatNormal);float2 cb=probeBrdf.SampleLevel(linear2d,float2(cnv,lobes.coatRough),0);coat=cube.SampleLevel(linear2d,probeDirection(p,at,reflect(-v,lobes.coatNormal)),lobes.coatRough*p.maximum.w).rgb*(.04*cb.x+cb.y)*(mixLightmap?hbProbeLightmapScale(max(ci,0)*p.center.w,lobes.coatRough):1)*p.center.w;}
- return (irradiance*base*(1-f)*(1-metal)*diffuseWeight*(p.options.y/3.141592654)+specular)*p.center.w*ao;
+ return (irradiance*base*(1-f)*(1-metal)*diffuseWeight*(p.options.y/3.141592654)*hbRayDiffuse+specular*hbRaySpecular)*p.center.w*ao;
 }
 ProbeLobes probeNoLobes(){ProbeLobes l;l.sheenTint=0;l.sheenRough=1;l.sheenScale=0;l.filmScale=0;l.coatNormal=float3(0,0,1);l.coatRough=1;l.coatScale=0;return l;}
 float3 skyDirection(float3 d){ProbeSettings p=probeSettings[2];return float3(p.minimum.y*d.x-p.minimum.x*d.z,d.y,p.minimum.x*d.x+p.minimum.y*d.z);}

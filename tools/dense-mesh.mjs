@@ -76,7 +76,7 @@ function standIn(header,dense){
  for(const r of info.fallback.groups)g.addGroup(r.start,r.count,r.materialIndex);
  // Culling uses the full mesh's bounds, not the stand-in's.
  g.boundingBox=new Box3(new Vector3(...info.min),new Vector3(...info.max));g.boundingSphere=g.boundingBox.getBoundingSphere(new Sphere());
- g.userData.hbDense={...dense,sourceTriangles:info.sourceTriangles,clusters:info.clusterCount,fallbackTriangles:info.fallback.triangles};return g;
+ g.userData.hbDense={...dense,sourceTriangles:info.sourceTriangles,clusters:info.clusterCount,fallbackTriangles:info.fallback.triangles,fallbackError:info.fallback.error};return g;
 }
 const meshesOf=root=>{const out=[];root.traverse(n=>{if(n.isMesh&&!n.isInstancedMesh)out.push(n);});return out;};
 

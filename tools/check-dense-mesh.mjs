@@ -93,7 +93,8 @@ if(!process.argv.includes('--no-player')){
   // seen: difference of 4x4 averages (what an eye notices), holes: pixels that differ a lot from every neighbour of the plain picture.
   const compare=(a,b)=>{let sum=0,blocks=0,holes=0;const [w,h]=size,at=(p,x,y,k)=>p[(y*w+x)*4+k];for(let y=0;y+4<=h;y+=4)for(let x=0;x+4<=w;x+=4){for(let k=0;k<3;k++){let d=0;for(let j=0;j<4;j++)for(let i=0;i<4;i++)d+=at(a,x+i,y+j,k)-at(b,x+i,y+j,k);sum+=(d/16)**2;}blocks+=3;}
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){let best=1e9;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)best=Math.min(best,Math.max(...[0,1,2].map(k=>Math.abs(at(a,x,y,k)-at(b,x+i,y+j,k)))));if(best>70)holes++;}return {seen:Math.sqrt(sum/blocks),holes};};
-  const distances=[1.7,4,14],plain=[];for(const d of distances)plain.push(await picture('plain-'+d,d));assert.equal(plain[0].dense??null,null);
+  const distances=[1.7,4,14],plain=[];for(const d of distances)plain.push(await picture('plain-'+d,d));const rays=async on=>{const now=await read();now.runtime={...now.runtime,rayTracedShadows:on,rayTracedReflections:on,rayTracedGI:on};await fs.writeFile(await record.project.resolve(scenePath),JSON.stringify(now));};
+  await rays(true);const plainRays=await picture('plain-rays',1.7);await rays(false);assert.equal(plain[0].dense??null,null);
   let state=await session('mesh.dense',{path:model,enabled:true});assert.equal(state.enabled,true);assert.equal(state.building.length+state.meshes[model].filter(r=>r.state==='ready').length,2);
   assert.equal(JSON.parse(await fs.readFile(await record.project.resolve(model+'.import.json'),'utf8')).settings.denseMesh,true,'saved');
   for(let i=0;state.building.length;i++){assert.ok(i<1200);await wait(100);state=await session('mesh.dense',{path:model});}
@@ -102,6 +103,8 @@ if(!process.argv.includes('--no-player')){
   const {loadHeadlessModel}=await import('./headless-model.mjs'),full=(await loadHeadlessModel(record.project,model,{geometry:true,loadTexture:async()=>new THREE.Texture(),dense:false})).object;
   results.player=[];for(const [i,d] of distances.entries()){const dense=await picture('dense-'+d,d),c=compare(dense.pixels,plain[i].pixels);assert.ok(dense.dense,'dense stats');assert.equal(dense.dense.sourceTriangles,500000);results.player.push({distance:d,...c,triangles:dense.dense.drawnTriangles,clusters:dense.dense.drawnClusters,gpuMs:dense.gpuMs,plainGpuMs:plain[i].gpuMs});}
   for(const r of results.player){assert.ok(r.seen<=6&&r.holes===0,JSON.stringify(results.player));assert.ok(r.triangles>0&&r.triangles<500000);}assert.ok(results.player[2].triangles<500000/10);
+  // Hardware rays hit the light stand-in; the drawn clusters must not shadow or mirror themselves because of it.
+  await rays(true);{const dense=await picture('dense-rays',1.7);results.rays=compare(dense.pixels,plainRays.pixels);assert.ok(dense.dense&&results.rays.seen<=8,JSON.stringify(results.rays));}await rays(false);
   // Lightmap: green on the upper half, red on the lower, light added by the map only.
   const lit=structuredClone(await read()),pixels=new Uint16Array(64*64*4);for(let y=0;y<64;y++)for(let x=0;x<64;x++)pixels.set([y<32?0:lightmapHalf(3),y<32?lightmapHalf(3):0,0,lightmapHalf(1)],(y*64+x)*4);
   const {lightmapMeshes}=await import('../prototype/lightmap-rendering.js'),holder=new THREE.Group(),asset=createLightmapAsset('LM_Rock');holder.add(full);holder.updateMatrixWorld(true);asset.maps.push({key:'page_0',width:64,height:64,encoding:'rgba16f-gzip',pixels:await encodeLightmapPixels(pixels)});

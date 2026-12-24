@@ -8,6 +8,8 @@ import {feature as spline} from './spline.js';
 import {feature as characterMovement} from './character-movement.js';
 import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
+import {feature as rayTracing} from './ray-tracing.js';
+import {feature as upscaling} from './upscaling.js';
 import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
 import {feature as localFog} from './local-fog.js';
@@ -21,9 +23,11 @@ export const features=[
   http,
   localFog,
   outline,
+  rayTracing,
   splitScreen,
   testing,
   uiNavigation,
+  upscaling,
   vfx,
   video,
   water,
