@@ -103,7 +103,7 @@ await project.project.write(tilemap,JSON.stringify({...createAsset('tilemap','Na
 await project.project.write(isoTilemap,JSON.stringify({...createAsset('tilemap','IsoTilemap'),layout:'isometric'}));
 await project.project.write(behavior,JSON.stringify(createAsset('behaviortree','BT_Native')));
 await project.project.write(fsm,JSON.stringify(createAsset('statemachine','FSM_Native')));
-await project.project.write('Assets/RagdollSmoke.glb',humanoid());
+await fs.writeFile(path.join(project.root,'Assets/RagdollSmoke.glb'),humanoid());
 await project.project.write('Assets/VFX_Native.hbvfx.json',JSON.stringify(normalizeEffect(effectTemplates.fire.effect).data));
 await project.project.write(montage,JSON.stringify(createAsset('montage','AM_Native')));
 await project.project.write(animationGraph,JSON.stringify(createAsset('animgraph','AG_Native')));

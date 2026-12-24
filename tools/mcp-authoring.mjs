@@ -382,7 +382,7 @@ export function authoringMethods(access){
   };
   const summary=doc=>({path:doc.path,undoSteps:doc.history.length});
   // Writes a generated physics asset over the one in use, or as a new file named after the object.
-  const savePhysics=async(object,type,data,file)=>{const {kind,folder,suffix}=physicsAssets[type];if(!file){const base=(object.name||object.id).replace(/[^\p{L}\p{N}_-]+/gu,'_')+suffix;let name=base;for(let n=2;documents().has(folder+'/'+name+assetSuffix[kind])||await project().read(folder+'/'+name+assetSuffix[kind]).then(()=>true,()=>false);n++)name=base+n;file=await makeFile({folder,name},kind);}change(await load(file),data);return file;};
+  const savePhysics=async(object,type,data,file)=>{const {kind,folder,suffix}=physicsAssets[type];if(!file){const base=(object.name||object.id).replace(/\.(glb|gltf|fbx|obj)$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'_')+suffix;let name=base;for(let n=2;documents().has(folder+'/'+name+assetSuffix[kind])||await project().read(folder+'/'+name+assetSuffix[kind]).then(()=>true,()=>false);n++)name=base+n;file=await makeFile({folder,name},kind);}change(await load(file),data);return file;};
   const makeFile=async(t,kind,parent)=>{await project().mkdir(t.folder).catch(()=>{});return (await project().create(t.folder,kind,t.name,parent)).path;};
   return {
     'ai.discover':discover,
@@ -435,7 +435,7 @@ export function authoringMethods(access){
     // The button of the details panel: saves what the component generates as an asset and uses it.
     'physics.asset':async({path:file,id,component:componentId})=>{
       const doc=await load(file),next=structuredClone(doc.data),object=next.objects?.find(o=>o.id===id);if(!object)throw Error('장면에서 오브젝트를 고르세요.');const component=object.components.find(c=>c.id===componentId);if(!physicsAssets[component?.type])throw Error('래그돌이나 부서지는 물체 컴포넌트를 고르세요.');
-      const old=component.properties.asset;component.properties.asset='';const made=await makePhysics(project(),object,component.type,async()=>null);component.properties.asset=await savePhysics(object,component.type,made.data,old);change(doc,next);return response(doc);
+      const old=component.properties.asset;component.properties.asset='';const made=await makePhysics(project(),object,component.type,async()=>null);component.properties.asset=await savePhysics(object,component.type,made.data,old);change(doc,next);return access.response(doc);
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;

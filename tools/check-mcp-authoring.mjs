@@ -119,6 +119,7 @@ try{
   const doll=await call('physics',{path:fall,object:'Guard',make:'ragdoll',properties:{startOnPlay:true},save:true});assert.equal(doll.bodies.length,18);assert.match(doll.properties.asset,/Guard_Physics\.hbphysicsasset\.json$/);
   const crate=await call('physics',{path:fall,object:'Crate',make:'destructible',properties:{pieces:12,strength:10}});assert.ok(crate.pieces>=10&&crate.kg===12);assert.ok((await call('physics',{path:fall,object:'Jelly',make:'softBody'})).closedMesh);
   await fails('physics',{path:fall,object:'Nothing',make:'destructible'},/메시가 없어요/);await fails('physics',{path:fall,object:'Crate',make:'ragdoll'},/뼈가 있는 모델/);
+  {const data=async()=>{const doc=await call('open',{path:fall});return doc.data??JSON.parse(doc.text);},part=(await data()).objects.find(o=>o.id==='Crate').components.find(c=>c.type==='Destructible');await call('call',{method:'physics.asset',params:{path:fall,id:'Crate',component:part.id}});assert.match((await data()).objects.find(o=>o.id==='Crate').components.find(c=>c.type==='Destructible').properties.asset,/Crate_Fracture\.hbfracture\.json$/);}
   const fell=await call('play',{scene:fall,watch:['Guard','Crate','Jelly'],seconds:4});assert.ok(fell.ok,JSON.stringify(fell.error));const text=JSON.stringify(fell.objects);assert.match(text,/"state":"full"/);assert.match(text,/"state":"broken"/);assert.match(text,/"kind":"jelly"/);
   assert.ok((await call('save')).saved>=3);assert.ok(JSON.parse(await disk(scene)).objects.some(o=>o.id==='Hero'));
 

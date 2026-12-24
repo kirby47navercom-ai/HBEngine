@@ -1578,17 +1578,17 @@ export function nativeEditorSession(bridge) {
     'scene.viewport': async params=>{
       const {width,height}=params;
       if (!bridge||![width,height].every(value=>Number.isInteger(value)&&value>0&&value<=16384)) throw Error('장면 뷰포트 연결이나 크기를 확인하세요.');
-      const {nativeEditorViewport}=await import('./native-editor-viewport.mjs');
+      const {nativeEditorViewport}=await import('./native-editor-viewport.mjs'),openAsset=name=>documents.items.get(name)?.data;
       if(params.surface!==undefined){
         if(typeof params.surface!=='string'||!/^native-scene-\d+$/.test(params.surface))throw Error('독립 장면 표면을 확인하세요.');
         const doc=targetDocument(params.path);
         if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
         let view=sceneViews.get(params.surface);
         if(!view){view=nativeEditorViewport(bridge,params.surface);sceneViews.set(params.surface,view);}
-        return view.draw(doc.data,project(),params);
+        return view.draw(doc.data,project(),{...params,openAsset});
       }
       viewport??=nativeEditorViewport(bridge);
-      return viewport.draw(scene().data,project(),params);
+      return viewport.draw(scene().data,project(),{...params,openAsset});
     },
     // data: the PNG as base64 (AI clients) instead of a file in Saved/Screenshots.
     'scene.screenshot': async ({data=false}={})=>{

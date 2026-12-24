@@ -532,7 +532,8 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     if(showCollision){collisionView??=new CollisionPreview(world);if(collisionView.group.parent!==world)world.add(collisionView.group);collisionView.update(data.objects,new Set(selection?[selection]:[]),{all:true,visible:!gameView});}else collisionView?.update([],new Set(),{visible:false});
     // Show Collision also shows the bodies of the selected ragdoll on its bones.
     {const p=group&&showCollision&&!gameView?enabledComponent(data.objects.find(o=>o.id===selection)||{},'Ragdoll'):null,key=p?selection+'|'+p.asset:'';
-      if(key!==ragdollKey){ragdollKey=key;ragdollData=null;if(p){try{const asset=p.asset?await read(p.asset):null;ragdollData=asset?.bodies?.length?asset:generateRagdoll(group);}catch{}}}
+      const open=p?.asset?extra.openAsset?.(p.asset):null;if(open?.bodies?.length){ragdollData=open;ragdollKey='open';}
+      else if(key!==ragdollKey||open){ragdollData=null;ragdollKey=key;if(p){const asset=p.asset&&!open?await projectText(project,p.asset).then(JSON.parse).catch(()=>null):open;if(asset?.bodies?.length)ragdollData=asset;else try{ragdollData=generateRagdoll(group);}catch{ragdollKey='';/* no bones yet: the model is still loading, try again next frame */}}}
       if(ragdollView){ragdollView.removeFromParent();ragdollView.geometry.dispose();ragdollView.material.dispose();ragdollView=null;}
       if(ragdollData&&group){ragdollView=ragdollLines(group,ragdollData);world.add(ragdollView);}}
     // Level streaming ranges (Unreal streaming volumes): load radius green, unload radius orange, around each LevelStreaming object.
