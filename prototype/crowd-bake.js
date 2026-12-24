@@ -4,7 +4,7 @@ import {AnimationMixer,Color,Matrix4,Quaternion,Vector3} from 'three';
 import {clone as cloneModel} from 'three/addons/utils/SkeletonUtils.js';
 const FPS=30,maxPose=1<<19,cache=new Map();
 const hashOf=(h,array)=>{const v=array instanceof Float32Array||array instanceof Uint32Array?new Uint32Array(array.buffer,array.byteOffset,array.length):array;for(let i=0;i<v.length;i++)h=Math.imul(h^v[i],16777619)>>>0;return h;},textHash=(h,s)=>{for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619)>>>0;return h;};
-const triangleTargets=[1,.5,.2,.06],caps=[1e9,3000,600,140],influences=[4,3,2,1];
+const triangleTargets=[1,.5,.2,.06],caps=[1e9,3000,600,160],influences=[4,3,2,1];
 const mapSlots=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','lightMap'];
 // options: {clips:{idle,walk,run}, colors:{MaterialName:['#…']}, height}. key names the source, so the same content is baked once.
 export function bakeCrowdLook(model,options={}){
@@ -54,7 +54,8 @@ function bake(root,animations,{clips:names={},colors={},height:wanted=0}){
   for(const clip of clips){if(!clip.loop||clip.speed||clip.frames<4)continue;const speeds=[];const samples=[];for(const p of meshes)for(let i=0;i<p.count;i+=Math.max(1,Math.ceil(p.count/1500)))samples.push([p,i]);let before=null;for(let f=0;f<=clip.frames;f++){const now=new Float32Array(samples.length*3);let ground=1e9;samples.forEach(([p,i],k)=>{skin(p,i,clip.start+f,out);now.set(out,k*3);if(out[1]<ground)ground=out[1];});if(before){let sum=0,count=0;for(let k=0;k<samples.length;k++)if(now[k*3+1]<ground+height*.012&&before[k*3+1]<ground+height*.012){sum+=before[k*3+2]-now[k*3+2];count++;}if(count)speeds.push(sum/count*clip.frames/clip.duration);}before=now;}speeds.sort((a,b)=>a-b);const speed=speeds.length?speeds[Math.floor(speeds.length*.5)]:0;clip.speed=speed>.15?speed:0;}
   if(walk!==idle&&!clips[walk].speed)clips[walk].speed=1.3*height/1.75;if(run!==walk&&!clips[run].speed)clips[run].speed=3.4*height/1.75;
   let reach=0;for(const p of meshes)for(let i=0;i<p.count;i+=3)for(const c of clips)for(const f of [0,c.frames>>1]){skin(p,i,c.start+f,out);reach=Math.max(reach,Math.hypot(out[0],out[1]-height/2,out[2]));}
-  const total=meshes.reduce((s,p)=>s+p.index.length/3,0),lods=triangleTargets.map((share,level)=>{const budget=Math.min(caps[level],Math.max(level===3?70:level===2?160:400,total*share)),k=Math.min(1,budget/total);return meshes.map(p=>level===0||k>=1?compact(p,influences[level]):simplify(p,Math.max(4,p.index.length/3*k),height,influences[level])).filter(p=>p.index.length);});
+  const posed=p=>{if(!p.posed){p.posed=new Float32Array(p.count*3);for(let i=0;i<p.count;i++)p.posed.set(skin(p,i,clips[idle].start,out),i*3);}return p.posed;};
+  const total=meshes.reduce((s,p)=>s+p.index.length/3,0),lods=triangleTargets.map((share,level)=>{const budget=Math.min(caps[level],Math.max(level===3?110:level===2?180:400,total*share)),k=Math.min(1,budget/total);return meshes.map(p=>level===0||k>=1?compact(p,influences[level]):simplify(p,Math.max(4,p.index.length/3*k),height,influences[level],posed(p))).filter(p=>p.index.length);});
   const variants=[];for(const g of groups.values())g.total=g.share<1?Math.round(g.count/g.share):g.count;for(const l of lods)for(const p of l)if(p.variant)variants.push(p.variant);
   return {bones:bones.length,frames:start,pose,clips,idle,walk,run,height,reach:reach*1.05,scale:[.93,1.07],slots,wear:wear.map(w=>({name:w.name,group:w.group.id,index:w.index,count:w.group.total})),lods,triangles:lods.map(l=>l.reduce((s,p)=>s+p.index.length/3,0)),bytes:pose.byteLength+lods.reduce((s,l)=>s+l.reduce((q,p)=>q+p.position.length*4*4,0),0)};
 }
@@ -64,8 +65,9 @@ const pack=(p,keep,limit)=>{const n=keep.length,out={material:p.material,plain:p
 function compact(p,limit){const out=pack(p,[...Array(p.count).keys()],limit);out.index=Uint32Array.from(p.index);return out;}
 // Edge collapse by quadric error: the edge whose loss bends the surface least goes first, always onto an existing vertex, so
 // bone weights stay valid. Corners keep their colour slot and take the normal closest to their own.
-function simplify(p,target,height,limit){
-  const P=p.position,near=new Map(),at=new Int32Array(p.count),same=[];for(let i=0;i<p.count;i++){const key=[0,1,2].map(k=>Math.round(P[i*3+k]/height*4096)).join();let id=near.get(key);if(id===undefined){near.set(key,id=same.length);same.push([]);}at[i]=id;same[id].push(i);}
+// posed: the vertices in the standing pose, because rigid parts of one model may share their own coordinates (four wheels).
+function simplify(p,target,height,limit,P){
+  const near=new Map(),at=new Int32Array(p.count),same=[];for(let i=0;i<p.count;i++){const key=[0,1,2].map(k=>Math.round(P[i*3+k]/height*4096)).join();let id=near.get(key);if(id===undefined){near.set(key,id=same.length);same.push([]);}at[i]=id;same[id].push(i);}
   const n=same.length,Q=new Float64Array(n*10),faces=[],around=Array.from({length:n},()=>new Set()),X=i=>{const v=same[i][0]*3;return [P[v],P[v+1],P[v+2]];},slotsOf=i=>new Set(same[i].map(v=>p.slot[v]));
   const bone=i=>{const v=same[i][0]*4;let b=0;for(let q=1;q<4;q++)if(p.weights[v+q]>p.weights[v+b])b=q;return p.joints[v+b];};
   for(let t=0;t<p.index.length;t+=3){const c=[p.index[t],p.index[t+1],p.index[t+2]],v=c.map(i=>at[i]);if(v[0]===v[1]||v[1]===v[2]||v[0]===v[2])continue;const id=faces.push({v,c,live:true})-1;for(const i of v)around[i].add(id);
@@ -74,11 +76,13 @@ function simplify(p,target,height,limit){
   // A binary heap of [loss, from, to, age]; rows whose vertices changed since are skipped.
   const heap=[],age=new Int32Array(n),up=row=>{let k=heap.push(row)-1;while(k){const h=k-1>>1;if(heap[h][0]<=row[0])break;heap[k]=heap[h];k=h;}heap[k]=row;},down=()=>{const top=heap[0],row=heap.pop();if(heap.length){let k=0;for(;;){let c=k*2+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++;if(heap[c][0]>=row[0])break;heap[k]=heap[c];k=c;}heap[k]=row;}return top;};
   const offer=(i,j)=>{const own=slotsOf(i),other=slotsOf(j);for(const s of own)if(!other.has(s))return;up([loss(i,j),i,j,age[i]+age[j]]);},neighbours=i=>{const out=new Set();for(const f of around[i])for(const v of faces[f].v)if(v!==i)out.add(v);return out;};
+  // Separate pieces (a hand, a wheel) keep at least four corners, so none of them vanishes.
+  const piece=new Int32Array(n).fill(-1),corners=[];for(let i=0;i<n;i++)if(piece[i]<0){const id=corners.push(0)-1,open=[i];piece[i]=id;while(open.length){const v=open.pop();corners[id]++;for(const k of neighbours(v))if(piece[k]<0){piece[k]=id;open.push(k);}}}
   for(let i=0;i<n;i++)for(const j of neighbours(i))offer(i,j);let left=faces.length;
-  while(left>target&&heap.length){const [,i,j,when]=down();if(when!==age[i]+age[j]||!around[i].size||!around[j].size)continue;
+  while(left>target&&heap.length){const [,i,j,when]=down();if(when!==age[i]+age[j]||!around[i].size||!around[j].size||corners[piece[i]]<5)continue;
     // No triangle may turn over.
     let bad=false;for(const f of around[i]){const {v}=faces[f];if(v.includes(j))continue;const [a,b,c]=v.map(X),[d,e,g]=v.map(q=>X(q===i?j:q)),area=(a,b,c)=>[(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])],n0=area(a,b,c),n1=area(d,e,g);if(n0[0]*n1[0]+n0[1]*n1[1]+n0[2]*n1[2]<.1*Math.hypot(...n0)*Math.hypot(...n1)){bad=true;break;}}if(bad)continue;
-    for(const f of around[i]){const face=faces[f];if(face.v.includes(j)){face.live=false;left--;for(const v of face.v)if(v!==i)around[v].delete(f);}else{face.v=face.v.map(v=>v===i?j:v);around[j].add(f);}}around[i].clear();for(let k=0;k<10;k++)Q[j*10+k]+=Q[i*10+k];age[i]++;age[j]++;for(const k of neighbours(j)){offer(j,k);offer(k,j);}}
+    for(const f of around[i]){const face=faces[f];if(face.v.includes(j)){face.live=false;left--;for(const v of face.v)if(v!==i)around[v].delete(f);}else{face.v=face.v.map(v=>v===i?j:v);around[j].add(f);}}around[i].clear();corners[piece[i]]--;for(let k=0;k<10;k++)Q[j*10+k]+=Q[i*10+k];age[i]++;age[j]++;for(const k of neighbours(j)){offer(j,k);offer(k,j);}}
   const keep=[],to=new Map(),index=[];for(const f of faces)if(f.live)f.v.forEach((v,k)=>{const c=f.c[k];let best=-1,score=-9;for(const i of same[v]){const d=p.normal[i*3]*p.normal[c*3]+p.normal[i*3+1]*p.normal[c*3+1]+p.normal[i*3+2]*p.normal[c*3+2]+(p.slot[i]===p.slot[c]?4:0);if(d>score){score=d;best=i;}}let id=to.get(best);if(id===undefined){to.set(best,id=keep.length);keep.push(best);}index.push(id);});
   const out=pack(p,keep,limit);out.index=Uint32Array.from(index);return out;
 }
