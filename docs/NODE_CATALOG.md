@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1059개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1065개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -53,6 +53,7 @@
 | 렌더링|외곽선 | 2 | 0 |
 | 게임플레이|로컬 플레이어 | 10 | 0 |
 | UI|메뉴 | 7 | 0 |
+| 테스트 | 6 | 0 |
 | 영상 | 11 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
@@ -927,6 +928,17 @@
 | uiFocusedWidget | Get Focused Widget / 포커스된 위젯 가져오기 | player: int | return: bool, owner: object, instance: string, element: string, type: string, text: string, value: float | — | VM / 브라우저 서비스 |
 | onUiBack | On UI Back / UI 뒤로 가기 | — | then: exec, instance: string, player: int | — | VM 이벤트 진입점 |
 | onUiFocusChanged | On UI Focus Changed / UI 포커스 바뀜 | — | then: exec, instance: string, element: string, player: int | — | VM 이벤트 진입점 |
+
+## 테스트
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| assertTrue | Assert True / 참인지 검사 | exec: exec, condition: bool, message: string | then: exec | — | VM / 브라우저 서비스 |
+| assertEqual | Assert Equal / 같은지 검사 | exec: exec, actual: any, expected: any, message: string | then: exec | — | VM / 브라우저 서비스 |
+| assertNear | Assert Near / 가까운 수인지 검사 | exec: exec, actual: float, expected: float, tolerance: float, message: string | then: exec | — | VM / 브라우저 서비스 |
+| assertNearVector | Assert Near (Vector) / 가까운 위치인지 검사 | exec: exec, actual: vec3, expected: vec3, tolerance: float, message: string | then: exec | — | VM / 브라우저 서비스 |
+| finishTest | Finish Test / 테스트 끝내기 | exec: exec, message: string | then: exec | — | VM / 브라우저 서비스 |
+| failTest | Fail Test / 테스트 실패 | exec: exec, message: string | then: exec | — | VM / 브라우저 서비스 |
 
 ## 영상
 
