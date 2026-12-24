@@ -551,7 +551,7 @@ assert.ok(evidence.sceneColors>=4);
 assert.deepEqual(evidence.sceneTransforms,{position:true,rotation:true,scale:true});
 assert.equal(evidence.sceneAssetDrop,true);
 for(const key of ['placed','baked','undone'])assert.equal(evidence.placement[key],true,'placement: '+key);assert.equal(evidence.worldMap.before,false);assert(evidence.worldMap.cells>0);for(const key of ['part','all','painted','menu'])assert.equal(evidence.worldMap[key],true,'world map: '+key);
-assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});
+{const {performance:measured,...rest}=evidence.projectTools;assert.equal(measured.status,'done',measured.error);assert.equal(measured.rows,7);assert.match(measured.text,/60fps/);assert.deepEqual(rest,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});}
 assert.equal(evidence.simultaneousDocking,true);
 assert.equal(evidence.browserTreeAndFilter,true);
 assert.equal(evidence.modelImportPreview,true);

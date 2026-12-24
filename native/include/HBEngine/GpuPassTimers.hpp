@@ -27,7 +27,9 @@ public:
 // The whole frame cut into named stages: every stage lasts until the next mark, so the stages of a frame add up to its GPU time.
 class StageTimers {
     static constexpr UINT Marks=48;
-    Device& gpu;Com<ID3D12QueryHeap> heap;Buffer readback;std::array<std::vector<const char*>,FrameCount> names;std::map<std::string,double> results;bool open=false;
+    Device& gpu;Com<ID3D12QueryHeap> heap;Buffer readback;std::array<std::vector<const char*>,FrameCount> names;std::map<std::string,double> results;bool open=false;UINT started=0;
+    // A picture read back in the middle of a frame moves on to the next slot; that frame is not measured.
+    bool recording(){if(open&&gpu.frameIndex()!=started){names[started].clear();open=false;}return open;}
 public:
     explicit StageTimers(Device& device):gpu(device){}
     const std::map<std::string,double>& milliseconds()const{return results;}
@@ -40,10 +42,10 @@ public:
         if(old.size()>1&&!old.back()){std::uint64_t* ticks=nullptr,frequency=0;const D3D12_RANGE range{slot*bytes,slot*bytes+old.size()*8},none{0,0};check(readback.value->Map(0,&range,reinterpret_cast<void**>(&ticks)),"Direct3D12 stage timer map");ticks+=slot*Marks;
             if(SUCCEEDED(gpu.queue->GetTimestampFrequency(&frequency))&&frequency){results.clear();for(std::size_t i=0;i+1<old.size();i++)if(ticks[i+1]>=ticks[i])results[old[i]]+=double(ticks[i+1]-ticks[i])*1000/double(frequency);}
             readback.value->Unmap(0,&none);}
-        old.clear();open=true;mark(name);
+        old.clear();open=true;started=slot;mark(name);
     }
-    void mark(const char* name){auto& list=names[gpu.frameIndex()];if(!open||(!list.empty()&&list.back()==name)||list.size()>=Marks-1)return;gpu.list->EndQuery(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,gpu.frameIndex()*Marks+UINT(list.size()));list.push_back(name);}
-    void end(){if(!open)return;const UINT slot=gpu.frameIndex();auto& list=names[slot];gpu.list->EndQuery(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*Marks+UINT(list.size()));list.push_back(nullptr);gpu.list->ResolveQueryData(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*Marks,UINT(list.size()),readback.get(),std::uint64_t(slot)*Marks*8);open=false;}
+    void mark(const char* name){auto& list=names[gpu.frameIndex()];if(!recording()||(!list.empty()&&list.back()==name)||list.size()>=Marks-1)return;gpu.list->EndQuery(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,gpu.frameIndex()*Marks+UINT(list.size()));list.push_back(name);}
+    void end(){if(!recording())return;const UINT slot=gpu.frameIndex();auto& list=names[slot];gpu.list->EndQuery(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*Marks+UINT(list.size()));list.push_back(nullptr);gpu.list->ResolveQueryData(heap.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*Marks,UINT(list.size()),readback.get(),std::uint64_t(slot)*Marks*8);open=false;}
 };
 }
 #endif

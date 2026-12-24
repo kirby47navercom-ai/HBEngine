@@ -27,10 +27,10 @@ export class PerformanceRecorder{
     // A frame lasts until the next one begins.
     if(before&&!before.skip)before.ms=this.began-before.began;
     let used=0;for(const v of rows.values())used+=v;
-    this.frames.push({frame,at:round(vm.core.time),began:this.began,end,scene:this.scene,ms:0,cpu:used-waited,gpu:Number.isFinite(stats.gpuTimeMs)?stats.gpuTimeMs:null,calls:stats.calls||0,scale:renderer.hbResolution?.renderScale,stages:stats.gpuStages||null,costs:rows,objects:vm.objects.length,skip:this.skip>0||undefined});
+    if(!this.collect)this.frames.push({frame,at:round(vm.core.time),began:this.began,end,scene:this.scene,ms:0,cpu:used-waited,gpu:Number.isFinite(stats.gpuTimeMs)?stats.gpuTimeMs:null,calls:stats.calls||0,scale:renderer.hbResolution?.renderScale,stages:stats.gpuStages||null,costs:rows,objects:vm.objects.length,skip:this.skip>0||undefined});
     if(this.skip)this.skip--;this.costs=null;
     if(frame%30===0){this.collect?.();const m=process.memoryUsage();this.memory.push({frame,scriptMB:round(m.rss/1048576,1),heapMB:round(m.heapUsed/1048576,1),videoMB:round(stats.videoMemoryBytes/1048576,1)});}
-    if(this.censusEvery&&frame%this.censusEvery===this.censusEvery-1){this.census.push({frame,...censusOf(world,camera,vm,renderer)});this.skip=2;this.frames.at(-1).skip=true;}
+    if(this.censusEvery&&frame%this.censusEvery===this.censusEvery-1){this.census.push({frame,...censusOf(world,camera,vm,renderer)});this.skip=2;if(this.frames.length)this.frames.at(-1).skip=true;}
   }
   // A new level: its loading time is a budget of its own, not a slow frame.
   travel(scene,ms){this.loads.push({scene,seconds:round(ms/1000)});if(this.frames.length)this.frames.at(-1).skip=true;this.skip=2;}

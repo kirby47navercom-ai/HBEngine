@@ -150,11 +150,15 @@ export function packedDeformation(node){
   }
   if(targets.some(v=>!Number.isFinite(v)))throw Error('DirectX 모프 값이 유한해야 해요.');return {vertexCount,boneCount,morphCount,skin,targets};
 }
+// Everything a pose sends, in one row: bones, morph weights and bind translation.
+const poseMatrix=new THREE.Matrix4();
 export function packedPose(node){
-  const bones=[],matrix=new THREE.Matrix4();if(node.isSkinnedMesh){node.skeleton.update();for(let i=0;i<node.skeleton.bones.length;i++)bones.push(matrix.fromArray(node.skeleton.boneMatrices,i*16).premultiply(node.bindMatrixInverse).multiply(node.bindMatrix).toArray());}
-  const count=Math.max(0,...Object.values(node.geometry.morphAttributes).map(a=>a.length)),weights=node.morphTargetInfluences||[];
-  const bindTranslation=node.isSkinnedMesh?node.bindMatrixInverse.elements.slice(12,15):[0,0,0];if(weights.length!==count||bones.some(m=>m.some(v=>!Number.isFinite(v)))||weights.some(v=>!Number.isFinite(v))||bindTranslation.some(v=>!Number.isFinite(v)))throw Error('DirectX 애니메이션 포즈/모프 가중치를 확인하세요.');return {bones,weights:Array.from(weights),bindTranslation};
+  const bones=node.isSkinnedMesh?node.skeleton.bones.length:0,count=Math.max(0,...Object.values(node.geometry.morphAttributes).map(a=>a.length)),weights=node.morphTargetInfluences||[],out=new Float32Array(bones*16+count+3),at=bones*16;
+  if(bones){node.skeleton.update();for(let i=0;i<bones;i++)poseMatrix.fromArray(node.skeleton.boneMatrices,i*16).premultiply(node.bindMatrixInverse).multiply(node.bindMatrix).toArray(out,i*16);}
+  if(weights.length===count){out.set(weights,at);if(node.isSkinnedMesh)out.set(node.bindMatrixInverse.elements.slice(12,15),at+count);}
+  if(weights.length!==count||!out.every(Number.isFinite))throw Error('DirectX 애니메이션 포즈/모프 가중치를 확인하세요.');return {row:out,bones,weights:count};
 }
+const poseBytes=row=>rgbaBase64(new Uint8Array(row.buffer,row.byteOffset,row.byteLength)),sameRow=(a,b)=>{if(a===b)return true;if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
 export function createNativeProjectileMaterial(style){
   const size=64,bytes=new Uint8Array(size*size*4);for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4,d=Math.hypot((x+.5)/size-.5,(y+.5)/size-.5),t=THREE.MathUtils.clamp((d-.42)/.08,0,1);bytes.set([255,255,255,Math.round(255*(1-t*t*(3-2*t)))],i);}
   const fallback=new THREE.DataTexture(bytes,size,size);fallback.needsUpdate=true;const material=new THREE.MeshBasicMaterial({color:new THREE.Color(...style.color.slice(0,3)),opacity:style.color[3],map:fallback,transparent:true,depthWrite:false,side:THREE.DoubleSide,alphaTest:.001});
@@ -347,8 +351,9 @@ export async function createNativeSceneRenderer(canvas,onError=()=>{},platform={
   function deformationResource(node,resources,poses,objectMotion){
     const id=node.uuid,geometry=node.geometry,signature=JSON.stringify([geometry.uuid,node.skeleton?.bones.length,geometry.morphTargetsRelative,...['position','normal','color','skinIndex','skinWeight'].map(k=>[k,attributeId(geometry.attributes[k]),geometry.attributes[k]?.isInterleavedBufferAttribute?geometry.attributes[k].data.version:geometry.attributes[k]?.version]),...Object.entries(geometry.morphAttributes).map(([k,a])=>[k,...a.map(v=>[attributeId(v),v.isInterleavedBufferAttribute?v.data.version:v.version])])]);
     track(node,'deformations',id,deformations);track(geometry,'deformations',id,deformations);let entry=deformations.get(id);
-    if(entry?.signature!==signature){resources.push({kind:'deformation',id,...packedDeformation(node)});entry={signature,pose:''};deformations.set(id,entry);}
-    const values={...packedPose(node),previous:objectMotion?.pose?{bones:objectMotion.pose.bones,weights:objectMotion.pose.weights,bindTranslation:objectMotion.pose.bindTranslation}:null},pose=JSON.stringify(values);if(entry.pose!==pose){poses.push({id,...values});entry.pose=pose;}return id;
+    if(entry?.signature!==signature){resources.push({kind:'deformation',id,...packedDeformation(node)});entry={signature,pose:null,previous:null};deformations.set(id,entry);}
+const pose=packedPose(node),m=objectMotion?.pose,previous=m?Float32Array.from([...m.bones.flat(),...m.weights,...m.bindTranslation]):null;
+    if(!entry.pose||!sameRow(entry.pose,pose.row)||!sameRow(entry.previous,previous)){poses.push({id,bones:pose.bones,weights:pose.weights,row:poseBytes(pose.row),...(previous?{previous:{bones:m.bones.length,weights:m.weights.length,row:poseBytes(previous)}}:{})});entry.pose=pose.row;entry.previous=previous;}return id;
   }
   function trackSharedTexture(resource,id){let group=sharedTextureGroups.get(id);if(!group){group=new Set();sharedTextureGroups.set(id,group);}if(group.has(resource))return;group.add(resource);subscribeDisposal(resource,target=>{group.delete(target);if(!group.size&&sharedTextureGroups.get(id)===group){sharedTextureGroups.delete(id);textures.delete(id);maskPassCache.delete(id);released.textures.add(id);}});}
   function textureResource(texture,resources,allowUV1=false){
