@@ -1869,7 +1869,7 @@ export function nativeEditorSession(bridge) {
       const doc=assetOfKind('audioasset');
       if(!doc.data.clip)throw Error('오디오 클립을 선택하세요.');
       const owner=project();
-      const streaming=doc.data.streaming===true&&/\.wav$/i.test(doc.data.clip);
+      const streaming=doc.data.streaming===true&&/\.(wav|mp3|ogg|flac)$/i.test(doc.data.clip);
       const stopping=stopAudioPreview();
       const preview={controller:new AbortController()};
       audioPreview=preview;
@@ -1881,10 +1881,11 @@ export function nativeEditorSession(bridge) {
         signal.throwIfAborted();
         const context=preview.context=new AudioContext(silent||!play?{sinkId:{type:'none'}}:{});
         if(streaming){
-          const [{openNativeWavStream},{file}]=await Promise.all([
-            import('./native-wav-stream.mjs'),owner.read(doc.data.clip)
+          const [{openNativeWavStream,openNativeAudioStream},{isCompressedAudio,openCompressedFormat},{file,size}]=await Promise.all([
+            import('./native-wav-stream.mjs'),import('./native-compressed-stream.mjs'),owner.read(doc.data.clip)
           ]);
-          const voice=await openNativeWavStream(context,(start,end)=>createReadStream(file,{start,end}),signal);
+          const range=(start,end)=>createReadStream(file,{start,end});
+          const voice=isCompressedAudio(file)?openNativeAudioStream(context,await openCompressedFormat(range,file,size,signal)):await openNativeWavStream(context,range,signal);
           if(signal.aborted){voice.dispose();signal.throwIfAborted();}
           preview.voice=voice;
           const result=await voice.waveform(signal);

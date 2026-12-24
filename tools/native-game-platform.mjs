@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import {nativeModuleKey} from '../prototype/native-entry.js';
 import {NativeHost} from './native-host.mjs';
 import {AudioRouting} from '../prototype/audio-mixer.js';
-import {openNativeWavStream} from './native-wav-stream.mjs';
+import {openNativeWavStream,openNativeAudioStream} from './native-wav-stream.mjs';
+import {isCompressedAudio,openCompressedFormat} from './native-compressed-stream.mjs';
 import {createReadStream} from 'node:fs';
 import {AudioWorkletNode} from 'node-web-audio-api';
 import {readProjectManifest} from './project-manifest.mjs';
@@ -56,7 +57,10 @@ export function createNativeAudioContext(Context,{silent=false,onFallback=()=>{}
  try{return new Context(settings);}catch(deviceError){let context;try{context=new Context({...settings,sinkId:{type:'none'}});}catch(silentError){throw new AggregateError([deviceError,silentError],'네이티브 오디오 장치와 무음 실행을 모두 시작하지 못했어요.');}onFallback({audible:false,reason:deviceError.message});return context;}
 }
 
-export function nativeAudioRouting({readAsset,stream},createContext){
+// Compressed clips above this size stream even when the clip is not marked for streaming (a 1 MB MP3 is ~25 MB decoded).
+const streamAbove=1048576;
+// openSound(url): sound of another source (a video's audio track) as {rate,channels,frames,read}, or null.
+export function nativeAudioRouting({readAsset,stream,size,openSound},createContext){
  const routing=new AudioRouting({readAsset});
  routing.capturePlatform={WorkletNode:AudioWorkletNode,loadModule:async context=>{
   const source=await fs.readFile(new URL('../prototype/audio-capture-worklet.js',import.meta.url));
@@ -66,13 +70,19 @@ export function nativeAudioRouting({readAsset,stream},createContext){
  routing.ensure=async()=>{if(routing.disposed)throw Error('오디오 실행이 종료됐어요.');if(!routing.context){routing.context=createContext();routing.destination=routing.context.destination;}return routing.context;};
  const player=routing.player.bind(routing);
  routing.player=async(url,settings={})=>{
-  if(settings.streaming!==true||settings.sequencePCM)return player(url,{...settings,sequencePCM:true});
-  const name=url.startsWith('hbasset:')?decodeURIComponent(url.slice('hbasset:'.length)):'';
-  // MP3/Ogg/FLAC: decoded whole (no range streaming yet) instead of failing; WAV keeps range streaming.
-  // ponytail: full PCM in memory for compressed music; chunked compressed decode if long tracks need it.
-  if(stream&&/\.(mp3|ogg|flac)$/i.test(name))return player(url,{...settings,streaming:false,sequencePCM:true});
-  if(!stream||!/\.wav$/i.test(name))throw Error('네이티브 스트리밍은 WAV·MP3·Ogg·FLAC 클립을 사용해요.');
-  const voice=await openNativeWavStream(await routing.ensure(),(start,end)=>stream(name,start,end),settings.signal);
+  const name=url.startsWith('hbasset:')?decodeURIComponent(url.slice('hbasset:'.length)):'',whole=()=>player(url,{...settings,streaming:false,sequencePCM:true}),compressed=isCompressedAudio(name);
+  const sound=openSound?.(url),bytes=!sound&&compressed&&stream&&size&&!settings.sequencePCM?await size(name):0;
+  if(!sound&&(settings.streaming!==true&&bytes<=streamAbove||settings.sequencePCM))return whole();
+  if(!sound&&(!stream||!compressed&&!/\.wav$/i.test(name)))throw Error('네이티브 스트리밍은 WAV·MP3·Ogg·FLAC 클립을 사용해요.');
+  const range=(start,end)=>stream(name,start,end),context=await routing.ensure();let voice;
+  if(sound)voice=openNativeAudioStream(context,await sound);
+  else if(!compressed)voice=await openNativeWavStream(context,range,settings.signal);
+  else{
+   let format;
+   try{if(!bytes)throw Error('파일 크기를 알 수 없어요.');format=await openCompressedFormat(range,name,bytes,settings.signal);}
+   catch(error){if(settings.signal?.aborted||error.unsupported)throw error;return whole();} // unusual file: the whole-file decoder may still read it
+   voice=openNativeAudioStream(context,format);
+  }
   if(routing.disposed||settings.signal?.aborted){voice.dispose();settings.signal?.throwIfAborted();throw Error('오디오 실행이 종료됐어요.');}
   return voice;
  };

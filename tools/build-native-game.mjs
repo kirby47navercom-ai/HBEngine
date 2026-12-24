@@ -23,7 +23,6 @@ export async function nativeRuntimeFiles(){
 }
 export function validateNativeContent(content,profile){
  for(const[name,bytes]of content){
-  if(/\.(?:mp4|webm)$/i.test(name))throw Error('네이티브 영상 디코더가 필요해요: '+name);
   if(!Buffer.isBuffer(bytes))continue;
   const kind=assetKind(name);
   if(!['scene','blueprint','prefab','audioasset'].includes(kind))continue;
@@ -35,7 +34,7 @@ export function validateNativeContent(content,profile){
   ];
   const clips=components.filter(c=>c?.type==='AudioSource'&&c.properties?.streaming).map(c=>c.properties.clip);
   if(kind==='audioasset'&&data?.streaming===true)clips.push(data.clip);
-  if(clips.some(clip=>clip&&!/\.(?:wav|hbaudioasset\.json)$/i.test(clip)))throw Error('네이티브 스트리밍은 WAV 클립을 사용해요: '+name);
+  if(clips.some(clip=>clip&&!/\.(?:wav|mp3|ogg|flac|hbaudioasset\.json)$/i.test(clip)))throw Error('네이티브 스트리밍은 WAV·MP3·Ogg Vorbis·FLAC 클립을 사용해요: '+name);
  }
 }
 export async function buildNativeGame(record,profile,{content,natives,report},{signal,onProgress=()=>{},dryRun=false}={}){

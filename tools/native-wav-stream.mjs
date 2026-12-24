@@ -108,10 +108,11 @@ async function readSamples(stream,format,cursor,channelsFor,signal){
   return count;
 }
 
-class NativeWavStream extends EventTarget{
-  constructor(context,stream,format){
+// format: {rate,channels,frames,read(cursor,channelsFor,signal)} — WAV below, compressed clips and video sound elsewhere.
+class NativeAudioStream extends EventTarget{
+  constructor(context,format){
     super();
-    this.context=context;this.stream=stream;this.format=format;this.output=context.createGain();
+    this.context=context;this.format=format;this.output=context.createGain();
     this.duration=format.frames/format.rate;
     this.readyState=4;this.networkState=1;this.volume=1;this.paused=true;this.virtual=true;this.disposed=false;
     this.offset=0;this.rate=1;this.looping=false;this.startTime=context.currentTime;
@@ -133,7 +134,7 @@ class NativeWavStream extends EventTarget{
   }
   get playbackRate(){return this.rate;}
   set playbackRate(value){
-    if(!Number.isFinite(value)||value<=0||value>16)throw Error('WAV 스트리밍 재생 속도를 확인하세요.');
+    if(!Number.isFinite(value)||value<=0||value>16)throw Error('스트리밍 재생 속도를 확인하세요.');
     if(value===this.rate)return;
     this.offset=this.currentTime;this.rate=value;this.restart();
   }
@@ -169,12 +170,11 @@ class NativeWavStream extends EventTarget{
     this.error={message:error.message};this.pause();this.dispatchEvent(new Event('error'));
   }
   async waveform(signal){
-    const {frames,channels,rate,blockFrames=1}=this.format,count=Math.min(frames,256);
+    const {frames,channels}=this.format,count=Math.min(frames,256);
     const bins=Array.from({length:count},()=>[0,0]);
-    const capacity=Math.min(frames,Math.ceil(rate*.12)+blockFrames-1);
-    const data=Array.from({length:channels},()=>new Float32Array(capacity));
+    let data=[];
     for(let cursor=0,index=0;cursor<frames;){
-      const length=await readSamples(this.stream,this.format,cursor,()=>data,signal);
+      const length=await this.format.read(cursor,size=>(data[0]?.length>=size?data:data=Array.from({length:channels},()=>new Float32Array(size))),signal);
       for(let sample=0;sample<length;sample++){
         if(cursor+sample>=Math.floor((index+1)*frames/count))index++;
         const bin=bins[index];
@@ -194,7 +194,7 @@ class NativeWavStream extends EventTarget{
       while(this.controller===controller&&this.sources.size<48&&this.scheduled-this.context.currentTime<.22){
         if(this.cursor>=frames){if(!this.loop)break;this.cursor=0;}
         let buffer;
-        const length=await readSamples(this.stream,this.format,this.cursor,count=>{
+        const length=await this.format.read(this.cursor,count=>{
           buffer=this.context.createBuffer(channels,count,rate);
           return Array.from({length:channels},(_,channel)=>buffer.getChannelData(channel));
         },controller.signal);
@@ -219,5 +219,7 @@ class NativeWavStream extends EventTarget{
 }
 
 export async function openNativeWavStream(context,stream,signal){
-  return new NativeWavStream(context,stream,await wavFormat(stream,signal));
+  const format=await wavFormat(stream,signal);
+  return openNativeAudioStream(context,{...format,read:(cursor,channelsFor,readSignal)=>readSamples(stream,format,cursor,channelsFor,readSignal)});
 }
+export const openNativeAudioStream=(context,format)=>new NativeAudioStream(context,format);

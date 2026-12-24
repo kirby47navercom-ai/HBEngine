@@ -28,7 +28,8 @@ assert.equal(buildContract.renderer,'Win32/DirectX 12 (DirectX 11 대체)');
 const content=(name,data)=>new Map([[name,Buffer.from(JSON.stringify(data))]]);
 assert.doesNotThrow(()=>validateNativeContent(new Map(),{kiosk:{enabled:true}}));
 assert.doesNotThrow(()=>validateNativeContent(content('Assets/list.hbwidget.json',{nodes:[{type:'ListView',properties:{rowWidget:'Assets/row.hbwidget.json'}}]}),{}));
-assert.throws(()=>validateNativeContent(content('Assets/a.hbblueprint.json',{components:[{type:'AudioSource',properties:{streaming:true,clip:'Assets/clip.ogg'}}]}),{}),/WAV/);
+assert.throws(()=>validateNativeContent(content('Assets/a.hbblueprint.json',{components:[{type:'AudioSource',properties:{streaming:true,clip:'Assets/clip.aiff'}}]}),{}),/WAV/);
+assert.doesNotThrow(()=>validateNativeContent(content('Assets/a.hbblueprint.json',{components:[{type:'AudioSource',properties:{streaming:true,clip:'Assets/clip.ogg'}}]}),{}));
 assert.doesNotThrow(()=>validateNativeContent(content('Assets/b.hbblueprint.json',{components:[{type:'UIWidget',properties:{space:'tracked'}}]}),{framePacing:'display'}));
 record('AI default runtime contract, tracked widgets, display sync and unsupported native content validation');
 {
