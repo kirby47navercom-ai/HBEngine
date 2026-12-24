@@ -28,6 +28,7 @@ import {createSpriteRig,validSpriteRig} from './sprite-rig-assets.js';
 import {createBlueprintResolver} from './blueprint-inheritance.js';
 import {blueprintInstanceDefaults} from './blueprint-overrides.js';
 import {createTestAsset,testAssetError,testAssetSuffix,testAssetType} from './test-assets.js';
+import {vfxSuffix,vfxAssetType,createEffect,effectError} from './vfx-graph.js';
 import {isBlueprintParent} from './blueprint-model.js';
 export {materialGraph,evaluateMaterial} from './material-runtime.js';
 const copy=v=>structuredClone(v);
@@ -44,6 +45,7 @@ assetSuffix.lightmap=lightmapSuffix;assetTypes.lightmap={label:'베이크 라이
 assetSuffix.modelimport='.import.json';assetTypes.modelimport={label:'모델 가져오기',prefix:'',group:'에셋',sourceOnly:true};
 assetSuffix.editortool='.hbeditortool.json';assetTypes.editortool={label:'편집기 도구',prefix:'ET_',group:'편집기',editorOnly:true};
 assetSuffix.gametest=testAssetSuffix;assetTypes.gametest=testAssetType;
+assetSuffix.vfx=vfxSuffix;assetTypes.vfx=vfxAssetType;
 assetSuffix.widget='.hbwidget.json';assetTypes.widget={label:'위젯 UI',prefix:'W_',group:'사용자 인터페이스'};
 assetSuffix.audiomixer='.hbaudiomixer.json';assetTypes.audiomixer={label:'오디오 믹서',prefix:'MX_',group:'오디오'};
 assetSuffix.animgraph='.hbanimgraph.json';assetTypes.animgraph={label:'애니메이션 그래프',prefix:'AG_',group:'애니메이션'};
@@ -68,6 +70,7 @@ export function createAsset(kind,name,parent='Actor'){
   if(!name||name.length>80||/[<>:"/\\|?*\x00-\x1f]/.test(name))throw Error('에셋 이름을 확인하세요.');
   if(kind==='takepreset')return createTakePreset(name);
   if(kind==='gametest')return createTestAsset(name);
+  if(kind==='vfx')return createEffect(name);
   if(kind==='lightmap')return createLightmapAsset(name);
   if(kind in abilityAssetTypes)return createAbilityAsset(kind,name);
   if(kind in navigationAssetTypes)return createNavigationAsset(kind,name);
@@ -104,11 +107,12 @@ export function createAsset(kind,name,parent='Actor'){
   if(kind==='animation')return {version:1,name,model:'',timeline:{...copy(defaultTimeline),length:3,tracks:[{id:'position',name:'Position',type:'vec3',interpolation:'auto',keys:[{time:0,value:[0,0,0]},{time:1.5,value:[0,1,0]},{time:3,value:[0,0,0]}]},{id:'rotation',name:'Rotation',type:'vec3',interpolation:'linear',keys:[{time:0,value:[0,0,0]},{time:3,value:[0,180,0]}]}]}};
   throw Error('에셋 종류를 확인하세요.');
 }
-export function assetValidationError(kind,data){return kind==='gametest'?'자동 테스트 에셋: '+testAssetError(data):kind in gameplayTypes?gameplayValidationError(kind,data):kind+" 에셋 검증 실패";}
+export function assetValidationError(kind,data){return kind==='gametest'?'자동 테스트 에셋: '+testAssetError(data):kind==='vfx'?'이펙트: '+effectError(data):kind in gameplayTypes?gameplayValidationError(kind,data):kind+" 에셋 검증 실패";}
 export function validAsset(kind,data){
   if(isNativeTypeAssetKind(kind))return validNativeTypeAsset(data,kind);
   if(kind==='takepreset')return validTakePreset(data);
   if(kind==='gametest')return !testAssetError(data);
+  if(kind==='vfx')return !effectError(data);
   if(kind==='lightmap')return validLightmapAsset(data);
   if(kind==='modelimport')return validModelImport(data);
   if(kind in abilityAssetTypes)return validAbilityAsset(kind,data);

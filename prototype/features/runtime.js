@@ -12,6 +12,7 @@ import {runtime as localFog} from './local-fog-runtime.js';
 import {runtime as water} from './water-runtime.js';
 import {runtime as wind} from './wind-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
+import {runtime as vfx} from './vfx-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -24,6 +25,7 @@ export const runtimes=[
   testing,
   uiNavigation,
   upscaling,
+  vfx,
   video,
   water,
   wind,

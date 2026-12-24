@@ -1,0 +1,17 @@
+import {action,assetField,enabled,event,field,input,pin,pure} from './define.js';
+const target=pin('target','Target','object'),effect=pin('effect','Effect','asset'),needs=' Needs a Visual Effect component on the target.';
+export const feature={id:'vfx',title:'Visual Effects · 비주얼 이펙트',
+  ai:'Node-based particle effects simulated on the GPU (fire, smoke, sparks, magic, rain, trails). An effect is a .hbvfx.json asset; place it with a Visual Effect component or spawn it with a node. Drawing needs Direct3D 12. Read the state from the object\'s gameplayDebug.vfx: alive particles, bounds, GPU milliseconds, finished, error.',
+  components:{VisualEffect:{label:'Visual Effect · 비주얼 이펙트',group:'효과',icon:'sun',ai:'Plays a .hbvfx.json effect at this object. parameters overrides the exposed values of the effect by name, as a list, for example [{"name":"Size","value":2}].',
+    properties:{enabled:enabled(),effect:assetField('이펙트','vfx'),playOnStart:field('시작할 때 재생','checkbox',true),visible:field('보이기','checkbox',true),parameters:field('매개변수','json',[]),seed:field('무작위 번호','number',1,{min:0,max:4294967295,step:1}),wind:field('추가 바람','vec3',[0,0,0]),sortingOrder:field('그리기 순서','number',0,{min:-10000,max:10000,step:1})}}},
+  nodes:[
+    action('vfxPlay','Play Effect','이펙트 재생','이펙트',[target],[],'Starts emitting, from the beginning when the effect had finished.'+needs),
+    action('vfxStop','Stop Effect','이펙트 정지','이펙트',[target,input('clear','Clear Particles','bool',false)],[],'Stops emitting. Living particles finish their life unless Clear Particles is on.'+needs),
+    action('vfxBurst','Burst Effect','이펙트 터뜨리기','이펙트',[target,input('count','Count','int',0),input('emitter','Emitter','string','')],[],'Emits Count particles at once from the named emitter. Empty emitter and count 0 fire the burst modules of the effect again.'+needs),
+    action('vfxSetNumber','Set Effect Number','이펙트 숫자 설정','이펙트',[target,input('name','Name','string',''),input('value','Value','float',1)],[],'Sets an exposed number of the effect.'+needs),
+    action('vfxSetVector','Set Effect Vector','이펙트 벡터 설정','이펙트',[target,input('name','Name','string',''),input('value','Value','vec3',[0,0,0])],[],'Sets an exposed vector of the effect.'+needs),
+    action('vfxSetColor','Set Effect Color','이펙트 색 설정','이펙트',[target,input('name','Name','string',''),input('value','Value','color',[1,1,1,1])],[],'Sets an exposed color of the effect, linear; above 1 glows.'+needs),
+    action('vfxSpawn','Spawn Effect','이펙트 생성','이펙트',[effect,input('position','Position','vec3',[0,0,0]),input('rotation','Rotation','vec3',[0,0,0]),input('scale','Scale','float',1)],[],'Plays an effect once at a world position without an object and removes it when it is over. Looping effects emit for one duration.'),
+    pure('vfxState','Get Effect State','이펙트 상태','이펙트',[target],[pin('playing','Playing','bool'),pin('finished','Finished','bool'),pin('alive','Alive','int'),pin('boundsMin','Bounds Min','vec3'),pin('boundsMax','Bounds Max','vec3'),pin('gpuMs','GPU ms','float'),pin('error','Error','string')],'Alive counts living particles and Bounds holds them in world space, both read back from the GPU a few frames late. GPU ms is what simulating and drawing this effect cost.'+needs),
+    event('onVfxFinished','On Effect Finished','이펙트가 끝났을 때','이펙트',[],'Fired on the object when the last particle of its effect is gone after it stopped emitting. Looping effects finish only after Stop Effect.'),
+  ]};

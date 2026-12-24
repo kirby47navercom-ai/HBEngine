@@ -67,12 +67,14 @@ import {authoringMethods} from './mcp-authoring.mjs';
 import {testMethods} from './project-tests.mjs';
 import {scriptMethods} from './editor-scripts.mjs';
 import {readOnly} from './ai-bridge.mjs';
+import {vfxGraphModel,vfxGraphInputs,editVfxGraph} from '../prototype/vfx-editing.js';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
+const vfxGraph=doc=>doc.kind==='vfx';
 const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
-const graphKind = doc => doc.kind === 'blueprint' || materialKinds.has(doc.kind) || gameplayGraphs.has(doc.kind);
-const previewKind = doc => doc.kind==='blueprint'||doc.kind==='materialinstance'||doc.kind==='modelimport'||Object.hasOwn(worldAssetTypes,doc.kind)||materialKinds.has(doc.kind);
+const graphKind = doc => doc.kind === 'blueprint' || materialKinds.has(doc.kind) || gameplayGraphs.has(doc.kind)||vfxGraph(doc);
+const previewKind = doc => vfxGraph(doc)||doc.kind==='blueprint'||doc.kind==='materialinstance'||doc.kind==='modelimport'||Object.hasOwn(worldAssetTypes,doc.kind)||materialKinds.has(doc.kind);
 const timelineKind = doc => ['curve','animation','sequenceasset','montage'].includes(doc.kind);
 const sequenceTracks=['position','rotation','scale','visible','camera','timeScale','event','animation','audio'];
 const sampleSequenceTrack=(sampler,track,time)=>['audio','animation'].includes(track.type)
@@ -305,6 +307,8 @@ export function nativeEditorSession(bridge) {
       if(asset===doc.path)throw Error('현재 장면을 자기 안에 배치할 수 없어요.');
       object=make('empty','LEVELS');
       Object.assign(addSceneComponent(object,'LevelStreaming').properties,{scene:asset,mode:'always'});
+    }else if(kind==='vfx'){
+      object=make('empty');addSceneComponent(object,'VisualEffect').properties.effect=asset;
     }else if(kind==='tilemap'){
       object=make('tilemap');
       object.components.find(row=>row.type==='TilemapRenderer').properties.tilemap=asset;
@@ -347,6 +351,7 @@ export function nativeEditorSession(bridge) {
   function graphModel(doc, view) {
     if(doc.kind==='animgraph')return animationGraphModel(doc.data,view);
     if(gameplayGraphs.has(doc.kind))return gameplayGraph(doc.kind,doc.data);
+    if(vfxGraph(doc))return vfxGraphModel(doc.data,view,type=>typeColors[type]||typeColors.any);
     const data = structuredClone(doc.data), bp = doc.kind === 'blueprint', graph = graphFor(doc, data, view);
     const nodes = graph.nodes.map(node => {
       const pins = bp ? {inputs:effectivePins(node,'in',graph),outputs:effectivePins(node,'out',graph)} : materialPins(node,graph);
@@ -1634,7 +1639,8 @@ export function nativeEditorSession(bridge) {
         preview={view:(await import('./native-editor-viewport.mjs')).nativeEditorViewport(bridge,surface)};
         previews.set(surface,preview);
       }
-      if(preview.data!==doc.data||preview.node!==node||preview.shape!==shape){
+      if(vfxGraph(doc)){if(preview.data!==doc.data){const actor=createPlacedObject('empty',{id:'asset-preview'}),ground=createPlacedObject('plane',{id:'asset-preview-ground'});ground.position=[0,-.08,0];ground.scale=[6,1,6];addSceneComponent(actor,'VisualEffect').properties.effect=doc.path;preview.scene={objects:[actor,ground],surface:defaultSurface,environment:defaultEnvironment,assetDraft:{path:doc.path,data:doc.data}};preview.data=doc.data;}}
+      else if(preview.data!==doc.data||preview.node!==node||preview.shape!==shape){
         const asset=async name=>name===doc.path?doc.data:JSON.parse((await projectBytes(project(),name)).toString('utf8').replace(/^\uFEFF/,''));
         const worldAsset=Object.hasOwn(worldAssetTypes,doc.kind);
         const actor=createPlacedObject(doc.kind==='blueprint'?'cube':doc.kind==='modelimport'||worldAsset?'empty':shape,{id:'asset-preview'});
@@ -2037,7 +2043,7 @@ export function nativeEditorSession(bridge) {
     },
     'asset.fields': async ({path,parts=[]}) => {if(layerNames===null){const config=await projectConfig();layerNames=Array.from({length:32},(_,i)=>(config?.data.collisionLayers||['Default'])[i]||'');}return fieldsFor(targetDocument(path),parts);},
     'graph.inputs': async ({path,view='event',id}) => {
-      const doc=targetDocument(path);await loadGraphNative(doc);
+      const doc=targetDocument(path);await loadGraphNative(doc);if(vfxGraph(doc))return vfxGraphInputs(doc.data,view,id);
       const graph=graphFor(doc,structuredClone(doc.data),view), node=graph.nodes.find(row=>row.id===id);
       if (!node) throw Error('노드가 없어요.');
       const bp=doc.kind==='blueprint', pins=bp?effectivePins(node,'in',graph):materialPins(node,graph).inputs;
@@ -2128,7 +2134,7 @@ export function nativeEditorSession(bridge) {
     },
     'graph.copy': ({path,view='event',ids})=>{
       const doc=targetDocument(path);
-      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind))throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
+      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind)||vfxGraph(doc))throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
       const graph=graphFor(doc,structuredClone(doc.data),view);
       return doc.kind==='blueprint'?{type:'HBBlueprintNodes',...blueprintClipboard(doc.data,graph,ids)}:copyMaterialNodes(graph,new Set(ids));
     },
@@ -2267,6 +2273,7 @@ export function nativeEditorSession(bridge) {
         changeGameplayGraph(doc,next,{action,id,key,x,y,from,to,pin,output});
         return {...await response(doc),model:gameplayGraph(doc.kind,doc.data)};
       }
+      if(vfxGraph(doc)){change(doc,editVfxGraph(structuredClone(doc.data),view,{action,id,ids,x,y,key,from,to,pin,output,value}));return {...await response(doc),model:graphModel(doc,view)};}
       const next = structuredClone(doc.data), graph = graphFor(doc,next,view), bp = doc.kind === 'blueprint';
       const readMaterial=async name=>{
         if(name===doc.path)return next;

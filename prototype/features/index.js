@@ -16,6 +16,7 @@ import {feature as localFog} from './local-fog.js';
 import {feature as water} from './water.js';
 import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
+import {feature as vfx} from './vfx.js';
 export const features=[
   spline,
   characterMovement,
@@ -27,6 +28,7 @@ export const features=[
   testing,
   uiNavigation,
   upscaling,
+  vfx,
   video,
   water,
   wind,

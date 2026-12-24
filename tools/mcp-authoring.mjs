@@ -17,6 +17,9 @@ import {defaultRuntimeSettings,defaultSurface,validRuntimeSettings,validScene} f
 import {assetKind,assetReferences} from './project-service.mjs';
 import {describeWidget,editWidget} from './mcp-widgets.mjs';
 import {synthesizeSound} from '../prototype/sound-synth.js';
+import {effectCatalog,effectErrorText,normalizeEffect} from '../prototype/vfx-graph.js';
+import {effectTemplates} from '../prototype/vfx-templates.js';
+import {describeEffect} from '../prototype/vfx-editing.js';
 import {pluginNamesIn} from './project-plugins.mjs';
 import {missingPluginMessage} from '../prototype/features/index.js';
 
@@ -409,6 +412,15 @@ export function authoringMethods(access){
     'ai.soundWrite':async({path:file,sound})=>{
       const {bytes,seconds}=synthesizeSound(sound);if(!/\.wav$/i.test(String(file)))throw Error('path는 Assets/Audio/Jump.wav처럼 .wav로 끝나는 경로예요.');
       const exists=typeof file==='string'&&await project().read(file).then(r=>r.file,()=>null);if(exists)await fs.writeFile(exists,bytes);else await newFile(file,/\.wav$/i,Buffer.from(bytes));return {path:file,seconds:Math.round(seconds*100)/100,...(exists?{replaced:true}:{created:true})};
+    },
+    // Everything about visual effects in one command: how to write one, the templates, reading one back, writing one.
+    'ai.effect':async({path:file,effect,template,create=false})=>{
+      if(template!==undefined&&!own(effectTemplates,template))throw Error('견본은 '+Object.keys(effectTemplates).join(', ')+' 중 하나예요.');
+      if(file===undefined){if(effect!==undefined)throw Error('path에 저장할 경로를 적으세요. 예: Assets/Effects/Fire'+assetSuffix.vfx);return template?{template,effect:effectTemplates[template].effect}:{...effectCatalog(),templates:Object.fromEntries(Object.entries(effectTemplates).map(([k,t])=>[k,t.en])),place:'component VisualEffect {effect:path}; nodes vfxPlay, vfxStop, vfxBurst, vfxSetNumber, vfxSetVector, vfxSetColor, vfxSpawn, vfxState; event onVfxFinished'};}
+      const source=effect??(template&&effectTemplates[template].effect);if(!source){const t=await target(file,'vfx'),doc=await load(t.file);return {path:doc.path,effect:describeEffect(doc.data)};}
+      const {data,errors}=normalizeEffect(source);if(errors.length)throw Error('이펙트를 저장하지 않았어요. 고칠 곳:\n'+effectErrorText(errors));
+      const t=await target(file,'vfx',create);data.name||=path.posix.basename(t.file).slice(0,-assetSuffix.vfx.length);const doc=await load(t.exists?t.file:await makeFile(t,'vfx'));change(doc,data);
+      return {...(t.exists?{}:{created:true}),...summary(doc),emitters:data.emitters.map(e=>({name:e.name,modules:e.spawn.length+e.initialize.length+e.update.length+e.output.length}))};
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;

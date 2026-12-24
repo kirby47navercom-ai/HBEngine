@@ -1236,6 +1236,9 @@ public:
         list->ExecuteIndirect(particleDrawSignature.p,1,particleArguments.get(),0,nullptr,0);++draws_;
         gpu.keep(source.get());if(texture)gpu.keep(texture->get());if(mask)gpu.keep(mask->get());
     }
+    // For passes kept outside this class (VisualEffects.hpp): the picture and depth being drawn. drawing marks the HDR picture as used.
+    struct EffectTarget {Device& gpu;D3D12_CPU_DESCRIPTOR_HANDLE rtv;d3d12::Texture& depth;const SceneFrame& frame;UINT width,height;bool hdr,depthTest;};
+    EffectTarget effectTarget(bool drawing){record();const bool toHDR=hdr.texture.value.p;if(drawing){if(!begun||activeProbe||active2D||activeShadow>=0)throw std::runtime_error("Visual effect scene pass invalid");if(toHDR){gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);hdrPending=true;}else gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);++draws_;}return {gpu,toHDR?hdr.rtv:color.rtv,depth,frame,surfaceWidth,surfaceHeight,toHDR,true};}
     void setPostLookup(const Texture* value){if(value&&(value->height<2||value->height>64||value->width!=value->height*value->height))throw std::runtime_error("Post lookup texture owner/dimensions invalid");postLookup=value;}
     void releaseTransmission(){views.give(transmissionView);views.give(transmissionDepthView);transmissionView=transmissionDepthView={};gpu.retire(std::move(transmissionImage.value));gpu.retire(std::move(transmissionDepth.value));transmissionImage.width=transmissionImage.height=0;transmissionMips=0;transmissionReady=false;}
     // Same as SceneRenderer::captureTransmission: copy the HDR opaque pass and depth, then build the mip chain.

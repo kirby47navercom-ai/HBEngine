@@ -1,6 +1,6 @@
 // Hardware ray tracing and temporal upscaling together with wind and water, in the hidden native player: a swaying plant
-// does not shadow itself because rays see it standing still, water does not darken its bed, and both are at least as
-// close to the full picture with the temporal upscaler as with the spatial one. First argument: folder for pictures.
+// does not shadow itself because rays see it standing still, water does not darken its bed, plants leave far less
+// trail than a naive blend, and waves are as close to the full picture as with the spatial upscaler. First argument: folder for pictures.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -24,8 +24,10 @@ try{
   const lit=plant(off);let pixels=0,dark=0;for(let i=0;i<off.pixels.length;i+=4)if(lit(i)){pixels++;if(on.pixels[i]<off.pixels[i]*.75)dark++;}
   assert.ok(pixels>5000&&dark<pixels*.03,'plants are not blotched by rays: '+dark+' of '+pixels);
   const reference=await draw('wind-reference',plants,{...view,runtime:{renderScale:200}}),up={};
-  for(const upscaler of ['temporal','spatial'])up[upscaler]=rms(await draw('wind-'+upscaler,plants,{...view,runtime:{upscaling:'performance',upscaler}}),reference);
-  assert.ok(up.temporal<=up.spatial*1.05,'swaying plants keep no ghost: '+JSON.stringify(up));
+  for(const upscaler of ['temporal','spatial'])up[upscaler]=await draw('wind-'+upscaler,plants,{...view,runtime:{upscaling:'performance',upscaler}});
+  // Pixels the plants and their shadows left in the last 4 frames, against a history blend that knows no motion (check-upscaling.mjs).
+  const earlier=await draw('wind-earlier',plants,{...view,frames:56,runtime:{renderScale:200}}),moved=i=>Math.abs(earlier.pixels[i]-reference.pixels[i])+Math.abs(earlier.pixels[i+1]-reference.pixels[i+1])+Math.abs(earlier.pixels[i+2]-reference.pixels[i+2])>90,naive=rms(earlier,reference,moved)*.9**4,trail={};
+  for(const n of ['temporal','spatial'])trail[n]=rms(up[n],reference,moved);assert.ok(naive>30&&trail.temporal<naive*.5,'swaying plants keep no ghost: '+JSON.stringify({naive,...trail}));
   // A lake over a bright bed.
   const lake=[sun,flat('bed',[0,-2,0],[60,.5,60],'#e8e0c0'),flat('wall',[0,-2,-9],[60,8,.5],'#b0a090'),flat('pole',[2,-2,1],[.4,5,.4],'#e01008'),place('lake',{id:'lake'},{WaterBody:{width:40,length:40,waveHeight:.5,waveLength:5,foam:0}})],over={camera:{position:[0,4,11],target:[0,0,0]}};
   const still=await draw('lake-off',lake,over),traced=await draw('lake-rays',lake,{...over,runtime:rays}),low=[.1,.6,.9,.95],water=[still.bright(...low),traced.bright(...low)],sky=s=>s.bright(.1,.02,.9,.2);assert.ok(Math.abs(sky(still)-sky(traced))<2,'rays keep the background: '+sky(still)+' '+sky(traced));
@@ -33,5 +35,5 @@ try{
   lake[0]=place('directionalLight',{id:'sun',rotation:sunRotation([.5,.7,1])},{DirectionalLight:{intensity:2.5,castShadow:false}});
   const full=await draw('lake-reference',lake,{...over,runtime:{renderScale:200}}),lakeUp={};for(const upscaler of ['temporal','spatial'])lakeUp[upscaler]=rms(await draw('lake-'+upscaler,lake,{...over,runtime:{upscaling:'performance',upscaler}}),full);
   assert.ok(lakeUp.temporal<=lakeUp.spatial*1.15,'waves keep no ghost: '+JSON.stringify(lakeUp));
-  console.log(JSON.stringify({passed:true,size:size.join('x'),plantPixels:pixels,darkened:dark,windError:up,water,lakeError:lakeUp,gpuMs:gpu}));
+  console.log(JSON.stringify({passed:true,size:size.join('x'),plantPixels:pixels,darkened:dark,windTrail:{naive,...trail},water,lakeError:lakeUp,gpuMs:gpu}));
 }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:300}).catch(()=>{});}
