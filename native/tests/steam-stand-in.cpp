@@ -75,6 +75,16 @@ API u64 SteamAPI_ISteamMatchmaking_RequestLobbyList(void* p){is(p,matchmaking);n
 API void SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter(void*,const char* k,const char* v,int c){note(std::string("filter ")+k+"="+v+" "+std::to_string(c));}
 API void SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter(void*,int n){note("limit "+std::to_string(n));}
 API u64 SteamAPI_ISteamMatchmaking_GetLobbyByIndex(void*,int){return otherLobby;}
+// Networking messages: the friend in the lobby answers the first greeting with a session hello and the welcome with a
+// message that is no player's, so records and bytes pass through the real reading and writing code in both directions.
+static Interface networking{"networking"};static std::deque<std::vector<unsigned char>> mail;
+API void* SteamAPI_SteamNetworkingMessages_SteamAPI_v002(){return &networking;}
+API int SteamAPI_ISteamNetworkingMessages_SendMessageToUser(void* p,const void* to,const void* data,u32 size,int flags,int channel){i32 type=0,length=0;u64 user=0;const auto* at=static_cast<const unsigned char*>(to),*bytes=static_cast<const unsigned char*>(data);std::memcpy(&type,at,4);std::memcpy(&length,at+4,4);std::memcpy(&user,at+8,8);
+  if(!is(p,networking)||type!=16||length!=8||user!=friendId||channel||size<5||(flags!=0&&flags!=8)){note("WRONG MESSAGE");return 8;}note("net "+std::to_string(int(bytes[0]))+" "+std::to_string(size)+" "+std::to_string(flags));
+  static bool said=false;if(!said){said=true;mail.push_back({3,77,0,0,0});}else if(bytes[0]==4)mail.push_back({2,77,0,0,0,'b','a','d'});return 1;}
+API int SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel(void* p,int channel,void** out,int max){int count=0;while(is(p,networking)&&!channel&&!mail.empty()&&count<max){auto* body=new std::vector<unsigned char>(std::move(mail.front()));mail.pop_front();auto* row=new unsigned char[256]();const void* data=body->data();const i32 size=i32(body->size()),type=16,length=8;std::memcpy(row,&data,8);std::memcpy(row+8,&size,4);std::memcpy(row+16,&type,4);std::memcpy(row+20,&length,4);std::memcpy(row+24,&friendId,8);std::memcpy(row+200,&body,8);out[count++]=row;}return count;}
+API void SteamAPI_SteamNetworkingMessage_t_Release(void* message){auto* row=static_cast<unsigned char*>(message);std::vector<unsigned char>* body=nullptr;std::memcpy(&body,row+200,8);delete body;delete[] row;static int released=0;note("net released "+std::to_string(++released));}
+API bool SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser(void* p,const void* to){u64 user=0;std::memcpy(&user,static_cast<const unsigned char*>(to)+8,8);note("net close "+std::to_string(user));return is(p,networking);}
 API int SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(void*,u64){return 2;}
 API u64 SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(void*,u64,int i){return i?friendId:me;}
 API int SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit(void*,u64){return 4;}

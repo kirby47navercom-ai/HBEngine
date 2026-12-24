@@ -66,6 +66,7 @@ export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inp
   const storage=storageAdapter||{getItem:key=>savedGames.get(key)??null,setItem:(key,value)=>savedGames.set(key,value),removeItem:key=>savedGames.delete(key),keys:()=>[...savedGames.keys()]};
   // Store platform, one for the whole run (levels come and go). The game window opens it early, for the Steam overlay.
   const distribution=await readDistribution(opened),platform=platformServices||await openPlatform({settings:distribution,storage,lobbies:saveDirectory?localLobbies(path.join(path.dirname(saveDirectory),'Lobbies')):undefined,session:String(process.pid),log:message=>onLog?.(message)});
+  if(platform.sessions)registerSessionProvider(platform.sessions);
   const packs=gamePacks||projectPacks(distribution,project);if(!gamePacks)await packs.start();let packAssets=async()=>{};packs.onChange((id,on)=>packAssets(id,on));
   const releaseModel=id=>{disposeHeadlessModel(models.get(id));models.delete(id);};
   const clearModels=()=>{presentation?.dispose?.();presentation=null;for(const id of models.keys())releaseModel(id);for(const group of meshes.values())group.userData.spriteSkin?.dispose();};

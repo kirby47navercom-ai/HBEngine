@@ -1,6 +1,7 @@
 // Steam behind the same shape as prototype/platform-local.js. The player process talks to steam_api64.dll
 // (native/desktop/SteamPlatform.hpp); this side keeps what blueprints read without waiting and turns answers into events.
 import {createLocalPlatform,lobbySettings,lobbyText} from '../prototype/platform-local.js';
+import {createSteamSessions} from './steam-sessions.mjs';
 const cloudName=slot=>'save_'+encodeURIComponent(slot)+'.json',slotOf=file=>{const m=/^save_(.+)\.json$/.exec(file);try{return m&&decodeURIComponent(m[1]);}catch{return null;}};
 const pages={friends:'friends',achievements:'achievements',stats:'stats',community:'community',players:'players'};
 
@@ -30,7 +31,8 @@ export async function openPlatform({settings,storage,lobbies,session='',library=
   const provider={
     info:()=>({provider:'steam',requested:'steam',available:true,reason:'',userId:info.userId,userName:info.userName,language:info.language,overlay:info.overlay,overlayActive}),
     receive(row){ // one event of the player process
-      if(row.type==='overlay'){overlayActive=row.active;events.push(row);if(!row.active)void readDlc().catch(()=>{});}
+      if(row.type==='netData')provider.sessions.receive(row);
+      else if(row.type==='overlay'){overlayActive=row.active;events.push(row);if(!row.active)void readDlc().catch(()=>{});}
       else if(row.type==='lobbyJoined')void joined(row.lobbyId).catch(error=>failed('lobbyJoin',error));
       else if(row.type==='lobbyInvite')events.push(row);
       else if(lobby&&row.lobbyId===lobby.id)void refresh().then(()=>events.push(row));},
@@ -59,5 +61,6 @@ export async function openPlatform({settings,storage,lobbies,session='',library=
     inspect:()=>({presence:{...presence},unlocked:[...unlocked],stats:Object.fromEntries(stats),lobby:lobby&&structuredClone(lobby)}),
     close(){provider.lobby.leave();},
   };
+  provider.sessions=createSteamSessions({send,lobby:provider.lobby,info:provider.info,log});
   return provider;
 }

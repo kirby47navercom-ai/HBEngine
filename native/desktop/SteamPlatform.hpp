@@ -6,7 +6,9 @@
 #include <windows.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -17,7 +19,7 @@
 class SteamPlatform {
     using Json=nlohmann::json;using Call=std::uint64_t;
     HMODULE library=nullptr;bool started=false;std::int32_t pipe=0;std::uint64_t user=0;
-    void *users=nullptr,*friends=nullptr,*stats=nullptr,*utils=nullptr,*apps=nullptr,*storage=nullptr,*matchmaking=nullptr;
+    void *users=nullptr,*friends=nullptr,*stats=nullptr,*utils=nullptr,*apps=nullptr,*storage=nullptr,*matchmaking=nullptr,*network=nullptr;
     std::map<std::string,std::uint64_t> boards;
     struct Pending{int callback=0;int bytes=0;std::function<void(const std::uint8_t*)> done;std::function<void(const std::string&)> failed;};
     std::map<Call,Pending> pending;std::function<void()> whenStats;ULONGLONG statsDeadline=0;
@@ -36,6 +38,21 @@ class SteamPlatform {
     struct LobbyWanted{std::uint64_t lobby,from;};
     static_assert(sizeof(Message)==24&&sizeof(CallCompleted)==16&&sizeof(ScoresLoaded)==24&&sizeof(ScoreUploaded)==32&&sizeof(BoardEntry)==32&&sizeof(LobbyCreated)==16&&sizeof(LobbyEntered)==24&&sizeof(LobbyMember)==32,"Steam record layout");
 
+    // Multiplayer bytes: a peer is its Steam ID (type 16). Only the fields read here are named; the rest keeps the size.
+#pragma pack(push,1)
+    struct Identity{std::int32_t type=16,size=8;std::uint64_t user=0;std::uint8_t rest[120]={};};
+#pragma pack(pop)
+    struct Packet{const std::uint8_t* data;std::int32_t bytes;std::uint32_t connection;Identity from;};
+    static_assert(sizeof(Identity)==136&&offsetof(Packet,from)==16,"Steam network record layout");
+    static constexpr const char* digits="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static std::string encode(const std::uint8_t* at,std::size_t size){std::string out;out.reserve((size+2)/3*4);for(std::size_t i=0;i<size;i+=3){const std::uint32_t v=std::uint32_t(at[i])<<16|(i+1<size?std::uint32_t(at[i+1])<<8:0)|(i+2<size?at[i+2]:0);out+=digits[v>>18];out+=digits[v>>12&63];out+=i+1<size?digits[v>>6&63]:'=';out+=i+2<size?digits[v&63]:'=';}return out;}
+    static std::vector<std::uint8_t> decode(const std::string& text){std::vector<std::uint8_t> out;out.reserve(text.size()/4*3);std::uint32_t value=0;int bits=0;for(const char c:text){if(c=='=')break;const char* at=c?std::strchr(digits,c):nullptr;if(!at)throw std::runtime_error("Steam 메시지 형식을 확인하세요.");value=value<<6|std::uint32_t(at-digits);if((bits+=6)>=8){bits-=8;out.push_back(std::uint8_t(value>>bits));}}return out;}
+    void receive(){
+        Packet* rows[64]={};for(int round=0;round<16;round++){
+            const int count=call<int>("SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel",network,0,static_cast<void*>(rows),64);
+            for(int i=0;i<count;i++){if(rows[i]->from.type==16&&rows[i]->bytes>0&&rows[i]->bytes<=524288)emit({{"type","netData"},{"from",std::to_string(rows[i]->from.user)},{"data",encode(rows[i]->data,std::size_t(rows[i]->bytes))}});call<void>("SteamAPI_SteamNetworkingMessage_t_Release",static_cast<void*>(rows[i]));}
+            if(count<64)return;}
+    }
     template<class T> T address(const char* name,bool optional=false){const auto at=GetProcAddress(library,name);if(!at&&!optional)throw std::runtime_error(std::string("steam_api64.dll에 필요한 기능이 없어요: ")+name+". 최신 Steamworks SDK의 파일로 바꿔 주세요.");return reinterpret_cast<T>(reinterpret_cast<void*>(at));}
     template<class R,class... A> R call(const char* name,A... values){return address<R(__cdecl*)(A...)>(name)(values...);}
     // Each SDK exports its interfaces with the version in the name; the one that is there is the right one.
@@ -98,12 +115,13 @@ class SteamPlatform {
 public:
     std::function<void(Json)> emit=[](Json){};
     ~SteamPlatform(){close();}
-    void close(){pending.clear();whenStats=nullptr;if(started&&library)if(const auto stop=address<void(__cdecl*)()>("SteamAPI_Shutdown",true))stop();started=false;if(library)FreeLibrary(library);library=nullptr;boards.clear();}
+    void close(){pending.clear();whenStats=nullptr;if(started&&library)if(const auto stop=address<void(__cdecl*)()>("SteamAPI_Shutdown",true))stop();started=false;network=nullptr;if(library)FreeLibrary(library);library=nullptr;boards.clear();}
     bool active()const{return started;}
     // Called a few times a second and on every frame message; delivers answers and events.
     void pump(){
         if(!started)return;call<void>("SteamAPI_ManualDispatch_RunFrame",pipe);Message message{};
         while(started&&call<bool>("SteamAPI_ManualDispatch_GetNextCallback",pipe,static_cast<void*>(&message))){try{event(message);}catch(const std::exception&){}call<void>("SteamAPI_ManualDispatch_FreeLastCallback",pipe);}
+        if(network)receive();
         if(whenStats&&GetTickCount64()>statsDeadline){auto next=std::move(whenStats);whenStats=nullptr;next();}
     }
     // Answers now through reply, or later when Steam does. Throws a readable reason.
@@ -146,6 +164,13 @@ public:
         else if(op=="lobbyLeave"){call<void>("SteamAPI_ISteamMatchmaking_LeaveLobby",matchmaking,id(data,"id"));reply({{"ok",true}});}
         else if(op=="lobbyState")reply(lobbyState(id(data,"id")));
         else if(op=="lobbySet"){if(!call<bool>("SteamAPI_ISteamMatchmaking_SetLobbyData",matchmaking,id(data,"id"),string("key").c_str(),string("value").c_str()))throw std::runtime_error("로비 데이터는 방장만 바꿀 수 있어요.");reply({{"ok",true}});}
+        else if(op=="netStart"){if(!network)network=interfaceOf("NetworkingMessages_SteamAPI");reply({{"ok",true}});}
+        else if(op=="netSend"){if(!network)throw std::runtime_error("Steam 네트워크를 아직 시작하지 않았어요.");int refused=0;
+            for(const auto& row:data.at("messages")){const auto bytes=decode(row.at("data").get<std::string>());Identity to;to.user=id(row,"id");if(bytes.empty()||bytes.size()>524288)throw std::runtime_error("Steam 메시지 크기를 확인하세요.");
+                // Flags: 8 reliable; 0 may be lost. Channel 0.
+                if(call<int>("SteamAPI_ISteamNetworkingMessages_SendMessageToUser",network,static_cast<const void*>(&to),static_cast<const void*>(bytes.data()),std::uint32_t(bytes.size()),row.at("reliable").get<bool>()?8:0,0)!=1)refused++;}
+            reply({{"refused",refused}});}
+        else if(op=="netClose"){if(network){Identity to;to.user=id(data,"id");call<bool>("SteamAPI_ISteamNetworkingMessages_CloseSessionWithUser",network,static_cast<const void*>(&to));}reply({{"ok",true}});}
         else throw std::runtime_error("알 수 없는 Steam 명령이에요: "+op);
     }
 };

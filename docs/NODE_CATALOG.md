@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1216개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1241개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -75,6 +75,8 @@
 | 환경|물 | 8 | 0 |
 | 환경|바람 | 2 | 0 |
 | 월드|파티션 | 6 | 0 |
+| 온라인|세션 | 18 | 0 |
+| 온라인|멀티플레이 | 7 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
 | 회전 | 9 | 9 |
@@ -1226,6 +1228,41 @@
 | dataLayerLoaded | Data Layer Loaded / 데이터 레이어 상태 | layer: string | return: bool | — | VM / 브라우저 서비스 |
 | worldLoadedAt | World Loaded At / 이 위치를 불러왔는지 | position: vec3 | return: bool | — | VM / 브라우저 서비스 |
 | worldLoadAround | Load World Around / 이 위치 미리 불러오기 | exec: exec, position: vec3, radius: float | then: exec | — | VM / 브라우저 서비스 |
+
+## 온라인|세션
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| sessionHost | Host Session / 세션 열기 | exec: exec, name: string, maxPlayers: int, public: bool, playerName: string, lateJoin: bool, reconnectTime: float, provider: string | then: exec | — | VM / 브라우저 서비스 |
+| sessionFind | Find Sessions / 세션 찾기 | exec: exec, address: string, timeout: float, provider: string | then: exec | — | VM / 브라우저 서비스 |
+| sessionJoin | Join Session / 세션 참가 | exec: exec, session: string, key: string, name: string, provider: string | then: exec | — | VM / 브라우저 서비스 |
+| sessionLeave | Leave Session / 세션 나가기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| sessionReady | Set Ready / 준비 상태 바꾸기 | exec: exec, ready: bool | then: exec | — | VM / 브라우저 서비스 |
+| sessionStart | Start Session / 게임 시작 | exec: exec, scene: string, force: bool | then: exec | — | VM / 브라우저 서비스 |
+| sessionKick | Kick Player / 플레이어 내보내기 | exec: exec, player: string, reason: string | then: exec | — | VM / 브라우저 서비스 |
+| sessionSetData | Set Session Data / 세션 자료 바꾸기 | exec: exec, json: string | then: exec | — | VM / 브라우저 서비스 |
+| sessionInfo | Get Session Info / 세션 정보 | — | state: string, isHost: bool, code: string, address: string, playerId: string, count: int, maxPlayers: int, allReady: bool, json: string | — | VM / 브라우저 서비스 |
+| sessionPlayer | Get Session Player / 세션 플레이어 정보 | player: string | return: bool, name: string, ready: bool, connected: bool, ping: int, pawn: object | — | VM / 브라우저 서비스 |
+| onSessionChanged | On Session Changed / 세션 상태가 바뀔 때 | — | then: exec, state: string, reason: string | — | VM 이벤트 진입점 |
+| onSessionFailed | On Session Failed / 세션 열기·참가 실패 | — | then: exec, message: string | — | VM 이벤트 진입점 |
+| onSessionsFound | On Sessions Found / 세션을 찾았을 때 | — | then: exec, count: int, json: string | — | VM 이벤트 진입점 |
+| onSessionEnded | On Session Ended / 세션이 끝났을 때 | — | then: exec, reason: string, message: string | — | VM 이벤트 진입점 |
+| onPlayerJoined | On Player Joined / 플레이어가 들어왔을 때 | — | then: exec, player: string, name: string, pawn: object | — | VM 이벤트 진입점 |
+| onPlayerLeft | On Player Left / 플레이어가 나갔을 때 | — | then: exec, player: string, name: string, pawn: object | — | VM 이벤트 진입점 |
+| onPlayerDisconnected | On Player Disconnected / 플레이어 연결이 끊겼을 때 | — | then: exec, player: string, name: string | — | VM 이벤트 진입점 |
+| onPlayerReconnected | On Player Reconnected / 플레이어가 돌아왔을 때 | — | then: exec, player: string, name: string | — | VM 이벤트 진입점 |
+
+## 온라인|멀티플레이
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| isLocallyControlled | Is Locally Controlled / 내가 조종하는지 | target: object | return: bool | — | VM / 브라우저 서비스 |
+| getOwnerPlayer | Get Owner Player / 소유 플레이어 | target: object | player: string | — | VM / 브라우저 서비스 |
+| setPlayerPawn | Set Player Pawn / 플레이어 폰 바꾸기 | exec: exec, player: string, pawn: object | then: exec | — | VM / 브라우저 서비스 |
+| lagCompensatedTrace | Lag Compensated Trace / 지연 보정 광선 검사 | exec: exec, start: vec3, end: vec3, instigator: object | then: exec, return: bool, position: vec3, normal: vec3, actor: object, rewound: float | — | VM / 브라우저 서비스 |
+| onReplicated | On Replicated / 복제 값이 바뀔 때 | — | then: exec, name: string, json: string | — | VM 이벤트 진입점 |
+| networkSimulate | Simulate Bad Network / 나쁜 네트워크 흉내 | exec: exec, delay: float, jitter: float, loss: float, duplicate: float, reorder: float | then: exec | — | VM / 브라우저 서비스 |
+| networkStats | Get Network Stats / 네트워크 통계 | — | ping: float, sent: float, received: float, corrections: int, largest: float, json: string | — | VM / 브라우저 서비스 |
 
 ## 정수
 
