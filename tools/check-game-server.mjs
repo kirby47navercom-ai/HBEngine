@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
-import {spawn} from 'node:child_process';
+import {spawn,execFile} from 'node:child_process';import {promisify} from 'node:util';
 process.env.HB_NET_BIND='127.0.0.1';
 import {multiplayerProject} from './multiplayer-fixture.mjs';
 import {buildServer} from './build-server.mjs';
@@ -20,6 +20,7 @@ const result={};let child;registerSessionProvider(createLanSessions({bind:'127.0
 try{
   const game=await multiplayerProject(work),built=await buildServer(game.record,{...defaultBuildProfile(game.record.manifest)});result.files=built.files;result.megabytes=Math.round(built.bytes/1e6);result.systems=built.systems;
   const names=(await fs.readdir(built.output,{recursive:true})).map(n=>n.replaceAll('\\','/'));for(const no of [/native-scene-renderer/,/native-game-runner/,/napi-rs/,/node-web-audio/,/\.cso$/,/HBNativePlayer/])assert.ok(!names.some(n=>no.test(n)),'not in a server: '+names.filter(n=>no.test(n)).slice(0,3));
+  if(process.platform==='win32')assert.equal((await promisify(execFile)(path.join(built.output,'runtime/node.exe'),['--input-type=module','-e',"process.stdout.write(String((await import('./tools/node-guard.mjs')).connectGuarded))"],{cwd:built.output,windowsHide:true})).stdout,'true','the packaged Node is guarded');
   for(const system of ['', 'linux']){
     const args=[...(system?['--import','data:text/javascript,Object.defineProperty(process,"platform",{value:"linux"})']:[]),path.join(built.output,'tools/game-server.mjs'),path.join(built.output,'game.hbpack.json'),'--bind','127.0.0.1','--key','check-key','--name','Arena','--max-players','2','--data',path.join(work,'Data'+system),'--json'],node=process.platform==='win32'?path.join(built.output,'runtime/node.exe'):process.execPath;
     child=spawn(node,args,{cwd:work,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,HB_USER_DATA_DIR:path.join(work,'ServerData')}});

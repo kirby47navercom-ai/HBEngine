@@ -61,6 +61,7 @@ const {stdout}=await exec(path.join(path.dirname(compiler),'objdump.exe'),['-p',
 if(/DLL Name: (?:WebView2|libgcc|libstdc\+\+|libwinpthread)/i.test(stdout))throw Error('네이티브 편집기 실행 의존성을 확인하세요.');
 await fs.mkdir(path.join(output,'runtime'),{recursive:true});
 await fs.copyFile(process.execPath,path.join(output,'runtime/node.exe'));
+const guard=path.join(build,'HBNodeGuard.node');await exec(compiler,['-std=c++17','-O2','-s','-shared','-static','native/desktop/NodeGuard.cpp','-o',relative(guard)],{cwd:root,windowsHide:true,env:compilerEnv});await fs.copyFile(guard,path.join(output,'runtime/HBNodeGuard.node'));
 await (await import('./sync-desktop-content.mjs')).syncDesktopContent(output);
 await (await import('./build-native-player.mjs')).buildNativePlayer(path.join(output,'HBNativePlayer.exe'));
 await fs.writeFile(path.join(output,'실행 안내.txt'),'HBEngineNative.exe에서 프로젝트를 열거나 만들어요.\r\nWindows 네이티브 편집기와 게임 실행기는 WebView2 없이 작동해요.\r\nC++ 클래스 빌드에는 C++17 컴파일러가 필요해요.\r\n');

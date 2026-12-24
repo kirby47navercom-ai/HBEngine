@@ -7,6 +7,7 @@
 // (RFC 5705), one key per direction, a counter as nonce and a replay window. Where UDP is blocked they use TLS instead.
 // ponytail: the key is shared by everyone who may join, so a player who knows it could pose as the server to another
 // player on the same network path. Certificates (per-server identity) would close that; Node cannot create them itself.
+import './node-guard.mjs';
 import tls from 'node:tls';
 import net from 'node:net';
 import dgram from 'node:dgram';

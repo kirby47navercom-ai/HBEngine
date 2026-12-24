@@ -1,6 +1,6 @@
 // HTTP for game scripts. Games are shared with other people, so a request may only reach public web addresses: http and https,
 // every address checked at connect time (a name that resolves to this PC or the home network is refused, also after a redirect).
-import http from 'node:http';import https from 'node:https';import dns from 'node:dns';import net from 'node:net';
+import './node-guard.mjs';import http from 'node:http';import https from 'node:https';import dns from 'node:dns';import net from 'node:net';
 const blocked=new net.BlockList();
 for(const [address,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',4],['240.0.0.0',4]])blocked.addSubnet(address,prefix,'ipv4');
 // Only global unicast IPv6 (2000::/3) is public; tunnels that can carry an IPv4 address are refused as a whole.

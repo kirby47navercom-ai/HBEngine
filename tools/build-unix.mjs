@@ -168,7 +168,7 @@ export async function buildLinuxServer(record,profile,{dryRun=false,signal,onPro
   const name=(quote(profile.productName)+'-server').replaceAll(' ','-'),{buildServer}=await import(pathToFileURL(serverBuild)),id=new Date().toISOString().replace(/[:.]/g,'-')+'-server',out=await record.project.resolve('Builds/'+profile.id+'/'+id,true,false),built=path.join(out,'server');
   try{
     await buildServer(record,plain,{signal,onProgress,output:built});onProgress('압축');
-    const entries=(await folderEntries(built,name+'/',n=>n==='runtime/node.exe'||n==='start-server.cmd')).map(e=>e.name===name+'/start-server.sh'?{...e,mode:0o755}:e);if(node)entries.push({name:name+'/runtime/node',mode:0o755,data:node.program},{name:name+'/runtime/LICENSE',data:node.license});
+    const entries=(await folderEntries(built,name+'/',n=>n==='runtime/node.exe'||n==='runtime/HBNodeGuard.node'||n==='start-server.cmd')).map(e=>e.name===name+'/start-server.sh'?{...e,mode:0o755}:e);if(node)entries.push({name:name+'/runtime/node',mode:0o755,data:node.program},{name:name+'/runtime/LICENSE',data:node.license});
     const archive=path.join(out,name+'-linux-x64.tar.gz');await writeTarGz(archive,entries,{signal});
     const result={...facts,id,output:out,artifact:archive,artifactType:'unix-game',start:name+'/start-server.sh',totalFiles:entries.length,totalBytes:(await fs.stat(archive)).size};
     await fs.writeFile(path.join(out,'build-report.json'),json(result));await fs.writeFile(path.join(out,'build-report.txt'),'\ufeff'+buildReportText(result));onProgress('완료');return result;

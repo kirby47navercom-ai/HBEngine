@@ -9,6 +9,7 @@ import {packagedRuntimeContent} from './packaged-runtime.mjs';
 import {moduleClosure,digest} from './build-game.mjs';
 import {frameSettings,nativeGraphicsAPI} from '../prototype/build-profile.js';
 import {assetKind} from './project-service.mjs';
+import {nodeGuardName} from './node-guard.mjs';
 import {steamLibraryPath} from '../prototype/distribution-settings.js';
 import {portableWindowsRuntime} from './windows-portable-runtime.mjs';
 import {windowsSigningSettings,finalizeWindowsPackage} from './windows-package-signing.mjs';
@@ -57,7 +58,7 @@ export async function buildNativeGame(record,profile,{content,natives,plugins=[]
   if(report.distribution?.platform.provider==='steam'){const library=path.join(record.root,...steamLibraryPath.split('/'));if(await fs.stat(library).then(s=>s.isFile(),()=>false))await copy(library,'steam_api64.dll');else report.warnings.push('Steam을 골랐지만 '+steamLibraryPath+'이 없어요. Steamworks SDK의 redistributable_bin/win64에서 그 자리에 복사해 주세요. 지금 빌드는 로컬 플랫폼으로 실행돼요.');}
   for(const plugin of plugins)for(const [name,bytes] of plugin.files)await write('Plugins/'+plugin.name+'/'+name,Buffer.from(bytes));
   for(const entry of await fs.readdir(path.join(desktop,'Shaders'),{withFileTypes:true}))if(entry.isFile()&&entry.name!=='.hb-shader-cache-lock')await copy(path.join(desktop,'Shaders',entry.name),'Shaders/'+entry.name);
-  const windowsApplication=windowsGameIdentity(record.manifest.id),scriptRuntime='runtime/HBScript_'+record.manifest.id.replaceAll('-','')+'.exe';await copy(player,windowsApplication.executable);await copy(path.join(desktop,'runtime/node.exe'),scriptRuntime);
+  const windowsApplication=windowsGameIdentity(record.manifest.id),scriptRuntime='runtime/HBScript_'+record.manifest.id.replaceAll('-','')+'.exe';await copy(player,windowsApplication.executable);await copy(path.join(desktop,'runtime/node.exe'),scriptRuntime);await copy(path.join(desktop,nodeGuardName),nodeGuardName);
   // Renaming preserves the vendor signature; editing Node's PE resources removes it.
   const vc=await portableWindowsRuntime(desktop);for(const target of vc.targets)await write(target,vc.bytes);
   // Splash image (shown until the first game frame) and Windows icon / version from the build profile.

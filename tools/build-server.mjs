@@ -2,6 +2,7 @@
 //   node tools/build-server.mjs <game.hbproject> [profile] [--out folder]
 // The folder starts with start-server.cmd (Windows) or start-server.sh (Linux) and needs only Node 24. On Windows the
 // Node of this engine is copied in. A game with C++ logic has its modules compiled for the system the build runs on.
+import {nodeGuardName} from './node-guard.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -25,7 +26,7 @@ export async function buildServer(record,profile,{signal,onProgress=()=>{},outpu
     for(const name of ['@dimforge/rapier2d-compat','@dimforge/rapier3d-compat']){const folder=path.join(root,'node_modules',name);for(const entry of await fs.readdir(folder,{withFileTypes:true,recursive:true}))if(entry.isFile()&&/\.(?:m?js|json|wasm)$|^LICENSE/i.test(entry.name)){const file=path.join(entry.parentPath,entry.name);await write(relative(file),await packagedRuntimeContent(file,{signal}));}}
     for(const plugin of plugins)for(const [name,bytes] of plugin.files)await write('Plugins/'+plugin.name+'/'+name,Buffer.from(bytes));
     await write('package.json',Buffer.from('{"type":"module"}\n'));
-    if(process.platform==='win32'){const node=path.join(root,'dist/HBEngineNative/runtime/node.exe');await write('runtime/node.exe',await packagedRuntimeContent(await fs.access(node).then(()=>node,()=>process.execPath),{signal}));}
+    if(process.platform==='win32'){const node=path.join(root,'dist/HBEngineNative/runtime/node.exe');await write('runtime/node.exe',await packagedRuntimeContent(await fs.access(node).then(()=>node,()=>process.execPath),{signal}));const guard=path.join(root,'dist/HBEngineNative',nodeGuardName);if(await fs.access(guard).then(()=>true,()=>false))await write(nodeGuardName,await packagedRuntimeContent(guard,{signal}));}
     await write('start-server.cmd',Buffer.from('@echo off\r\nsetlocal\r\nset "NODE=%~dp0runtime\\node.exe"\r\nif not exist "%NODE%" set "NODE=node"\r\n"%NODE%" "%~dp0tools\\game-server.mjs" "%~dp0game.hbpack.json" %*\r\n'));
     await write('start-server.sh',Buffer.from('#!/bin/sh\n# Needs Node 24 (node on the PATH, or runtime/node in this folder).\nhere="$(cd "$(dirname "$0")" && pwd)"\nnode="$here/runtime/node"\n[ -x "$node" ] || node=node\nexec "$node" "$here/tools/game-server.mjs" "$here/game.hbpack.json" "$@"\n'));if(process.platform!=='win32')await fs.chmod(path.join(out,'start-server.sh'),0o755);
     let redirects={};try{redirects=JSON.parse(await fs.readFile(await record.project.resolve('.hbredirects.json',true,false),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
