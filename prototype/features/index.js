@@ -5,7 +5,9 @@
 // Add one import and one list entry here and in ./runtime.js; nodes, components, palettes, packaging and MCP follow.
 import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
+import {feature as outline} from './outline.js';
 export const features=[
+  outline,
   splitScreen,
   uiNavigation,
 ];
