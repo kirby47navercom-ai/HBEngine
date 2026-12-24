@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1147개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1212개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -37,7 +37,7 @@
 | 설정 | 4 | 0 |
 | 카메라 | 9 | 4 |
 | UI | 25 | 20 |
-| 업적 | 7 | 0 |
+| 업적 | 9 | 0 |
 | 레벨 | 2 | 0 |
 | 체력 | 4 | 0 |
 | 게임플레이 | 11 | 9 |
@@ -54,6 +54,12 @@
 | 온라인|JSON | 2 | 0 |
 | 환경|안개 | 2 | 0 |
 | 렌더링|외곽선 | 2 | 0 |
+| 온라인|플랫폼 | 7 | 0 |
+| 온라인|순위표 | 5 | 0 |
+| 온라인|클라우드 저장 | 6 | 0 |
+| 온라인|로비 | 14 | 0 |
+| 온라인|업데이트 | 10 | 0 |
+| 온라인|콘텐츠 팩 | 8 | 0 |
 | 물리|파괴 | 7 | 0 |
 | 물리|래그돌 | 10 | 0 |
 | 물리|부드러운 물체 | 5 | 0 |
@@ -64,6 +70,7 @@
 | 렌더링|업스케일 | 3 | 0 |
 | 이펙트 | 9 | 0 |
 | 영상 | 11 | 0 |
+| VR | 13 | 0 |
 | 환경|물 | 8 | 0 |
 | 환경|바람 | 2 | 0 |
 | 월드|파티션 | 6 | 0 |
@@ -782,6 +789,8 @@
 | achievementUnlocked | Is Achievement Unlocked / 업적 달성 여부 | id: string | return: bool | — | VM / 브라우저 서비스 |
 | achievementList | Get Unlocked Achievements / 달성한 업적 목록 | — | return: string[] | — | VM / 브라우저 서비스 |
 | achievementReset | Reset Achievements And Stats / 업적·통계 초기화 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| achievementInfo | Get Achievement Info / 업적 정보 | id: string | return: bool, unlocked: bool, title: string, description: string, hidden: bool, progress: float, goal: float | — | VM / 브라우저 서비스 |
+| achievementDefined | Get All Achievements / 전체 업적 목록 | — | return: string[] | — | VM / 브라우저 서비스 |
 
 ## 레벨
 
@@ -958,6 +967,86 @@
 | setOutline | Set Outline / 외곽선 켜기·끄기 | exec: exec, target: object, visible: bool, color: color, thickness: float, throughWalls: bool | then: exec | — | VM / 브라우저 서비스 |
 | getOutline | Get Outline / 외곽선 상태 | target: object | return: bool, color: color, thickness: float, throughWalls: bool, meshes: int | — | VM / 브라우저 서비스 |
 
+## 온라인|플랫폼
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| platformInfo | Get Platform Info / 플랫폼 정보 | — | provider: string, connected: bool, reason: string, userId: string, userName: string, language: string, overlayActive: bool | — | VM / 브라우저 서비스 |
+| richPresenceSet | Set Rich Presence / 상태 문구 설정 | exec: exec, key: string, value: string | then: exec | — | VM / 브라우저 서비스 |
+| richPresenceClear | Clear Rich Presence / 상태 문구 지우기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| platformOverlayOpen | Open Platform Overlay / 플랫폼 오버레이 열기 | exec: exec, page: string | then: exec | — | VM / 브라우저 서비스 |
+| onPlatformOverlay | On Platform Overlay / 플랫폼 오버레이 열림·닫힘 | — | then: exec, active: bool | — | VM 이벤트 진입점 |
+| onPlatformFailed | On Platform Failed / 플랫폼 요청 실패 | — | then: exec, operation: string, reason: string | — | VM 이벤트 진입점 |
+| dlcOwned | Is DLC Owned / DLC 보유 여부 | pack: string | return: bool, reason: string | — | VM / 브라우저 서비스 |
+
+## 온라인|순위표
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| leaderboardSubmit | Submit Score / 순위표 점수 올리기 | exec: exec, board: string, score: int, keepBest: bool | then: exec | — | VM / 브라우저 서비스 |
+| onLeaderboardSubmitted | On Score Submitted / 점수 올리기 완료 | — | then: exec, board: string, rank: int, changed: bool | — | VM 이벤트 진입점 |
+| leaderboardLoad | Load Leaderboard / 순위표 불러오기 | exec: exec, board: string, range: string, start: int, count: int | then: exec | — | VM / 브라우저 서비스 |
+| onLeaderboardLoaded | On Leaderboard Loaded / 순위표 불러옴 | — | then: exec, board: string, count: int | — | VM 이벤트 진입점 |
+| leaderboardRow | Get Leaderboard Row / 순위표 줄 읽기 | board: string, index: int | return: bool, rank: int, userName: string, score: int, isUser: bool | — | VM / 브라우저 서비스 |
+
+## 온라인|클라우드 저장
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| cloudSaveUpload | Upload Save To Cloud / 저장을 클라우드에 올리기 | exec: exec, slot: string | then: exec | — | VM / 브라우저 서비스 |
+| cloudSaveDownload | Download Save From Cloud / 클라우드 저장 내려받기 | exec: exec, slot: string | then: exec | — | VM / 브라우저 서비스 |
+| cloudSaveDelete | Delete Cloud Save / 클라우드 저장 지우기 | exec: exec, slot: string | then: exec | — | VM / 브라우저 서비스 |
+| onCloudSaveDone | On Cloud Save Done / 클라우드 저장 완료 | — | then: exec, slot: string, operation: string, found: bool | — | VM 이벤트 진입점 |
+| cloudSaveList | List Cloud Saves / 클라우드 저장 목록 요청 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| onCloudSaveList | On Cloud Save List / 클라우드 저장 목록 받음 | — | then: exec, slots: string[] | — | VM 이벤트 진입점 |
+
+## 온라인|로비
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| lobbyCreate | Create Lobby / 로비 만들기 | exec: exec, access: string, maxMembers: int | then: exec | — | VM / 브라우저 서비스 |
+| lobbyFind | Find Lobbies / 로비 찾기 | exec: exec, key: string, value: string | then: exec | — | VM / 브라우저 서비스 |
+| onLobbiesFound | On Lobbies Found / 로비 찾음 | — | then: exec, lobbies: string[] | — | VM 이벤트 진입점 |
+| lobbyJoin | Join Lobby / 로비 들어가기 | exec: exec, lobbyId: string | then: exec | — | VM / 브라우저 서비스 |
+| lobbyLeave | Leave Lobby / 로비 나가기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| lobbyInvite | Invite To Lobby / 로비에 초대 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| lobbySetData | Set Lobby Data / 로비 데이터 설정 | exec: exec, key: string, value: string | then: exec | — | VM / 브라우저 서비스 |
+| lobbyData | Get Lobby Data / 로비 데이터 읽기 | lobbyId: string, key: string | return: string | — | VM / 브라우저 서비스 |
+| lobbyInfo | Get Lobby Info / 로비 정보 | — | return: bool, lobbyId: string, isOwner: bool, ownerId: string, members: string[], memberIds: string[], maxMembers: int | — | VM / 브라우저 서비스 |
+| onLobbyJoined | On Lobby Joined / 로비에 들어감 | — | then: exec, lobbyId: string | — | VM 이벤트 진입점 |
+| onLobbyLeft | On Lobby Left / 로비에서 나감 | — | then: exec, lobbyId: string | — | VM 이벤트 진입점 |
+| onLobbyMember | On Lobby Member / 로비 인원 바뀜 | — | then: exec, userId: string, userName: string, joined: bool | — | VM 이벤트 진입점 |
+| onLobbyData | On Lobby Data / 로비 데이터 바뀜 | — | then: exec, lobbyId: string | — | VM 이벤트 진입점 |
+| onLobbyInvite | On Lobby Invite Accepted / 로비 초대 수락 | — | then: exec, lobbyId: string | — | VM 이벤트 진입점 |
+
+## 온라인|업데이트
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| updateCheck | Check For Update / 업데이트 확인 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| updateDownload | Download Update / 업데이트 내려받기 | exec: exec, limit: int | then: exec | — | VM / 브라우저 서비스 |
+| updateCancel | Pause Update Download / 업데이트 내려받기 멈춤 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| updateRestart | Restart To Update / 다시 시작해서 업데이트 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| updateInfo | Get Update Info / 업데이트 정보 | — | state: string, version: string, current: string, notes: string, megabytes: float, percent: float, last: string, reason: string | — | VM / 브라우저 서비스 |
+| onUpdateAvailable | On Update Available / 새 업데이트 있음 | — | then: exec, version: string, notes: string, megabytes: float, contentOnly: bool | — | VM 이벤트 진입점 |
+| onUpdateNone | On No Update / 업데이트 없음 | — | then: exec, version: string | — | VM 이벤트 진입점 |
+| onUpdateProgress | On Update Progress / 업데이트 진행 | — | then: exec, received: float, total: float, percent: float | — | VM 이벤트 진입점 |
+| onUpdateReady | On Update Ready / 업데이트 준비됨 | — | then: exec, version: string | — | VM 이벤트 진입점 |
+| onUpdateFailed | On Update Failed / 업데이트 실패 | — | then: exec, step: string, reason: string | — | VM 이벤트 진입점 |
+
+## 온라인|콘텐츠 팩
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| contentPackList | Get Content Packs / 콘텐츠 팩 목록 | — | return: string[] | — | VM / 브라우저 서비스 |
+| contentPackInfo | Get Content Pack Info / 콘텐츠 팩 정보 | pack: string | mounted: bool, state: string, title: string, version: string, reason: string, unsigned: bool | — | VM / 브라우저 서비스 |
+| contentPackAssets | Get Content Pack Assets / 콘텐츠 팩 에셋 목록 | pack: string, kind: string | return: string[] | — | VM / 브라우저 서비스 |
+| contentPackMount | Mount Content Pack / 콘텐츠 팩 연결 | exec: exec, pack: string | then: exec | — | VM / 브라우저 서비스 |
+| contentPackUnmount | Unmount Content Pack / 콘텐츠 팩 분리 | exec: exec, pack: string | then: exec | — | VM / 브라우저 서비스 |
+| onContentPackMounted | On Content Pack Mounted / 콘텐츠 팩 연결됨 | — | then: exec, pack: string, title: string | — | VM 이벤트 진입점 |
+| onContentPackUnmounted | On Content Pack Unmounted / 콘텐츠 팩 분리됨 | — | then: exec, pack: string | — | VM 이벤트 진입점 |
+| onContentPackFailed | On Content Pack Failed / 콘텐츠 팩 실패 | — | then: exec, pack: string, reason: string | — | VM 이벤트 진입점 |
+
 ## 물리|파괴
 
 | ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
@@ -1078,6 +1167,24 @@
 | cutsceneState | Get Cutscene State / 컷신 상태 | — | playing: bool, time: float, duration: float | — | VM / 브라우저 서비스 |
 | onVideoFinished | On Video Finished / 영상이 끝났을 때 | — | then: exec, clip: string, skipped: bool, cutscene: bool | — | VM 이벤트 진입점 |
 | onVideoFailed | On Video Failed / 영상 재생 실패 | — | then: exec, clip: string, error: string | — | VM 이벤트 진입점 |
+
+## VR
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| vrState | Get VR State / VR 상태 | — | active: bool, headset: bool, focused: bool, device: string, reason: string | — | VM / 브라우저 서비스 |
+| vrHead | Get VR Head / VR 머리 | — | position: vec3, rotation: vec3, forward: vec3 | — | VM / 브라우저 서비스 |
+| vrHand | Get VR Hand / VR 손 | hand: string | tracked: bool, position: vec3, rotation: vec3, forward: vec3, velocity: vec3, trigger: float, grip: float, held: object | — | VM / 브라우저 서비스 |
+| vrHaptics | VR Vibrate / VR 진동 | exec: exec, hand: string, strength: float, duration: float, frequency: float | then: exec | — | VM / 브라우저 서비스 |
+| vrRecenter | VR Recenter / VR 위치 다시 맞추기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| vrTeleport | VR Teleport / VR 순간 이동 | exec: exec, position: vec3, yaw: float, turn: bool | then: exec | — | VM / 브라우저 서비스 |
+| vrGrab | VR Grab / VR 잡기 | exec: exec, target: object, hand: string | then: exec | — | VM / 브라우저 서비스 |
+| vrRelease | VR Release / VR 놓기 | exec: exec, hand: string | then: exec | — | VM / 브라우저 서비스 |
+| onVRGrabbed | On VR Grabbed / VR에서 잡혔을 때 | — | then: exec, hand: string, object: object | — | VM 이벤트 진입점 |
+| onVRReleased | On VR Released / VR에서 놓았을 때 | — | then: exec, hand: string, object: object, velocity: vec3 | — | VM 이벤트 진입점 |
+| onVRTeleported | On VR Teleported / VR 순간 이동했을 때 | — | then: exec, from: vec3, to: vec3 | — | VM 이벤트 진입점 |
+| onVRFocus | On VR Focus Changed / VR 초점이 바뀌었을 때 | — | then: exec, focused: bool | — | VM 이벤트 진입점 |
+| onVRSession | On VR Session Changed / VR 연결이 바뀌었을 때 | — | then: exec, headset: bool, reason: string | — | VM 이벤트 진입점 |
 
 ## 환경|물
 
