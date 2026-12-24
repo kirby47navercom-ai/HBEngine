@@ -4,10 +4,10 @@ import {sceneWorldPosition} from '../scene-runtime.js';
 import {windAt,windSources} from '../wind.js';
 export const runtime={id:'wind',create(host){
   let physics=null,vmNow=null,offset=0;
-  const cloths=vm=>objectsWhere(vm.objects,'windCloth',o=>!!o.components?.some(c=>c.type==='Cloth'||c.type==='Rope2D'));
+  const cloths=vm=>objectsWhere(vm.objects,'windCloth',o=>!!o.components?.some(c=>c.type==='Cloth'||c.type==='Rope2D'||c.type==='SoftBody'));
   // Wind pushes cloth like an acceleration of its own speed (4 m/s: 4 m/s2), set before every fixed physics step.
   function blow(dt,elapsed){const vm=vmNow,sources=windSources(vm.objects);
-    for(const o of cloths(vm)){const p=enabledComponent(o,'Cloth')||enabledComponent(o,'Rope2D'),share=p?.windInfluence??1;if(!sources||!p||!share){delete o.windForce;continue;}
+    for(const o of cloths(vm)){const p=enabledComponent(o,'Cloth')||enabledComponent(o,'Rope2D')||enabledComponent(o,'SoftBody'),share=p?.windInfluence??1;if(!sources||!p||!share){delete o.windForce;continue;}
       const mass=p.mass??componentDefaultValues('Cloth').mass;o.windForce=windAt(sources,sceneWorldPosition(o,vm.objects),elapsed+offset).map(v=>v*mass*share);if(enabledComponent(o,'Rope2D'))o.windForce[2]=0;}}
   return {services:{
     windAt(a,{vm}){if(!Array.isArray(a.position)||a.position.length!==3||!a.position.every(Number.isFinite))throw Error('바람을 확인할 위치를 확인하세요.');const v=windAt(windSources(vm.objects),a.position,vm.core.time);return {return:v,speed:Math.hypot(...v)};},

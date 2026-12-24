@@ -22,7 +22,7 @@ const randomOf=seed=>()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],length=a=>Math.hypot(a[0],a[1],a[2]);
 // Keeps the part of a polygon on the inner side of a plane; vertices are number lists starting with x,y,z.
 function clip(polygon,n,d){const out=[];for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length],x=dot(n,a)-d,y=dot(n,b)-d;if(x<=0)out.push(a);if(x<=0!==y<=0){const first=x<=0,p=first?a:b,q=first?b:a,s=first?x:y,e=first?y:x,t=s/(s-e);out.push(p.map((v,k)=>v+(q[k]-v)*t));}}return out;}
-class Welder{// points closer than a tolerance share a number
+export class Welder{// points closer than a tolerance share a number
   constructor(tolerance){this.size=tolerance*2;this.cells=new Map();this.points=[];this.tolerance=tolerance;}
   key(x,y,z){return x+','+y+','+z;}
   id(p){const c=[0,1,2].map(k=>Math.floor(p[k]/this.size)),near=[0,1,2].map(k=>p[k]/this.size-c[k]<.5?-1:1);
