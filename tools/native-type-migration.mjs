@@ -36,7 +36,7 @@ export async function planNativeTypeMigration(project,rows,drafts,{restoring=fal
  for(const row of rows){const kind=initial.find(f=>f.path===row.path)?.kind||Object.entries({blueprint:'.hbblueprint.json',scene:'.hbscene.json',prefab:'.hbprefab.json',sequenceasset:'.hbsequence.json'}).find(([,s])=>row.path.endsWith(s))?.[0];if(kinds.has(kind)){if(row.after===null)names.delete(row.path);else names.set(row.path,kind);}}
  const originals=new Map(),observed=new Map(),contexts=new Map(),oldMetadata=new Map();let values=0;
  const read=async(name,previous=false)=>{
-  const file=await project.canonicalFile(name),canonical=path.relative(project.root,file).split(path.sep).join('/'),key=canonical.toLowerCase(),row=rows.find(r=>r.path.toLowerCase()===key);
+  const file=await project.canonicalFile(name),canonical=project.relativeName(file),key=canonical.toLowerCase(),row=rows.find(r=>r.path.toLowerCase()===key);
   if(previous&&row){if(row.before===null)throw Object.assign(Error('이전 원본이 없어요: '+canonical),{code:'ENOENT'});return row.before;}
   if(drafts.has(key)){const text=drafts.get(key);if(text===null)throw Error('삭제된 자료형 참조: '+canonical);return text;}
   if(originals.has(key))return originals.get(key);

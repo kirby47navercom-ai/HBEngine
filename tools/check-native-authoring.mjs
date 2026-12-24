@@ -489,6 +489,13 @@ await dispatch('document.save',{expectedRevision:sequenceDoc.revision});
 const ordered=await dispatch('document.reorder',{path:blueprint,before:material});
 assert.equal(ordered.path,sequence);
 assert.ok(ordered.tabs.findIndex(row=>row.path===blueprint)<ordered.tabs.findIndex(row=>row.path===material));
+// Project tools window input: a plugin nobody approved yet (one node, one script command) and a project test.
+for(const [file,text] of Object.entries({'plugin.json':JSON.stringify({name:'Smoke',version:'1.0.0',engineVersion:'0.1.0',enabled:true,description:'Smoke plugin',dependencies:{Zero:'1.0.0'},commands:[{id:'paint',title:'칠하기',script:'Scripts/paint.mjs'}]}),
+  '../Zero/plugin.json':JSON.stringify({name:'Zero',version:'1.0.0',engineVersion:'0.1.0',enabled:true}),
+  'feature.js':"import {action} from 'hbengine/define.js';\nexport const feature={nodes:[action('Smoke.wave','Wave','손 흔들기','검사')]};\n",
+  'Scripts/paint.mjs':"export default async hb=>hb.edit('Assets/Plugins/Smoke/M_Smoke.hbmaterial.json',data=>{data.surface.color='#336699';});\n",
+  'Content/M_Smoke.hbmaterial.json':JSON.stringify(createAsset('material','M_Smoke'))})){const full=path.join(project.root,'Plugins/Smoke',file);await fs.mkdir(path.dirname(full),{recursive:true});await fs.writeFile(full,text);}
+await project.project.write('Assets/T_Smoke.hbgametest.json',JSON.stringify({...createAsset('gametest','T_Smoke'),seconds:.2,passAtEnd:true}));
 const report=path.join(work,'report.json');
 const executable=path.resolve(process.argv[2] || path.join(root,'dist/HBEngineNative/HBEngineNative.exe'));
 if(process.argv[3]){
@@ -534,6 +541,7 @@ assert.ok(evidence.sceneSurface.calls>0);
 assert.ok(evidence.sceneColors>=4);
 assert.deepEqual(evidence.sceneTransforms,{position:true,rotation:true,scale:true});
 assert.equal(evidence.sceneAssetDrop,true);
+assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});
 assert.equal(evidence.simultaneousDocking,true);
 assert.equal(evidence.browserTreeAndFilter,true);
 assert.equal(evidence.modelImportPreview,true);
