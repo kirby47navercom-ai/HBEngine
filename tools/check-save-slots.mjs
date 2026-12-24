@@ -25,7 +25,7 @@ try{
   const file=path.join(dir,scene),data=JSON.parse(await fs.readFile(file,'utf8')),actor=createPlacedObject('cube',{id:'slots'});actor.blueprintAsset='Assets/BP_Slots.hbblueprint.json';data.objects.push(actor);await fs.writeFile(file,JSON.stringify(data));
   const values=new Map([['hbengine.savegame.json.Other','1']]),storageAdapter={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k),keys:()=>[...values.keys()]};
   const logs=[];
-  await runProject(record.file,{frames:2,storageAdapter,onLog:line=>logs.push(String(line?.text??line))});
+  await runProject(record.file,{frames:2,storage:storageAdapter,onLog:line=>logs.push(String(line?.text??line))});
   const printed=logs.filter(l=>['exists','Alpha','gone'].some(t=>l.includes(t)));
   assert.deepEqual(printed.map(l=>['exists','Alpha','gone'].find(t=>l.includes(t))),['exists','Alpha','gone'],'save slot flow: '+JSON.stringify(logs.slice(0,8)));
   assert.ok(![...values.keys()].some(k=>k.includes('savegame.Alpha'))&&values.has('hbengine.savegame.json.Other'),'deleted slot only: '+JSON.stringify([...values.keys()]));

@@ -16,7 +16,8 @@ const exec=promisify(execFile),inside=(folder,file)=>{const r=path.relative(fold
 const publicText=key=>createPublicKey(key).export({format:'der',type:'spki'}).subarray(-32).toString('base64');
 // One place per PC: the editor, an installed editor, hb.mjs and the MCP server have their own profiles below the same folder.
 // A profile elsewhere (tests) keeps its keys to itself.
-const keyFolder=()=>{const base=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData/Local'),'HBEngine'),own=process.env.HB_USER_DATA_DIR;return path.join(own&&!inside(base,path.resolve(own))?own:base,'Keys');};
+// Not in AppData: a key made there by a sandboxed app belongs to that app and goes away with it.
+const keyFolder=()=>{const base=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData/Local'),'HBEngine'),own=process.env.HB_USER_DATA_DIR;return path.join(own&&!inside(base,path.resolve(own))?own:path.join(os.homedir(),'HBEngine'),'Keys');};
 export const updateKeyFile=record=>path.join(keyFolder(),record.manifest.id+'.pem');
 // A private key never lies in the project, nor where Git would pick it up.
 async function safeKeyPlace(record,file){
