@@ -133,7 +133,9 @@ public:
     // Shader-visible sampler heap; callers own its slot allocation (SceneMeshRenderer caches tables).
     Com<ID3D12DescriptorHeap> samplers;UINT samplerStride=0;
     DescriptorPool rtvs,dsvs;bool software=false,debug=false;
-    DXGI_ADAPTER_DESC1 adapter{};
+    DXGI_ADAPTER_DESC1 adapter{};Com<IDXGIAdapter3> memoryAdapter;
+    // Video memory this program uses on the graphics card now; 0 when the system cannot tell.
+    std::uint64_t videoMemory(){if(!memoryAdapter.p&&FAILED(factory->EnumAdapterByLuid(adapter.AdapterLuid,__uuidof(IDXGIAdapter3),reinterpret_cast<void**>(&memoryAdapter.p))))return 0;DXGI_QUERY_VIDEO_MEMORY_INFO info{};return SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info))?info.CurrentUsage:0;}
 
     explicit Device(DeviceDriver driver=DeviceDriver::Automatic,bool validation=false,std::uint64_t uploadBytesPerFrame=8u<<20,UINT descriptorsPerFrame=16384){
         auto& dll=detail::libraries();auto& dll12=detail::libraries12();

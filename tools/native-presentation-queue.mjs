@@ -1,3 +1,4 @@
+import {costOf} from '../prototype/frame-cost.js';
 // Keep one submitted presentation in flight while the next simulation runs.
 // Its pixels/commands are already detached; the next draw waits for its ACK.
 export class NativePresentationQueue {
@@ -6,14 +7,14 @@ export class NativePresentationQueue {
  async flush(){const pending=this.pending;if(pending){await pending;if(this.pending===pending)this.pending=null;}this.throwIfFailed();}
  // Prepare the next frame's independent CPU state while the previous detached
  // presentation is in flight. Temporal render encoding still waits for its ACK.
- async prepare(work,{renderOnly=false}={}){this.throwIfFailed();this.preparations++;if(this.pending)this.overlappedPreparations++;const start=this.profile?performance.now():0;const result=await work(),prepared=this.profile?performance.now():0;await (renderOnly?this.flushRender():this.flush());if(this.profile)this.lastPreparation={prepareMS:prepared-start,waitMS:performance.now()-prepared};return result;}
+ async prepare(work,{renderOnly=false}={}){this.throwIfFailed();this.preparations++;if(this.pending)this.overlappedPreparations++;const start=this.profile?performance.now():0;const result=await work(),prepared=this.profile?performance.now():0;await costOf('wait',()=>renderOnly?this.flushRender():this.flush());if(this.profile)this.lastPreparation={prepareMS:prepared-start,waitMS:performance.now()-prepared};return result;}
  // UI and scene presentation have separate acknowledged histories. A completed
  // scene can encode N+1 while UI N finishes; neither channel skips a frame.
  async flushRender(){if(!this.splitMode)return this.flush();const pending=this.renderPending;if(pending)await pending;this.throwIfFailed();}
  async submitFrame(renderWork,uiWork){
   if(this.submitting)throw Error('Native presentation submission already active');this.submitting=true;
   try{
-   await this.flushRender();this.splitMode=true;this.throwIfFailed();
+   await costOf('wait',()=>this.flushRender());this.splitMode=true;this.throwIfFailed();
    let mark;const queued=new Promise(resolve=>{mark=resolve;}),previousUI=this.uiPending;
    const observe=work=>Promise.resolve().then(work).catch(error=>{this.failure??=error;});
    const render=observe(renderWork);this.renderPending=render;render.then(()=>{if(this.renderPending===render)this.renderPending=null;});

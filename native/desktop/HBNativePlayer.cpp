@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <imm.h>
 #include "CrashDump.hpp"
+#include <psapi.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <filesystem>
@@ -123,8 +124,10 @@ bool cursorHidden=false,kiosk=false,kioskFullscreen=false,kioskHideCursor=false,
    else if(op=="frameDone"){
        if(timingReport){
            const double inFlight=milliseconds(std::chrono::steady_clock::now()-frameSent);
-           write({{"event","hostFrame"},{"frame",frames},{"wakeMS",wakeMS},{"inFlightMS",inFlight},
-               {"renderCommandMS",renderCommandMS},{"renderCommands",presentCount}});
+           Json packet{{"event","hostFrame"},{"frame",frames},{"wakeMS",wakeMS},{"inFlightMS",inFlight},
+               {"renderCommandMS",renderCommandMS},{"renderCommands",presentCount}};
+           if(frames%30==0){PROCESS_MEMORY_COUNTERS memory{};memory.cb=sizeof(memory);DWORD handles=0;if(K32GetProcessMemoryInfo(GetCurrentProcess(),&memory,sizeof(memory)))packet["memoryBytes"]=memory.PagefileUsage;if(GetProcessHandleCount(GetCurrentProcess(),&handles))packet["handles"]=handles;}
+           write(packet);
        }
        inFrame=false;++frames;schedule();if(splash.window&&GetTickCount64()>=splash.until)splash.close();
    }

@@ -48,7 +48,7 @@ export function inputPackets(inputs=[],frames,size=[1280,720]){
 const secondsToFrames=(seconds,most=120)=>{if(!Number.isFinite(seconds)||seconds<=0||seconds>most)throw Error('seconds는 0보다 크고 '+most+' 이하로 정하세요.');return Math.max(1,Math.round(seconds*fps));};
 
 // Child process: killed as a tree at the deadline or on cancel, so a stuck game or compiler never outlives the test.
-function bounded(command,args,{env,input,seconds,signal}){
+export function bounded(command,args,{env,input,seconds,signal}){
   return new Promise((resolve,reject)=>{
     if(signal?.aborted)return reject(Error('실행을 취소했어요.'));
     const child=spawn(command,args,{env:{...process.env,...env},windowsHide:true,stdio:['pipe','pipe','pipe']}),out=[];let errors='',reason='';
@@ -85,6 +85,8 @@ export async function playTest(source,{steps,seconds=steps?120:2,inputs,scene,wa
 }
 
 // ---- picture ----
+// The folder with the engine files the player runs: beside it when built whole, else this source tree.
+export const playerPackage=player=>existsSync(path.join(path.dirname(player),'tools/native-game-runner.mjs'))?path.dirname(player):root;
 export function playerExecutable(){return [process.env.HB_NATIVE_PLAYER,path.join(root,'HBNativePlayer.exe'),path.join(root,'dist/HBEngineNative/HBNativePlayer.exe')].find(file=>file&&existsSync(file));}
 export async function renderFrame(source,{seconds,inputs,played,scene,camera,width=960,height=540,timeoutSeconds=90},signal){
   const player=playerExecutable();if(!player)throw Error('네이티브 실행 파일(HBNativePlayer.exe)을 찾지 못해 화면을 그릴 수 없어요. 엔진을 빌드하거나 설치본의 tools/hb-mcp.mjs를 등록하세요.');
@@ -95,7 +97,7 @@ export async function renderFrame(source,{seconds,inputs,played,scene,camera,wid
   const hold=seconds?secondsToFrames(seconds):4,frames=Math.max(hold+1,60),work=await fs.mkdtemp(path.join(os.tmpdir(),'hb-mcp-render-')),report=path.join(work,'report.json'),job=path.join(work,'playtest.json');
   try{
     await fs.mkdir(path.join(work,'Profile'));await fs.writeFile(job,JSON.stringify({overlay:source.overlay,frames,hold,inputs:played||inputPackets(inputs,hold)}));
-    const run=await bounded(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',path.dirname(player),'--editor-project',source.file,'--editor-profile',path.join(work,'Profile'),'--editor-size',width+'x'+height,...(scene?['--editor-scene',scene]:[]),...(camera?['--editor-simulate',[...camera.position,...camera.target].join(',')]:[])],
+    const run=await bounded(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',playerPackage(player),'--editor-project',source.file,'--editor-profile',path.join(work,'Profile'),'--editor-size',width+'x'+height,...(scene?['--editor-scene',scene]:[]),...(camera?['--editor-simulate',[...camera.position,...camera.target].join(',')]:[])],
       {env:{HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/fps),HB_TRUST_DIR:(await import('./project-plugins.mjs')).trustDirectory(),HB_USER_DATA_DIR:path.join(work,'UserData')},seconds:timeoutSeconds,signal});
     const pixels=await fs.readFile(report+'.rgba').catch(()=>null);
     if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}

@@ -1,5 +1,6 @@
 import {primeRuntimeObjectLookup} from './runtime-object-lookup.js';
 import {featureComponents,watchPluginFeatures,pluginOfKey} from './features/index.js';
+import {objectsWhere} from './object-revision.js';
 import {validRope2D} from './rope2d-config.js';
 import {validDeformableDistanceLimits} from './deformable-distance-limits.js';
 import {validDeformableMassWeights} from './deformable-distribution.js';
@@ -224,6 +225,8 @@ export function physicsGeometryError(components){
   }return '';
 }
 export function addSceneComponent(object,type){const components=objectComponents(object);if(components.length>=100)throw Error('컴포넌트 제한 초과');if(['Transform','Rigidbody','Rigidbody2D','PawnMovement','CharacterMovement','CharacterMovement2D','PlayerController','GameMode','GameState','PlayerState','Renderer2D','ShadowCaster2D','CompositeShadowCaster2D'].includes(type)&&components.some(c=>c.type===type))throw Error('이미 있는 컴포넌트예요.');const component=makeSceneComponent(type);const reason=physicsGeometryError([...components,component]);if(reason)throw Error(reason);components.push(component);return component;}
+// Objects that have one of these component types, enabled or not: what a per-frame step walks instead of every object.
+export const objectsWith=(objects,...types)=>objectsWhere(objects,'with:'+types,o=>objectComponents(o).some(c=>types.includes(c.type)));
 export function enabledComponent(object,type){if(object?.poolActive===false)return null;for(const c of objectComponents(object))if(c.type===type&&c.properties?.enabled!==false)return {...componentDefaultValues(type),...c.properties};return null;}
 const safePath=value=>typeof value==='string'&&value.length<=1000&&!/[\x00-\x1f]/.test(value)&&!value.includes('..')&&!/^(?:[a-z]+:|[/\\])/i.test(value);
 // Camera screenPolygon: 3–8 [x,y] points in 0–1 screen space (top-left origin), convex with area; either winding.

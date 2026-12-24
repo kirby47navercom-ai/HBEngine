@@ -2,7 +2,7 @@
 // trace(start,end) returns a hit ({hit,position,normal,actor}); update(object) pushes the transform to rendering.
 import {Vector3} from 'three';
 import {sceneWorldMatrix,sceneWorldPosition,setSceneWorldPosition} from './scene-runtime.js';
-import {componentDefaults} from './scene-components.js';
+import {componentDefaults,objectsWith} from './scene-components.js';
 import {regenerate} from './health-component.js';
 
 const props=(o,type)=>{const c=o.components?.find(c=>c.type===type&&c.properties?.enabled!==false);return c&&{...componentDefaults(type),...c.properties};};
@@ -12,7 +12,7 @@ const direction=(o,objects,local)=>new Vector3(...local).transformDirection(scen
 export class MovementComponents {
   constructor(){this.projectiles=new Map();this.arms=new Map();}
   async step(objects,dt,{trace,update,time=0}){
-    for(const o of objects){if(o.poolActive===false)continue;
+    for(const o of objectsWith(objects,'RotatingMovement','ProjectileMovement','Health','SpringArm')){if(o.poolActive===false)continue;
       const rotating=props(o,'RotatingMovement');
       if(rotating){o.rotation=o.rotation.map((v,i)=>wrap(v+(Number(rotating.rotationRate[i])||0)*dt));update?.(o);}
       const projectile=props(o,'ProjectileMovement');

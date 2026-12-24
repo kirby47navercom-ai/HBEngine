@@ -10,18 +10,20 @@ import {testAssetError} from '../prototype/test-assets.js';
 import {overlayProject,playTest} from './mcp-play.mjs';
 import {projectText} from './project-bytes.mjs';
 import {readProjectManifest} from './project-manifest.mjs';
+import {performanceTest,performanceText,performanceTable} from './performance-test.mjs';
 
 async function openSource(source){const record=await readProjectManifest(source.file);overlayProject(record.project,source.overlay);return record;}
 export async function listTests(project){
   const rows=[];for(const file of (await project.files({metadata:false})).filter(f=>f.kind==='gametest')){
     let data,error;try{data=JSON.parse((await projectText(project,file.path)).replace(/^\uFEFF/,''));error=testAssetError(data);}catch(e){error=e.message;}
-    rows.push({path:file.path,name:assetTitle(file.path),...(error?{error}:{scene:data.scene||undefined,seconds:data.seconds}),data});}
+    rows.push({path:file.path,name:assetTitle(file.path),...(error?{error}:{scene:data.scene||undefined,seconds:data.seconds,...(data.performance?{performance:true}:{})}),data});}
   return rows.sort((a,b)=>a.path.localeCompare(b.path));
 }
 async function runOne(source,row,signal){
   const began=performance.now(),done=result=>({test:row.path,name:row.name,...result,durationMs:Math.round(performance.now()-began)});
   if(row.error)return done({ok:false,message:'테스트 에셋을 읽지 못했어요: '+row.error});
   const {scene,blueprint,seconds,inputs,steps,timeoutSeconds,passAtEnd}=row.data;let run;
+  if(row.data.performance)try{const {performance:goal}=row.data,result=await performanceTest(source,{scene,seconds,inputs,timeoutSeconds:Math.max(30,timeoutSeconds),...goal},signal);return done({ok:result.ok,message:result.message,performance:result,table:performanceTable(result),details:performanceText(result).slice(1)});}catch(error){if(signal?.aborted)throw error;return done({ok:false,message:error.message});}
   try{run=await playTest(source,{seconds,inputs,steps,scene:scene||undefined,timeoutSeconds,test:{blueprint},watch:[]},signal);}catch(error){if(signal?.aborted)throw error;return done({ok:false,message:error.message});}
   const {checks=0,finished=false,failures=[],message}=run.test||{},base={seconds:run.seconds,checks,...(run.logs?.length?{logs:run.logs.slice(-50)}:{})};
   if(run.error){const {message:text,...where}=run.error;return done({ok:false,message:'실행 오류: '+text,...(where.node?{at:where}:{}),failures,...base,...(run.engineOutput?{engineOutput:run.engineOutput}:{})});}
@@ -42,14 +44,28 @@ export async function runTests(source,{tests,onProgress,onResult}={},signal){
 }
 export function junit(run,suite){
   const x=v=>String(v??'').replace(/[^\t\n\r\x20-\ud7ff\ue000-\ufffd]/g,'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'})[c]),s=ms=>(ms/1000).toFixed(3);
-  return '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="'+x(suite)+'" tests="'+run.total+'" failures="'+run.failed+'" time="'+s(run.durationMs)+'">\n'+run.results.map(r=>'  <testcase classname="'+x(path.posix.dirname(r.test))+'" name="'+x(r.name)+'" time="'+s(r.durationMs)+'">'+(r.ok?'':'<failure message="'+x(r.message)+'">'+x([where(r.at),...(r.failures||[]).map(f=>f.message+' · '+where(f))].filter(Boolean).join('\n'))+'</failure>')+'</testcase>\n').join('')+'</testsuite>\n';
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="'+x(suite)+'" tests="'+run.total+'" failures="'+run.failed+'" time="'+s(run.durationMs)+'">\n'+run.results.map(r=>'  <testcase classname="'+x(path.posix.dirname(r.test))+'" name="'+x(r.name)+'" time="'+s(r.durationMs)+'">'+(r.ok?'':'<failure message="'+x(r.message)+'">'+x([where(r.at),...(r.details||[]),...(r.failures||[]).map(f=>f.message+' · '+where(f))].filter(Boolean).join('\n'))+'</failure>')+'</testcase>\n').join('')+'</testsuite>\n';
 }
 const where=at=>at?.node?at.blueprint+' · '+at.view+' · '+at.title+' ('+at.node+')'+(at.object?' · '+(at.object.name||at.object.id):''):'';
 
+const recordedPath=async project=>{try{return JSON.parse(await fs.readFile(path.join(project.root,'Library/CameraPath.json'),'utf8'));}catch{throw Error('녹화한 카메라 경로가 없어요. 편집기에서 게임을 한 번 플레이하면 그때 카메라가 간 길이 저장돼요.');}};
 // Editor session commands: the Test window polls test.status while the tests run beside the editor's own work.
 export function testMethods({project,source}){
-  let job=null;
+  let job=null,perf=null;
   return {
+    // The performance window and hbengine_play: one run, by default the project's first performance test or 60 fps in the startup level.
+    'performance.run':(params={})=>{
+      if(perf?.status==='running')throw Error('성능을 이미 재고 있어요.');
+      const controller=new AbortController(),mine=perf={status:'running',run:0,runs:0,controller},src=source();
+      (async()=>{const {test,...over}=params;let spec={};if(!over.scene){const rows=(await listTests(project())).filter(r=>r.data?.performance&&!r.error&&(!test||r.name===test||r.path===test));if(test&&!rows.length)throw Error('성능 테스트가 없어요: '+test);if(rows.length){const {scene,seconds,inputs,performance:goal}=rows[0].data;spec={scene,seconds,inputs,...goal};mine.test=rows[0].name;}}
+        if(over.camera==='recorded')over.camera=(await recordedPath(project())).camera;return performanceTest(src,{...spec,...over},controller.signal,p=>Object.assign(mine,p));})()
+        .then(result=>Object.assign(mine,{status:'done',result,table:performanceTable(result),details:performanceText(result)}),error=>Object.assign(mine,{status:controller.signal.aborted?'canceled':'failed',error:error.message}));
+      return {status:'running'};
+    },
+    'performance.status':()=>{if(!perf)return {status:'idle'};const {controller,...state}=perf;return state;},
+    'performance.cancel':()=>{perf?.controller.abort();return {canceled:perf?.status==='running'};},
+    // The camera path of the last play from the editor, for performance.camera of a test.
+    'performance.recordedPath':()=>recordedPath(project()),
     'test.list':async()=>({tests:(await listTests(project())).map(({data,...row})=>row)}),
     'test.run':({tests}={})=>{
       if(job?.status==='running')throw Error('테스트가 이미 실행 중이에요.');

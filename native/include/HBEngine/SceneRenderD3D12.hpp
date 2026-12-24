@@ -359,7 +359,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     std::map<std::vector<std::uint32_t>,D3D12_GPU_DESCRIPTOR_HANDLE> samplerTables;UINT samplerUsed=0;
     d3d12::Texture color,depth;SceneFrame frame;bool begun=false;Mesh background;
     // Window output and GPU frame timing (timestamp pair per frame in flight).
-    std::unique_ptr<Swapchain> swapchain;Com<ID3D12QueryHeap> timestamps;Buffer timestampReadback;std::array<bool,FrameCount> timingPending{};bool timingOpen=false;std::optional<double> gpuMilliseconds;
+    std::unique_ptr<Swapchain> swapchain;Com<ID3D12QueryHeap> timestamps;Buffer timestampReadback;std::array<bool,FrameCount> timingPending{};bool timingOpen=false;std::optional<double> gpuMilliseconds;StageTimers stages{gpu};
     std::uint64_t compressedTextures_=0,compressedBytes_=0,draws_=0,presents_=0,uploads_=0,meshUpdates_=0,meshUpdateBytes_=0,textureRegionUpdates_=0,textureRegionUpdateBytes_=0,raySceneUpdates_=0,raySceneUpdateBytes_=0;
     std::uint64_t draws2D_=0,passes2D_=0,shadowDraws_=0,shadowPasses_=0,transmissionAllocations_=0,transmissionCopies_=0,bloomAllocations_=0,bloomDispatches_=0,bloomComposites_=0,lightTileDispatches_=0;
     std::uint64_t probeCaptures_=0,probeDispatches_=0,atlasCopies_=0,atlasUploads_=0,atlasPaddingDispatches_=0,atlasMetadataBytes_=0,particleSortPasses_=0,particleIndexAllocations_=0,particleCountReadbacks_=0,captures_=0,timedFrames_=0,constantUploads_=0;std::size_t atlasMaps_=0;Texture* active2D=nullptr;SceneFrame saved2D;std::map<UINT,Com<ID3D12PipelineState>> pipelines2D;
@@ -531,9 +531,9 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
             auto d=D3D12_RESOURCE_DESC{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=16*FrameCount;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;timestampReadback.value=gpu.committed(D3D12_HEAP_TYPE_READBACK,d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,"Direct3D12 timestamp readback");timestampReadback.size=16*FrameCount;}
         if(timingPending[slot]){std::uint64_t* ticks=nullptr;const D3D12_RANGE range{slot*16,slot*16+16};check(timestampReadback.value->Map(0,&range,reinterpret_cast<void**>(&ticks)),"Direct3D12 timestamp map");std::uint64_t frequency=0;
             ++timedFrames_;const auto begin=ticks[slot*2],end=ticks[slot*2+1];const D3D12_RANGE none{0,0};timestampReadback.value->Unmap(0,&none);if(SUCCEEDED(gpu.queue->GetTimestampFrequency(&frequency))&&frequency&&end>=begin)gpuMilliseconds=double(end-begin)*1000.0/double(frequency);timingPending[slot]=false;}
-        gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2);timingOpen=true;
+        gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2);timingOpen=true;stages.begin("setup");
     }
-    void closeTiming(){if(!timingOpen)return;const UINT slot=gpu.frameIndex();gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);gpu.list->ResolveQueryData(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timestampReadback.get(),slot*16);timingPending[slot]=true;timingOpen=false;}
+    void closeTiming(){if(!timingOpen)return;const UINT slot=gpu.frameIndex();stages.end();gpu.list->EndQuery(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2+1);gpu.list->ResolveQueryData(timestamps.p,D3D12_QUERY_TYPE_TIMESTAMP,slot*2,2,timestampReadback.get(),slot*16);timingPending[slot]=true;timingOpen=false;}
     // exact: the unbiased scene depth that shadow rays start from.
     ID3D12PipelineState* shadowPipeline(std::size_t raster,const Program* program=nullptr,bool exact=false){
         auto& p=(program?program->shadowPipelines:shadowPipelines)[raster+(exact?6:0)];if(p.p)return p.p;
@@ -719,7 +719,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     // Same sequence as BloomPass::complete; the extract/composite source is the screen-effect resolve.
     void completeHDR(){
         if(!hdrPending){return;}
-        traceRayLighting();
+        traceRayLighting();stages.mark("post");
         ID3D12Resource* screenSource=resolveScreen(postArea);
         BloomPass::Constants values;values.effect={bloomSettings.threshold,bloomSettings.strength,bloomSettings.radius,frame.exposure};gpu.transition(hdr.texture,readable);
         for(std::size_t index=0;index<levels.size();index++){auto& layer=levels[index];auto* input=index?levels[index-1][0].texture.get():screenSource;const auto inputWidth=index?levels[index-1][0].texture.width:hdr.texture.width,inputHeight=index?levels[index-1][0].texture.height:hdr.texture.height;
@@ -979,7 +979,7 @@ public:
         }
         gpu.update(shadowBuffer,values.data(),values.size()*sizeof(SceneShadow));shadows=values;
     }
-    void beginShadow(std::size_t index){record();
+    void beginShadow(std::size_t index){record();stages.mark("shadowMaps");
         if(!begun||activeShadow>=0||index>=shadows.size())throw std::runtime_error("Shadow pass index invalid");
         ++shadowPasses_;shadowFrame=frame;frame.viewProjection=shadows[index].viewProjection;frame.viewport={0,0,shadows[index].size[0],shadows[index].size[1]};frame.scissor.reset();activeShadow=int(index);
         gpu.transition(shadowImage,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.list->ClearDepthStencilView({shadowTargets->GetCPUDescriptorHandleForHeapStart().ptr+index*dsvStride},D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
@@ -1011,18 +1011,18 @@ public:
     static RayTracing::Map rayMap(const Texture& texture){return {texture.get(),texture.srv};}
     void setRaySky(const SceneMaterial& m){raySky={m.skyTop,m.skyHorizon,m.sunDirection,m.sunColor};raySky[0][3]=1;}
     void buildRayScene(){
-        if(!rays()){rayItems.clear();return;}record();RayTracing::FrameInput f;f.viewProjection=frame.viewProjection;const auto& rect=frame.viewport;f.area=rect[2]>0&&rect[3]>0?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};f.eye=frame.eye;f.eye[3]=frame.viewDirection[3];f.viewDirection=frame.viewDirection;f.ambient=frame.ambient;f.fog=frame.fog;f.fogRange=frame.fogRange;f.heightFog=frame.heightFog;f.camera=activeCamera;
+        if(!rays()){rayItems.clear();return;}record();stages.mark("rayStructures");RayTracing::FrameInput f;f.viewProjection=frame.viewProjection;const auto& rect=frame.viewport;f.area=rect[2]>0&&rect[3]>0?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};f.eye=frame.eye;f.eye[3]=frame.viewDirection[3];f.viewDirection=frame.viewDirection;f.ambient=frame.ambient;f.fog=frame.fog;f.fogRange=frame.fogRange;f.heightFog=frame.heightFog;f.camera=activeCamera;
         f.clear=hdrClear(frame);
         if(frame.screenEffects){f.previousVP=frame.screenEffects->previousVP;f.jitter=frame.screenEffects->jitter;f.historyValid=frame.screenEffects->temporal[3]>0;}
         if(skyProbe.ready){f.sky=skyProbe.filtered.get();f.skyView=skyProbe.view;f.skyRotation={skySettings.minimum[0],skySettings.minimum[1],skySettings.center[3],float(skyProbe.mips-1)};f.skyDiffuse=skySettings.options[1];gpu.keep(f.sky);}
         ray->beginFrame(surfaceWidth,surfaceHeight);f.drawnSky=raySky;f.drawnSky[1][3]=frame.keepDisplayColors?1/std::max(frame.exposure,1e-4f):0;ray->buildScene(rayItems,lights,f);rayItems.clear();raySky={};rayDepthKept=false;
     }
     // Opaque depth before the lit pass, so every light's rays start at the visible surface.
-    bool beginRayDepth(){if(!rays()||!ray->wantsShadows()||activeShadow>=0)return false;record();shadowFrame=frame;activeShadow=rayDepthPass;return true;}
-    void endRayDepth(){endShadow();ray->traceShadows(depth);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);uploadFrame();}
+    bool beginRayDepth(){if(!rays()||!ray->wantsShadows()||activeShadow>=0)return false;record();stages.mark("rayDepth");shadowFrame=frame;activeShadow=rayDepthPass;return true;}
+    void endRayDepth(){endShadow();stages.mark("rayShadows");ray->traceShadows(depth);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);uploadFrame();}
     // After the opaque draws and before transparent ones; completeHDR runs it for scenes without transparency.
     void traceRayLighting(){
-        if(!rays())return;record();if(ray->wantsLighting()&&hdr.texture.value.p&&surfaceNormal.texture.value.p&&surfaceAlbedo.texture.value.p){ray->traceLighting(depth,surfaceNormal.texture,surfaceAlbedo.texture,surfaceMotion.texture,hdr.texture,hdr.rtv);rayDepthKept=false;}
+        if(!rays())return;record();if(ray->wantsLighting()&&hdr.texture.value.p&&surfaceNormal.texture.value.p&&surfaceAlbedo.texture.value.p){stages.mark("rayLighting");ray->traceLighting(depth,surfaceNormal.texture,surfaceAlbedo.texture,surfaceMotion.texture,hdr.texture,hdr.rtv);rayDepthKept=false;}
         if(!rayDepthKept){ray->keepDepth(depth);rayDepthKept=true;}gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
     void endShadow(){if(activeShadow<0)return;frame=shadowFrame;activeShadow=-1;}
@@ -1042,14 +1042,14 @@ public:
         return out;
     }
     void release(Probe& t){for(auto& f:t.faces){gpu.rtvs.give(f);f={};}views.give(t.source);views.give(t.view);views.give(t.irradiance);t.source=t.view=t.irradiance={};gpu.release(t.depth);gpu.retire(std::move(t.capture.value));gpu.retire(std::move(t.filtered.value));gpu.retire(std::move(t.coefficients.value));t.ready=false;}
-    void beginProbe(Probe& target,std::uint32_t faceIndex,const Matrix& projection,const std::array<float,4>& eye,const std::array<float,4>& clear,bool indirect=false,bool environment=false){record();
+    void beginProbe(Probe& target,std::uint32_t faceIndex,const Matrix& projection,const std::array<float,4>& eye,const std::array<float,4>& clear,bool indirect=false,bool environment=false){record();stages.mark("probes");
         if(!begun||activeProbe||activeShadow>=0||faceIndex>=6||!target.capture.value.p||!SceneRenderer::finite(projection)||!SceneRenderer::finite(eye)||!SceneRenderer::finite(clear))throw std::runtime_error("Probe capture binding invalid");
         savedProbe=frame;frame.viewProjection=projection;frame.eye=eye;frame.viewDirection[3]=0;frame.viewport={0,0,float(target.size),float(target.size)};frame.scissor.reset();activeProbe=&target;probeIndirect=indirect;probeFace=faceIndex;
         if(environment){frame.fog={0,0,0,0};frame.fogRange={0,0,0,0};frame.heightFog={0,0,0,1};}
         gpu.transition(target.capture,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.list->ClearRenderTargetView(target.faces[faceIndex],clear.data(),0,nullptr);gpu.list->ClearDepthStencilView(target.depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
     }
     void endProbe(){if(!activeProbe)return;activeProbe=nullptr;frame=savedProbe;}
-    bool filterProbeStep(Probe& target,std::uint32_t stage){record();if(activeProbe)throw std::runtime_error("End probe capture before filtering");if(stage>target.mips)throw std::runtime_error("Probe filter stage invalid");prepareProbes();filterStepInternal(target,stage);return target.ready;}
+    bool filterProbeStep(Probe& target,std::uint32_t stage){record();stages.mark("probes");if(activeProbe)throw std::runtime_error("End probe capture before filtering");if(stage>target.mips)throw std::runtime_error("Probe filter stage invalid");prepareProbes();filterStepInternal(target,stage);return target.ready;}
     void filterProbe(Probe& target){for(std::uint32_t stage=0;stage<=target.mips;stage++)filterProbeStep(target,stage);}
     // Same settings packing as SceneRenderer::setSkyEnvironment / setSkyProbe.
     void setSkyEnvironment(const Texture* texture,std::uint32_t size=128,float rotation=0,float intensity=1){record();
@@ -1421,6 +1421,8 @@ public:
     void setTemporalUpscaling(bool on){if(on==(upscaler!=nullptr))return;if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();begun=false;if(on)upscaler=std::make_unique<TemporalUpscaler>(gpu);else upscaler.reset();upscaled=false;}
     double upscaleMilliseconds()const{return upscaler?upscaler->milliseconds():0;}bool temporalUpscaled()const{return upscaled;}
     void finish(){record();endProbe();end2D();endShadow();completeHDR();}
+    // GPU milliseconds of each part of the frame (they add up to gpuTimeMs); stage() starts the next part.
+    void stage(const char* name){record();stages.mark(name);}const std::map<std::string,double>& gpuStages()const{return stages.milliseconds();}
     void swapCamera(CameraState& c){
         using std::swap;swap(c.exposure,exposureImages);swap(c.history,history);swap(c.denoiseHistory,denoiseHistory);swap(c.denoisePreviousGuide,denoisePreviousGuide);swap(c.exposureIndex,exposureIndex);swap(c.historyIndex,historyIndex);swap(c.filterIndex,filterIndex);
         swap(c.exposureValid,exposureValid);swap(c.historyValid,historyValid);swap(c.filterValid,filterValid);swap(c.lastFilter,lastFilter);swap(c.lastDenoise,lastDenoise);swap(c.lastLens,lastLens);swap(c.lastGeometryRecords,lastGeometryRecords);swap(c.lastEye,lastEye);swap(c.lastVP,lastVP);swap(c.stageVariants,stageVariants);
@@ -1492,7 +1494,7 @@ public:
         const UINT ow=outputWidth?outputWidth:surfaceWidth,oh=outputHeight?outputHeight:surfaceHeight;d3d12::Texture* shown=&color;UINT shownWidth=surfaceWidth,shownHeight=surfaceHeight;upscaled=upscaler&&upscaleReady&&scaledOutput()&&!fracturePhase&&!activeCamera.size()&&surfaceMotion.texture.value.p;
         if(upscaled){upscaler->apply(color,depth,surfaceMotion.texture,upscaleInverse,upscalePrevious,upscaleJitter,upscaleHistory,upscaleOrthographic,upscaleSharpness,ow,oh);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);shown=&upscaler->output();shownWidth=ow;shownHeight=oh;++upscales_;}
         upscaleReady=false;const bool scaled=!upscaled&&scaledOutput(),display=swapchain&&(scaled||displayGamma!=1||displayBrightness!=1||displayColorblind>0||hdrActive);
-        if(!display)drawOverlay(*shown,shownWidth,shownHeight);
+        stages.mark("display");if(!display)drawOverlay(*shown,shownWidth,shownHeight);
         if(swapchain){auto& back=swapchain->acquire();
             const std::array<float,4> tone{scaled?upscaleSharpness:0.f,displayGamma,displayBrightness,0};
             if(!display){gpu.transition(*shown,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(back,D3D12_RESOURCE_STATE_COPY_DEST);gpu.list->CopyResource(back.get(),shown->get());}
