@@ -3,7 +3,7 @@ import {stripEditorQueryTesters} from '../prototype/editor-query-cook.js';
 import {stripTestNodes} from '../prototype/test-assets.js';
 import {resolveEffectDefinition} from '../prototype/effect-scaling.js';
 import {writeGameResources} from './game-resource-archive.mjs';
-import {fileContent,isFileContent,writeBuildContent,buildChunkBytes} from './build-content.mjs';
+import {fileContent,isFileContent,contentChunks,writeBuildContent,buildChunkBytes} from './build-content.mjs';
 import {resolvePrefab} from '../prototype/prefab-variants.js';
 import {packagedRuntimeBytes,packagedRuntimeContent} from './packaged-runtime.mjs';
 import {cookContent} from './cook-cache.mjs';
@@ -101,6 +101,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   await validateAbilitySetGraph([...content.keys()].filter(name=>assetKind(name)==='abilityset'),async dependency=>{signal?.throwIfAborted();return JSON.parse(content.get(await include(dependency)));});
   const legacyBlueprints=new Map();for(const [name,bytes] of content)if(name.endsWith('.hbblueprint.json')){const bp=JSON.parse(bytes);const candidates=legacyBlueprints.get(bp.name)||[];candidates.push(name);legacyBlueprints.set(bp.name,candidates);}
   for(const [name,bytes] of content)if(name.endsWith('.hbscene.json')){const data=JSON.parse(bytes);let changed=false;for(const object of data.objects)if(object.blueprint&&!object.blueprintAsset){const matches=legacyBlueprints.get(object.blueprint)||[];if(matches.length!==1)throw Error(name+': 블루프린트 이름을 경로로 지정하세요: '+object.blueprint);object.blueprintAsset=matches[0];changed=true;}if(changed)content.set(name,Buffer.from(json(data)));}
+  await (await import('./game-update-build.mjs')).refusePrivateKeys(content,isFileContent,contentChunks);
   warnings.push('텍스처·모델·음향은 가져온 형식을 유지해요. 실행 환경의 지원 코덱이 필요해요.');
   const denseMeshes=await cookDenseMeshes(record.project,content,{signal});for(const row of denseMeshes.plain)warnings.push('고밀도 메시를 일반 메시로 넣어요: '+row.path+' · '+row.reason);
   // Windows games run placement graphs themselves; the players of other platforms get the finished objects.
