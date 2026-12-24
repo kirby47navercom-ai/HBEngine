@@ -26,7 +26,7 @@ async function bridgeFile(){
 let local,localQueue=Promise.resolve();
 async function callHeadless(method,params){
   if(denied.has(method))throw Error(deniedMessage(method));
-  local??=(async()=>{process.env.HB_USER_DATA_DIR??=path.join(dataRoot(),'Mcp');const {nativeEditorSession}=await import('./native-editor-session.mjs'),dispatch=nativeEditorSession(null);await dispatch('project.open',{file:path.resolve(projectArg)});return dispatch;})();
+  local??=(async()=>{const {trustDirectory}=await import('./project-plugins.mjs');process.env.HB_TRUST_DIR??=dataArg||trustDirectory();process.env.HB_USER_DATA_DIR??=path.join(dataRoot(),'Mcp');const {nativeEditorSession}=await import('./native-editor-session.mjs'),dispatch=nativeEditorSession(null);await dispatch('project.open',{file:path.resolve(projectArg)});return dispatch;})();
   let dispatch;try{dispatch=await local;}catch(error){local=null;throw error;}
   const run=localQueue.then(()=>dispatch(method,params));localQueue=run.catch(()=>{});return run;
 }
@@ -81,6 +81,8 @@ const tools=[
     const folder=path.join(projectArg?process.env.HB_USER_DATA_DIR||path.join(dataRoot(),'Mcp'):path.dirname(await bridgeFile()),'Sessions'),files=[];for(const name of await fs.readdir(folder).catch(()=>[]))if(/^play-\d+\.log$/.test(name))files.push([(await fs.stat(path.join(folder,name))).mtimeMs,name]);
     files.sort((x,y)=>y[0]-x[0]);let lines=files.length?(await fs.readFile(path.join(folder,files[0][1]),'utf8')).split(/\r?\n/).filter(Boolean):[];if(a.errorsOnly)lines=lines.filter(l=>/error|오류|실패|exception/i.test(l));
     return {lastPlayTest:lastPlay?{ok:lastPlay.ok,error:lastPlay.error,logs:lastPlay.logs?.slice(-(a.lines??100))}:null,editorPlay:files.length?{ended:new Date(files[0][0]).toISOString(),lines:lines.slice(-(a.lines??100))}:null};}},
+  {name:'hbengine_extensions',annotations:edit,description:'Project plugins (Plugins/<Name>/ with nodes, components, content, C++): list them with state and problems, or switch one on or off. state "untrusted" or "changed" means the person has to approve the code in the editor (Window > Plugins); AI cannot do that.',inputSchema:object({action:{type:'string',enum:['list','enable','disable'],description:'default list'},name:string}),
+    run:async a=>{const action=a.action||'list';return callEditor(action==='list'?'plugin.list':'plugin.setEnabled',action==='list'?{}:{name:a.name,enabled:action==='enable'});}},
   {name:'hbengine_list_assets',annotations:read,description:'List project assets (recursive). Optional query filters by name.',inputSchema:object({query:string}),run:async a=>(await callEditor('content.list',{query:a.query||'',recursive:true})).entries.map(e=>({path:e.path,kind:e.kind}))},
   {name:'hbengine_open',annotations:edit,description:'Open any document in the editor and return its full JSON or source text. For blueprints and scenes the compact hbengine_blueprint_read and hbengine_scene_objects are smaller.',inputSchema:object({path:string},['path']),run:async a=>{const doc=await callEditor('document.open',{path:a.path});return {...summary(doc),text:doc.text};}},
   {name:'hbengine_create_asset',annotations:edit,description:'Create an asset with default content and return it: kind (material, prefab, widget, inputaction, data … see hbengine_find kind "asset"), folder (e.g. Assets/Materials), name.',inputSchema:object({kind:string,folder:string,name:string},['kind','folder','name']),run:a=>callEditor('content.create',{kind:a.kind,folder:a.folder,name:a.name})},

@@ -22,6 +22,8 @@ import {promisify} from 'node:util';
 import {windowsGameIdentity} from './windows-game-identity.mjs';
 import {windowsSigningSettings,finalizeWindowsPackage} from './windows-package-signing.mjs';
 import {readProjectManifest} from './project-manifest.mjs';
+import {packagedPlugins,pluginNamesIn} from './project-plugins.mjs';
+import {missingPluginMessage} from '../prototype/features/index.js';
 import {assetKind,assetReferences} from './project-service.mjs';
 import {NativeHost} from './native-host.mjs';
 import {readNativeFiles} from './native-project.mjs';
@@ -50,12 +52,12 @@ export async function saveBuildProfiles(record,data,expected,checkOwner=()=>{}){
 }
 export async function inspectBuild(record,profile,{signal}={}){
   if(!validBuildProfile(profile))throw Error('빌드 프로필을 확인하세요.');
-  const files=await record.project.files({signal}),enabled=new Set();for(const scene of profile.scenes.filter(s=>s.enabled))enabled.add(path.relative(record.root,await record.project.resolve(scene.path)).split(path.sep).join('/'));
+  const plugins=await packagedPlugins(record),files=await record.project.files({signal}),enabled=new Set();for(const scene of profile.scenes.filter(s=>s.enabled))enabled.add(record.project.relativeName(await record.project.resolve(scene.path)));
   for(const name of enabled)if(!files.some(f=>f.path===name&&f.kind==='scene'))throw Error('빌드 장면이 없어요: '+name);
   const content=new Map(),natives=new Map(),warnings=[],nativeFiles=await readNativeFiles(record.project,{files,signal});
   // Include all Assets for dynamic lookups; also follow actual project-file references outside Assets.
   const include=async name=>{
-    signal?.throwIfAborted();const info=await record.project.read(name),canonical=path.relative(record.root,info.file).split(path.sep).join('/');
+    signal?.throwIfAborted();const info=await record.project.read(name),canonical=record.project.relativeName(info.file);
     if(assetTypes[assetKind(canonical)]?.editorOnly)throw Error((assetKind(canonical)==='takepreset'?'편집기 전용 에셋은 시퀀스에 적용한 뒤 빌드하세요: ':'편집기 전용 도구는 게임 런타임에서 참조할 수 없어요: ')+canonical);
     if(content.has(canonical))return canonical;
     if(assetKind(canonical)==='scene'&&!enabled.has(canonical))throw Error('빌드에서 제외한 장면 참조: '+name);
@@ -80,6 +82,7 @@ export async function inspectBuild(record,profile,{signal}={}){
       natives.set(nativeSignature(header,source,{headerPath,sourcePath}),{header,source,headerPath,sourcePath,files:nativeFiles});Object.assign(n,{headerPath,sourcePath},parseNativeHeader(header,{files:nativeFiles,sourcePath:headerPath}));delete n.header;delete n.source;content.set(name,Buffer.from(json(data)));
     }
     for(const value of assetReferences(data,name))await include(value);
+    if(['blueprint','scene','prefab'].includes(kind)){const lost=[...pluginNamesIn(data)].find(key=>!plugins.some(p=>key.startsWith(p.name+'.')));if(lost)throw Error(name+': '+missingPluginMessage(lost));}
   }
   for(const [name]of content)if(assetKind(name)==='sequenceasset')await loadSequenceTree(name,async dependency=>JSON.parse(content.get(await include(dependency))));
   const effectCurves=Object.create(null);for(const [name,bytes]of content)if(assetKind(name)==='effect')try{await resolveEffectDefinition(JSON.parse(bytes),async dependency=>{signal?.throwIfAborted();return JSON.parse(content.get(await include(dependency)));},{capture:false,curves:effectCurves});}catch(error){throw Error(name+': '+error.message);}
@@ -95,7 +98,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   const cooked=await cookContent(record.project,content,profileTarget(profile),{signal});content.clear();for(const [name,bytes] of cooked.content)content.set(name,bytes);
   const nativeDesktop=profileTarget(profile)==='windows-x64';if(nativeDesktop)(await import('./build-native-game.mjs')).validateNativeContent(content,profile);
   const renderBackend=nativeDesktop?nativeGraphicsAPI(profile):JSON.parse(content.get([...enabled][0])).runtime?.renderBackend||'webgl2',renderer=nativeDesktop?nativeRendererLabels[nativeGraphicsAPI(profile)]:buildTargets[profileTarget(profile)].renderer.replace(/WebGL2$/,renderBackend==='webgpu'?'WebGPU':'WebGL2');
-  return {content,natives,report:{distanceFields,cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
+  return {content,natives,plugins,report:{...(plugins.length?{plugins:plugins.map(({name,version})=>({name,version}))}:{}),distanceFields,cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
 }
 export async function moduleClosure(entry,seen=new Set(),options={}){
   const full=path.resolve(root,entry);if(options.exclude?.has(path.relative(root,full).split(path.sep).join('/')))throw Error('별도 소유 소스 제외: '+entry);if(seen.has(full))return seen;seen.add(full);const source=(await packagedRuntimeBytes(full)).toString('utf8');
@@ -110,6 +113,8 @@ export async function moduleClosure(entry,seen=new Set(),options={}){
   return seen;
 }
 export async function buildGame(record,profile,{dryRun=false,signal,onProgress=()=>{}}={}){
-  failIfCanceled(signal);onProgress('검증');const {content,natives,report}=await inspectBuild(record,profile,{signal});failIfCanceled(signal);if(profileTarget(profile)==='web')return (await import('./build-web.mjs')).buildWeb(record,profile,{content,natives,report},{signal,onProgress,dryRun});if(profileTarget(profile)!=='windows-x64')return (await import('./build-mobile.mjs')).buildMobile(record,profile,{content,natives,report},{signal,onProgress,dryRun});return (await import('./build-native-game.mjs')).buildNativeGame(record,profile,{content,natives,report},{signal,onProgress,dryRun});
+  failIfCanceled(signal);onProgress('검증');const {content,natives,plugins,report}=await inspectBuild(record,profile,{signal});failIfCanceled(signal);
+  const scripted=plugins.find(p=>p.files.length);if(scripted&&profileTarget(profile)!=='windows-x64')throw Error('플러그인 "'+scripted.name+'"의 노드·컴포넌트 코드는 지금 Windows 게임에서만 실행돼요. 이 대상에서는 플러그인을 끄고 빌드하세요.');
+  if(profileTarget(profile)==='web')return (await import('./build-web.mjs')).buildWeb(record,profile,{content,natives,report},{signal,onProgress,dryRun});if(profileTarget(profile)!=='windows-x64')return (await import('./build-mobile.mjs')).buildMobile(record,profile,{content,natives,report},{signal,onProgress,dryRun});return (await import('./build-native-game.mjs')).buildNativeGame(record,profile,{content,natives,plugins,report},{signal,onProgress,dryRun});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{const [file,id,...options]=process.argv.slice(2),record=await readProjectManifest(path.resolve(file)),settings=await readBuildProfiles(record),profile=settings.profiles.find(p=>p.id===(id||'windows'));console.log(json(await buildGame(record,profile,{dryRun:options.includes('--dry-run'),onProgress:s=>console.error(s)})));}catch(error){console.error(error.message);process.exitCode=1;}}

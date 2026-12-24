@@ -21,5 +21,15 @@ export const features=[
   uiNavigation,
   video,
 ];
-export const featureNodes=()=>features.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
-export const featureComponents=()=>Object.fromEntries(features.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));
+export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
+export const featureComponents=(list=features)=>Object.fromEntries(list.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));
+
+// Project plugins (tools/project-plugins.mjs) add features while the editor or a game runs. Their node keys and component
+// types are "Plugin.name", so data that uses a plugin which is off, missing or not trusted can be told apart and kept.
+// ponytail: one set per process, because one process has one project open.
+let pluginFeatures=[];const watchers=[];
+// watch(added,removed): both are feature lists; called now for the current plugins and again whenever they change.
+export function watchPluginFeatures(watch){watchers.push(watch);if(pluginFeatures.length)watch(pluginFeatures,[]);}
+export function setPluginFeatures(list){const removed=pluginFeatures;pluginFeatures=list;for(const watch of watchers)watch(list,removed);}
+export const pluginOfKey=key=>/^([A-Za-z][A-Za-z0-9]{1,39})\.[A-Za-z][A-Za-z0-9_]{0,59}$/.exec(key)?.[1]||null;
+export const missingPluginMessage=key=>'플러그인 "'+pluginOfKey(key)+'"이(가) 없거나 꺼져 있거나 신뢰하지 않은 상태라 "'+key+'"을(를) 쓸 수 없어요. 플러그인 창에서 확인하세요.';

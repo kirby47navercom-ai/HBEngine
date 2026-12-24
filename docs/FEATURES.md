@@ -16,3 +16,25 @@
 5. 결과가 매번 같아야 해요. 무작위가 필요하면 시드를 받아요.
 
 검사: `node tools/check-features.mjs`(등록 틀과 모든 기능의 설명 확인).
+
+## 프로젝트 플러그인
+
+엔진을 고치지 않고 한 프로젝트에만 기능을 더할 때는 프로젝트의 `Plugins/<이름>/`에 넣어요. 형식은 위의 기능 모듈과 같아요.
+
+```
+Plugins/Spin/
+  plugin.json    {"name":"Spin","version":"1.0.0","engineVersion":"0.1.0","enabled":true,"description":"…",
+                  "dependencies":{"Other":"1.0.0"},"commands":[{"id":"fix","title":"정리","script":"Scripts/fix.mjs"}]}
+  feature.js     export const feature={title,ai,nodes:[action('Spin.turn',…)],components:{'Spin.Spinner':{…}}}
+  runtime.js     export const runtime={create(host){return {services:{'Spin.turn'(args,{binding,vm}){…}},step,dispose}}}
+  Content/       프로젝트에 Assets/Plugins/Spin/으로 보여요
+  Source/        C++. 프로젝트에 Source/Plugins/Spin/으로 보여요
+```
+
+- 노드 key와 컴포넌트 이름은 `플러그인이름.이름`이에요. 도우미는 `import {action,field} from 'hbengine/define.js'`로 가져와요. 플러그인 폴더 밖의 파일은 상대 경로로 가져올 수 없어요.
+- 버전은 `1.2.3` 형식이고, 같은 주 버전에서 적은 버전 이상이면 맞아요. 버전·의존성·코드 오류가 있는 플러그인은 이유를 보여주고 건너뛰어요.
+- 꺼졌거나 없는 플러그인의 노드·컴포넌트는 값과 연결이 그대로 남고, 실행하면 그 노드에서 이유를 알려줘요. 배포는 켜 둔 플러그인이 하나라도 준비되지 않으면 멈춰요. 노드·컴포넌트 코드는 지금 Windows 게임에서만 실행돼요.
+
+### 신뢰
+
+플러그인 JavaScript는 엔진과 같은 권한으로 실행돼요. 그래서 프로젝트를 열기만 해서는 실행하지 않고, 사람이 편집기에서 플러그인마다 신뢰를 선택해야 해요. 결정은 프로젝트가 아니라 사용자 프로필(`plugin-trust.json`)에 프로젝트 위치·플러그인·코드 해시로 저장돼요. 코드(`Content` 밖의 모든 파일)가 바뀌거나 프로젝트를 다른 곳에서 열면 다시 물어요. AI 연결과 편집기 스크립트는 신뢰를 줄 수 없어요. 프로젝트의 C++(`Source/`)는 지금까지처럼 플레이·빌드를 누를 때만 컴파일하고, 플러그인의 C++는 신뢰한 뒤에만 포함해요.

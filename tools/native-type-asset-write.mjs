@@ -22,7 +22,7 @@ export async function appendNativeTypeRows(project,rows,drafts,{restore}={}){
   const before=row.before===null?null:JSON.parse(row.before);if(before){try{checkNativeTypeIdentity(before,next);}catch(error){if(!restore)throw error;checkNativeTypeIdentity(next,before);}}
   libraries.set(row.path,next);
  }
- const aliases=new Map();for(const data of [...beforeLibraries.values(),...libraries.values()])for(const imported of nativeTypeImports(data)){const canonical=path.relative(project.root,await project.canonicalFile(imported)).split(path.sep).join('/');if(canonical!==imported)aliases.set(imported,canonical);}
+ const aliases=new Map();for(const data of [...beforeLibraries.values(),...libraries.values()])for(const imported of nativeTypeImports(data)){const canonical=project.relativeName(await project.canonicalFile(imported));if(canonical!==imported)aliases.set(imported,canonical);}
  const graph=map=>new Map([...map,...[...aliases].filter(([,canonical])=>map.has(canonical)).map(([alias,canonical])=>[alias,map.get(canonical)])]);
  const ids=new Set(),names=new Set();for(const data of libraries.values()){if(ids.has(data.id)||names.has(data.namespace))throw Error('타입 라이브러리 ID·namespace가 중복돼요.');ids.add(data.id);names.add(data.namespace);}
  const ordered=[...new Set([...libraries.values()].flatMap(data=>nativeTypeClosure(data,graph(libraries))))];
@@ -56,7 +56,7 @@ export async function appendNativeTypeRows(project,rows,drafts,{restore}={}){
 }
 
 export async function publishNativeTypeAsset(project,relative,text,guard=()=>{},{create=false}={}){
- const file=await project.canonicalFile(relative),name=path.relative(project.root,file).split(path.sep).join('/'),before=await read(project,name);
+ const file=await project.canonicalFile(relative),name=project.relativeName(file),before=await read(project,name);
  if(create&&before!==null)throw Object.assign(Error('같은 이름의 에셋이 있어요.'),{status:409,code:'EEXIST'});
  const rows=[{path:name,before,after:text}],drafts=new Map([[name.toLowerCase(),text]]),guards=await appendNativeTypeRows(project,rows,drafts);
  const migration=await planNativeTypeMigration(project,rows,drafts);guards.push(...migration?.guards||[]);

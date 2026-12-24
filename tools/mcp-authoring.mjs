@@ -12,6 +12,8 @@ import {blueprintClasses} from '../prototype/class-types.js';
 import {createBlueprintResolver} from '../prototype/blueprint-inheritance.js';
 import {defaultSurface,validScene} from '../prototype/model.js';
 import {assetKind,assetReferences} from './project-service.mjs';
+import {pluginNamesIn} from './project-plugins.mjs';
+import {missingPluginMessage} from '../prototype/features/index.js';
 
 // Node settings that are not pins. `inputs` accepts them next to pin values so a caller needs one place only.
 const nodeSettings={
@@ -333,6 +335,7 @@ export function authoringMethods(access){
         if(!validAsset(kind,data)){add('error',file,assetValidationError(kind,data));continue;}
         for(const reference of assetReferences(data,file))if(!known.has(reference.split('#')[0])&&!await project().read(reference.split('#')[0]).then(()=>true,()=>false))add('error',file,'없는 에셋을 가리켜요: '+reference);
         if(kind==='blueprint'){try{await resolver(file);}catch(error){add('error',file,error.message);continue;}for(const view of ['event',...(data.functions||[]).map(d=>d.id)])for(const row of graphWarnings(graphContext(data,view)))if(row.node)add('warning',file,row.message,row.node);}
+        if(['blueprint','scene','prefab'].includes(kind))for(const key of pluginNamesIn(data))if(!catalog.some(n=>n.key===key)&&!own(componentDefinitions,key))add('error',file,missingPluginMessage(key));
         if(kind==='scene'&&!data.objects.some(o=>o.components?.some(c=>c.type==='Camera'&&c.properties?.enabled!==false)))add('warning',file,'카메라가 없어 기본 시점으로 보여요.');
       }
       const manifest=record().manifest;for(const file of [manifest.startupScene,manifest.startupBlueprint,manifest.gameConfig])if(file&&!known.has(file))add('error',path.basename(record().file),'시작 에셋이 없어요: '+file);

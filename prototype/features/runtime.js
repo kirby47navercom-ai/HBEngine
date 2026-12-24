@@ -7,6 +7,7 @@ import {runtime as splitScreen} from './split-screen-runtime.js';
 import {runtime as outline} from './outline-runtime.js';
 import {runtime as http} from './http-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
+import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
   characterMovement,
@@ -17,13 +18,21 @@ export const runtimes=[
   uiNavigation,
   video,
 ];
+let pluginRuntimes=[];
+export function setPluginRuntimes(list){pluginRuntimes=list;}
 export function createFeatureRuntime(host,list=runtimes){
-  const services=new Map(),live=[];
+  const services=new Map(),live=[],failed=new Map();
+  // A plugin that fails to start is reported and left out; only nodes that need it fail.
+  for(const {id,runtime} of list===runtimes?pluginRuntimes:[])try{const instance=runtime.create(host)||{},entries=Object.entries(instance.services||{});
+    for(const [key,run] of entries)if(pluginOfKey(key)!==id||typeof run!=='function')throw Error('services의 이름은 "'+id+'.노드" 형식이고 값은 함수여야 해요: '+key);
+    live.push({id,step:instance.step?.bind(instance),dispose:instance.dispose?.bind(instance)});for(const [key,run] of entries)services.set(key,run.bind(instance));
+  }catch(error){failed.set(id,error?.message||String(error));console.error('플러그인 "'+id+'"을(를) 시작하지 못해 이번 실행에서 건너뛰어요: '+(error?.stack||error));}
   for(const definition of list){const instance=definition.create(host)||{};live.push({id:definition.id,...instance,step:instance.step?.bind(instance),dispose:instance.dispose?.bind(instance)});
     for(const [key,run] of Object.entries(instance.services||{})){if(services.has(key))throw Error('같은 노드를 두 기능이 처리해요: '+key);services.set(key,run.bind(instance));}}
   return {
-    has:key=>services.has(key),
-    call:async(key,args,context)=>await services.get(key)(args,context)||{},
+    has:key=>services.has(key)||pluginOfKey(key)!==null,
+    async call(key,args,context){const run=services.get(key);if(run)return await run(args,context)||{};const id=pluginOfKey(key);
+      throw Error(failed.has(id)?'플러그인 "'+id+'"이(가) 시작하지 못해 "'+key+'"을(를) 실행할 수 없어요: '+failed.get(id):pluginRuntimes.some(r=>r.id===id)?'플러그인 "'+id+'"의 runtime.js에 "'+key+'" 처리가 없어요.':missingPluginMessage(key));},
     async step(vm,delta,rawDelta){for(const f of live)if(f.step)await f.step(vm,delta,rawDelta);},
     dispose(){let first;for(const f of live)try{f.dispose?.();}catch(error){first??=error;}if(first)throw first;},
   };

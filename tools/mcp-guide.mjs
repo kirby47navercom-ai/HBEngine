@@ -46,6 +46,7 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 ## Other documents
 - hbengine_find kind "asset" lists asset kinds; hbengine_create_asset makes one, hbengine_open reads it, hbengine_patch changes any field with JSON pointers.
 - C++: files in Source are text documents; hbengine_patch {path,text} replaces the text.
+- Plugins: a folder Plugins/<Name>/ in the project with plugin.json and optional Content, Source, feature.js and runtime.js (see docs/FEATURES.md). hbengine_extensions lists them with their problems. Code runs only after the person approves it in the editor, and again after every code change; node keys and component types are "Name.key".
 - Less common editor commands (build profiles, sequencer, widgets, asset move or delete) run through hbengine_call. content.delete moves the asset to the Recycle Bin.
 - Opening or creating another project is done by the person, not through these tools.
 `;

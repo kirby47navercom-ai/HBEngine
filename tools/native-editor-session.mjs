@@ -62,6 +62,7 @@ import {applyTakePreset,takePresetFromSequence} from '../prototype/take-preset-a
 import {captureSaveSettings} from '../prototype/audio-capture-save.js';
 import {authoringMethods} from './mcp-authoring.mjs';
 import {testMethods} from './project-tests.mjs';
+import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
 const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
@@ -236,7 +237,7 @@ export function nativeEditorSession(bridge) {
     contentScan?.controller.abort();contentScan=undefined;
     if(meshAtlas?.worker)await meshAtlas.worker.terminate();
     meshAtlas=undefined;
-    record = candidate;layerNames=null;
+    record = candidate;layerNames=null;await loadPlugins(record);
     documents = new AssetDocuments();
     buildJobs?.close();buildJobs=undefined;build=undefined;lastBuild=undefined;
     cppJob=undefined;
@@ -2309,7 +2310,7 @@ export function nativeEditorSession(bridge) {
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
   Object.assign(methods,authoringMethods({project,record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
-  Object.assign(methods,testMethods({project,source:methods['ai.playSource']}));
+  Object.assign(methods,testMethods({project,source:methods['ai.playSource']}),pluginMethods({record:()=>{project();return record;}}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);
     if(file!==undefined||expected!==undefined)await check(doc,expected);
