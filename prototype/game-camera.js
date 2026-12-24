@@ -4,6 +4,7 @@ import {objectsWhere} from './object-revision.js';
 // Camera candidates per object list (objects without a component list, or with a Camera component): a filtered list
 // (object-revision.js) that re-tests only announced objects; the loop reads only these.
 const cameraCandidate=o=>!o.components||o.components.some(x=>x.type==='Camera');
+export const cameraCandidates=objects=>candidatesOf(objects);
 function candidatesOf(objects){return Array.isArray(objects)?objectsWhere(objects,'cameraCandidates',cameraCandidate):objects;}
 
 export function cameraFieldOfView(p){return p.physicalLens?2*Math.atan((p.sensorHeight??24)/(2*(p.focalLength??50)))*180/Math.PI:p.fieldOfView;}
@@ -36,8 +37,9 @@ function prepareCamera(selected,size,current){
   if(c.isOrthographicCamera&&p.pixelPerfect){const ppu=p.pixelPixelsPerUnit||32;c.parent?.updateWorldMatrix(true,false);const at=c.parent?c.parent.localToWorld(c.position.clone()):c.position.clone();at.x=Math.round(at.x*ppu)/ppu;at.y=Math.round(at.y*ppu)/ppu;c.position.copy(c.parent?c.parent.worldToLocal(at):at);}
   delete c.userData.gameViews;c.updateProjectionMatrix();c.updateWorldMatrix(true,false);return c;
 }
-export function selectGameCamera(objects,size,override,current,{single=false}={}){
-  const entries=[];let selected;
+export function selectGameCamera(objects,size,override,current,{single=false,players=null}={}){
+  // players: split screen views [{id: camera object, region}], drawn first; other screen output cameras (minimap, HUD) follow.
+  if(players)override=null;const entries=[];let selected;
   for(const object of candidatesOf(objects)){
     if(object.visible===false)continue;const authored=object.components?enabledComponent(object,'Camera'):null;if(object.components&&!authored)continue;
     // With an override, an authored camera that is neither the override nor a screen output takes no part: no group lookup.
@@ -45,11 +47,16 @@ export function selectGameCamera(objects,size,override,current,{single=false}={}
     const camera=current(object.id)?.userData.gameCamera,properties=authored||camera?.userData.cameraProperties;if(!camera||!properties)continue;
     const entry={object,camera,properties};entries.push(entry);if(override?object.id===override:properties.main&&(!selected||properties.priority>selected.properties.priority))selected=entry;
   }
+  const split=players?.map(p=>({entry:entries.find(e=>e.object.id===p.id),region:p.region})).filter(p=>p.entry);
+  if(split?.length){const used=new Set(split.map(p=>p.entry)),extra=entries.filter(e=>!used.has(e)&&e.properties.screenOutput).sort((a,b)=>Number(!!a.properties.overlay)-Number(!!b.properties.overlay)||(a.properties.screenOrder||0)-(b.properties.screenOrder||0));return viewsOf([...split.map(p=>({...p.entry,region:p.region})),...extra],split[0].entry,size,current);}
   if(!selected&&!override)selected=entries.find(e=>e.properties.screenOutput);if(!selected)return null;
   const outputs=single?[selected]:entries.filter(e=>e===selected||e.properties.screenOutput);
   if(single||outputs.length===1&&!selected.properties.screenOutput)return prepareCamera(selected,size,current);
   outputs.sort((a,b)=>Number(!!a.properties.overlay)-Number(!!b.properties.overlay)||(a.properties.screenOrder||0)-(b.properties.screenOrder||0)||Number(b===selected)-Number(a===selected));
-  const views=outputs.map(entry=>{const region=cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3]};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region,polygon:cameraScreenPolygon(entry.properties),overlay:!!entry.properties.overlay};});
+  return viewsOf(outputs,selected,size,current);
+}
+function viewsOf(outputs,selected,size,current){
+  const views=outputs.map(entry=>{const region=entry.region||cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3]};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region,polygon:entry.region?null:cameraScreenPolygon(entry.properties),overlay:!entry.region&&!!entry.properties.overlay};});
   const primary=views.find(v=>v.id===selected.object.id).camera;Object.defineProperty(primary.userData,'gameViews',{value:views,configurable:true,writable:true});return primary;
 }
 // Editor previews own their projection and world pose; rendering another viewport cannot change them.

@@ -5,9 +5,17 @@
 // Add one import and one list entry here and in ./runtime.js; nodes, components, palettes, packaging and MCP follow.
 import {feature as spline} from './spline.js';
 import {feature as characterMovement} from './character-movement.js';
+import {feature as uiNavigation} from './ui-navigation.js';
+import {feature as splitScreen} from './split-screen.js';
+import {feature as outline} from './outline.js';
+import {feature as http} from './http.js';
 export const features=[
   spline,
   characterMovement,
+  http,
+  outline,
+  splitScreen,
+  uiNavigation,
 ];
 export const featureNodes=()=>features.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
 export const featureComponents=()=>Object.fromEntries(features.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));
