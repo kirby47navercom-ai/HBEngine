@@ -3,7 +3,7 @@ import {stripEditorQueryTesters} from '../prototype/editor-query-cook.js';
 import {stripTestNodes} from '../prototype/test-assets.js';
 import {resolveEffectDefinition} from '../prototype/effect-scaling.js';
 import {writeGameResources} from './game-resource-archive.mjs';
-import {fileContent,isFileContent,writeBuildContent,buildChunkBytes} from './build-content.mjs';
+import {fileContent,isFileContent,contentChunks,writeBuildContent,buildChunkBytes} from './build-content.mjs';
 import {resolvePrefab} from '../prototype/prefab-variants.js';
 import {packagedRuntimeBytes,packagedRuntimeContent} from './packaged-runtime.mjs';
 import {cookContent} from './cook-cache.mjs';
@@ -27,6 +27,8 @@ import {promisify} from 'node:util';
 import {windowsGameIdentity} from './windows-game-identity.mjs';
 import {windowsSigningSettings,finalizeWindowsPackage} from './windows-package-signing.mjs';
 import {readProjectManifest} from './project-manifest.mjs';
+import {readDistribution} from './distribution.mjs';
+import {runtimeDistribution,packOfAsset} from '../prototype/distribution-settings.js';
 import {packagedPlugins,pluginNamesIn} from './project-plugins.mjs';
 import {missingPluginMessage} from '../prototype/features/index.js';
 import {assetKind,assetReferences} from './project-service.mjs';
@@ -55,14 +57,18 @@ export async function saveBuildProfiles(record,data,expected,checkOwner=()=>{}){
   await fs.mkdir(path.dirname(old.file),{recursive:true});const temp=old.file+'.'+randomUUID()+'.tmp';
   try{await fs.writeFile(temp,json({version:1,profiles:data.profiles}),{flag:'wx'});checkOwner();await fs.rename(temp,old.file);return await readBuildProfiles(record);}finally{await fs.unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e;});}
 }
-export async function inspectBuild(record,profile,{signal}={}){
+// pack: with the assets of this content pack; without it no pack asset goes in (tools/content-pack-build.mjs).
+export async function inspectBuild(record,profile,{signal,pack=''}={}){
   if(!validBuildProfile(profile))throw Error('빌드 프로필을 확인하세요.');
   const plugins=await packagedPlugins(record),files=await record.project.files({signal}),enabled=new Set();for(const scene of profile.scenes.filter(s=>s.enabled))enabled.add(record.project.relativeName(await record.project.resolve(scene.path)));
+  const settings=await readDistribution(record),foreign=name=>{const p=packOfAsset(settings,name);return p&&p.id!==pack?p:null;};for(const name of [...enabled])if(packOfAsset(settings,name))enabled.delete(name);if(pack)for(const f of files)if(f.kind==='scene'&&packOfAsset(settings,f.path)?.id===pack)enabled.add(f.path);
+  if(!enabled.size)throw Error('콘텐츠 팩 밖의 장면이 빌드 설정에 하나는 있어야 해요.');
   for(const name of enabled)if(!files.some(f=>f.path===name&&f.kind==='scene'))throw Error('빌드 장면이 없어요: '+name);
   const content=new Map(),natives=new Map(),warnings=[],nativeFiles=await readNativeFiles(record.project,{files,signal});
   // Include all Assets for dynamic lookups; also follow actual project-file references outside Assets.
   const include=async name=>{
     signal?.throwIfAborted();const info=await record.project.read(name),canonical=record.project.relativeName(info.file);
+    if(foreign(canonical))throw Error('콘텐츠 팩 "'+foreign(canonical).id+'"의 에셋을 팩 밖에서 참조해요: '+canonical+'. 에셋을 팩 폴더 밖으로 옮기거나, 팩을 연결한 뒤 노드로 여세요.');
     if(assetTypes[assetKind(canonical)]?.editorOnly)throw Error((assetKind(canonical)==='takepreset'?'편집기 전용 에셋은 시퀀스에 적용한 뒤 빌드하세요: ':'편집기 전용 도구는 게임 런타임에서 참조할 수 없어요: ')+canonical);
     if(content.has(canonical))return canonical;
     if(assetKind(canonical)==='scene'&&!enabled.has(canonical))throw Error('빌드에서 제외한 장면 참조: '+name);
@@ -74,7 +80,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   if(gameInstanceAsset.startsWith('Source/')){const {root:gameRoot,asset}=await gameInstanceBlueprint(gameInstanceAsset,{readText:async name=>fs.readFile((await record.project.read(name)).file,'utf8')});gameInstanceAsset=asset;content.set(asset,Buffer.from(json(gameRoot)));await include(gameRoot.native.headerPath);await include(gameRoot.native.sourcePath);}else if(gameInstanceAsset)await include(gameInstanceAsset);
   // Blueprints made only for automatic tests stay out (a game asset that refers to one still brings it in).
   const testOnly=new Set();for(const f of files.filter(f=>f.kind==='gametest'))try{testOnly.add(JSON.parse(await fs.readFile((await record.project.read(f.path)).file,'utf8')).blueprint);}catch{}
-  for(const f of files.filter(f=>f.kind!=='folder'&&!testOnly.has(f.path)&&!assetTypes[f.kind]?.editorOnly&&f.path.startsWith('Assets/')&&(f.kind!=='scene'||enabled.has(f.path))))await include(f.path);
+  for(const f of files.filter(f=>f.kind!=='folder'&&!testOnly.has(f.path)&&!foreign(f.path)&&!assetTypes[f.kind]?.editorOnly&&f.path.startsWith('Assets/')&&(f.kind!=='scene'||enabled.has(f.path))))await include(f.path);
   for(const [name,bytes] of content){
     let data;const kind=assetKind(name);
     if(/\.hb[^/]+\.json$/i.test(name)){data=JSON.parse(bytes);if(!validAsset(kind,data))throw Error('에셋 검증 실패: '+name);}
@@ -86,7 +92,9 @@ export async function inspectBuild(record,profile,{signal}={}){
       const n=data.native,headerPath=await include(n.headerPath||'Source/DoorController.h'),sourcePath=await include(n.sourcePath||'Source/DoorController.cpp'),header=canonicalNativeText(content.get(headerPath).toString('utf8')),source=canonicalNativeText(content.get(sourcePath).toString('utf8'));
       natives.set(nativeSignature(header,source,{headerPath,sourcePath}),{header,source,headerPath,sourcePath,files:nativeFiles});Object.assign(n,{headerPath,sourcePath},parseNativeHeader(header,{files:nativeFiles,sourcePath:headerPath}));delete n.header;delete n.source;content.set(name,Buffer.from(json(data)));
     }
-    for(const value of assetReferences(data,name))await include(value);
+    // A node of the game may name an asset of a pack (Open Level, Spawn): it runs only while the pack is mounted.
+    const later=kind==='blueprint'&&assetReferences(data,name).filter(foreign),fixed=later?.length?new Set(assetReferences({...data,nodes:[],functions:[],macros:[]},name)):null;
+    for(const value of assetReferences(data,name))if(fixed&&foreign(value)&&!fixed.has(value))warnings.push(name+'의 노드가 콘텐츠 팩 "'+foreign(value).id+'"의 에셋을 써요: '+value+'. 팩이 연결된 동안에만 실행하세요.');else await include(value);
     if(['blueprint','scene','prefab'].includes(kind)){const lost=[...pluginNamesIn(data)].find(key=>!plugins.some(p=>key.startsWith(p.name+'.')));if(lost)throw Error(name+': '+missingPluginMessage(lost));}
   }
   for(const [name]of content)if(assetKind(name)==='sequenceasset')await loadSequenceTree(name,async dependency=>JSON.parse(content.get(await include(dependency))));
@@ -98,6 +106,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   await validateAbilitySetGraph([...content.keys()].filter(name=>assetKind(name)==='abilityset'),async dependency=>{signal?.throwIfAborted();return JSON.parse(content.get(await include(dependency)));});
   const legacyBlueprints=new Map();for(const [name,bytes] of content)if(name.endsWith('.hbblueprint.json')){const bp=JSON.parse(bytes);const candidates=legacyBlueprints.get(bp.name)||[];candidates.push(name);legacyBlueprints.set(bp.name,candidates);}
   for(const [name,bytes] of content)if(name.endsWith('.hbscene.json')){const data=JSON.parse(bytes);let changed=false;for(const object of data.objects)if(object.blueprint&&!object.blueprintAsset){const matches=legacyBlueprints.get(object.blueprint)||[];if(matches.length!==1)throw Error(name+': 블루프린트 이름을 경로로 지정하세요: '+object.blueprint);object.blueprintAsset=matches[0];changed=true;}if(changed)content.set(name,Buffer.from(json(data)));}
+  await (await import('./game-update-build.mjs')).refusePrivateKeys(content,isFileContent,contentChunks);
   warnings.push('텍스처·모델·음향은 가져온 형식을 유지해요. 실행 환경의 지원 코덱이 필요해요.');
   const denseMeshes=await cookDenseMeshes(record.project,content,{signal});for(const row of denseMeshes.plain)warnings.push('고밀도 메시를 일반 메시로 넣어요: '+row.path+' · '+row.reason);
   // Windows games run placement graphs themselves; the players of other platforms get the finished objects.
@@ -107,7 +116,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   const cooked=await cookContent(record.project,content,profileTarget(profile),{signal});content.clear();for(const [name,bytes] of cooked.content)content.set(name,bytes);
   const nativeDesktop=profileTarget(profile)==='windows-x64';if(nativeDesktop)(await import('./build-native-game.mjs')).validateNativeContent(content,profile);
   const renderBackend=nativeDesktop?nativeGraphicsAPI(profile):JSON.parse(content.get([...enabled][0])).runtime?.renderBackend||'webgl2',renderer=nativeDesktop?nativeRendererLabels[nativeGraphicsAPI(profile)]:buildTargets[profileTarget(profile)].renderer.replace(/WebGL2$/,renderBackend==='webgpu'?'WebGPU':'WebGL2');
-  return {content,natives,plugins,report:{...(worldHlod?{worldHlod}:{}),...(plugins.length?{plugins:plugins.map(({name,version})=>({name,version}))}:{}),distanceFields,...(denseMeshes.files?{denseMeshes}:{}),cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
+  return {content,natives,plugins,report:{...(record.manifest.distribution?{distribution:runtimeDistribution(await readDistribution(record))}:{}),...(worldHlod?{worldHlod}:{}),...(plugins.length?{plugins:plugins.map(({name,version})=>({name,version}))}:{}),distanceFields,...(denseMeshes.files?{denseMeshes}:{}),cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
 }
 export async function moduleClosure(entry,seen=new Set(),options={}){
   const full=path.resolve(root,entry);if(options.exclude?.has(path.relative(root,full).split(path.sep).join('/')))throw Error('별도 소유 소스 제외: '+entry);if(seen.has(full))return seen;seen.add(full);const source=(await packagedRuntimeBytes(full)).toString('utf8');

@@ -1,12 +1,13 @@
 // A long session keeps its memory and handles: two levels full of physics, crowds, particles, sprites, lights and sounds
 // load each other again and again while a spawner makes and destroys objects, in the hidden player.
-//   node tools/check-long-run.mjs [--seconds 40] [--keep file.json]
+//   node tools/check-long-run.mjs [--seconds 90] [--keep file.json]
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {performanceDefaults} from '../prototype/performance-budgets.js';
 const root=path.resolve(import.meta.dirname,'..'),work=await fs.mkdtemp(path.join(root,'native/build/long-run-'));process.env.HB_USER_DATA_DIR=path.join(work,'UserData');
-const value=name=>{const i=process.argv.indexOf(name);return i<0?undefined:process.argv[i+1];},seconds=Number(value('--seconds')||40);
+const value=name=>{const i=process.argv.indexOf(name);return i<0?undefined:process.argv[i+1];},seconds=Number(value('--seconds')||90);
+if(!(seconds>=60))throw Error("--seconds must be 60 or more: caches fill during the first 30 seconds and would look like a leak");
 const {createProject}=await import('./project-manifest.mjs'),{nativeEditorSession}=await import('./native-editor-session.mjs'),{measure}=await import('./performance-test.mjs');
 const median=list=>{const s=[...list].sort((a,b)=>a-b);return s[s.length>>1];},round=v=>Math.round(v*100)/100;
 try{
