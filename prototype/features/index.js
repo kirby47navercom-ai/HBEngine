@@ -6,6 +6,7 @@
 import {feature as video} from './video.js';
 import {feature as spline} from './spline.js';
 import {feature as characterMovement} from './character-movement.js';
+import {feature as crowd} from './crowd.js';
 import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
 import {feature as rayTracing} from './ray-tracing.js';
@@ -25,6 +26,7 @@ export const features=[
   spline,
   characterMovement,
   controlRig,
+  crowd,
   http,
   localFog,
   outline,

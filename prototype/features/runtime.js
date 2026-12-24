@@ -2,6 +2,7 @@
 import {runtime as video} from './video-runtime.js';
 import {runtime as spline} from './spline-runtime.js';
 import {runtime as characterMovement} from './character-movement-runtime.js';
+import {runtime as crowd} from './crowd-runtime.js';
 import {runtime as uiNavigation} from './ui-navigation-runtime.js';
 import {runtime as splitScreen} from './split-screen-runtime.js';
 import {runtime as rayTracing} from './ray-tracing-runtime.js';
@@ -22,6 +23,7 @@ export const runtimes=[
   spline,
   characterMovement,
   controlRig,
+  crowd,
   http,
   localFog,
   outline,
