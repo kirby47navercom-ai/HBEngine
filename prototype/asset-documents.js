@@ -28,6 +28,7 @@ import {createSpriteRig,validSpriteRig} from './sprite-rig-assets.js';
 import {createBlueprintResolver} from './blueprint-inheritance.js';
 import {blueprintInstanceDefaults} from './blueprint-overrides.js';
 import {createTestAsset,testAssetError,testAssetSuffix,testAssetType} from './test-assets.js';
+import {distributionSuffix,distributionType,defaultDistribution,distributionError} from './distribution-settings.js';
 import {fractureSuffix,fractureAssetType,createFractureAsset,fractureError} from './fracture.js';
 import {ragdollSuffix,ragdollAssetType,createRagdollAsset,ragdollError} from './ragdoll-asset.js';
 import {controlRigSuffix,controlRigAssetType,createControlRig,controlRigError} from './control-rig-assets.js';
@@ -49,6 +50,7 @@ Object.assign(assetTypes,abilityAssetTypes,navigationAssetTypes,presentationAsse
 assetSuffix.lightmap=lightmapSuffix;assetTypes.lightmap={label:'베이크 라이트맵',prefix:'LM_',group:'렌더링'};
 assetSuffix.modelimport='.import.json';assetTypes.modelimport={label:'모델 가져오기',prefix:'',group:'에셋',sourceOnly:true};
 assetSuffix.editortool='.hbeditortool.json';assetTypes.editortool={label:'편집기 도구',prefix:'ET_',group:'편집기',editorOnly:true};
+assetSuffix.distribution=distributionSuffix;assetTypes.distribution=distributionType;
 assetSuffix.gametest=testAssetSuffix;assetTypes.gametest=testAssetType;
 assetSuffix.controlrig=controlRigSuffix;assetTypes.controlrig=controlRigAssetType;assetSuffix.placement=placementSuffix;assetTypes.placement=placementAssetType;assetSuffix.vfx=vfxSuffix;assetTypes.vfx=vfxAssetType;assetSuffix.crowd=crowdSuffix;assetTypes.crowd=crowdAssetType;
 assetSuffix.physicsasset=ragdollSuffix;assetTypes.physicsasset=ragdollAssetType;
@@ -76,6 +78,7 @@ export function createAsset(kind,name,parent='Actor'){
   if(kind==='modelimport')throw Error('원본 모델의 가져오기 설정을 여세요.');
   if(!name||name.length>80||/[<>:"/\\|?*\x00-\x1f]/.test(name))throw Error('에셋 이름을 확인하세요.');
   if(kind==='takepreset')return createTakePreset(name);
+  if(kind==='distribution')return defaultDistribution(name);
   if(kind==='gametest')return createTestAsset(name);
   if(kind==='vfx')return createEffect(name);if(kind==='crowd')return createCrowdBehavior(name);
   if(kind==='physicsasset')return createRagdollAsset(name);
@@ -118,10 +121,11 @@ export function createAsset(kind,name,parent='Actor'){
   if(kind==='animation')return {version:1,name,model:'',timeline:{...copy(defaultTimeline),length:3,tracks:[{id:'position',name:'Position',type:'vec3',interpolation:'auto',keys:[{time:0,value:[0,0,0]},{time:1.5,value:[0,1,0]},{time:3,value:[0,0,0]}]},{id:'rotation',name:'Rotation',type:'vec3',interpolation:'linear',keys:[{time:0,value:[0,0,0]},{time:3,value:[0,180,0]}]}]}};
   throw Error('에셋 종류를 확인하세요.');
 }
-export function assetValidationError(kind,data){return kind==='gametest'?'자동 테스트 에셋: '+testAssetError(data):kind==='vfx'?'이펙트: '+effectError(data):kind==='physicsasset'?'물리 에셋: '+ragdollError(data):kind==='fracture'?'파괴 에셋: '+fractureError(data):kind==='controlrig'?'컨트롤 릭: '+controlRigError(data):kind==='crowd'?'군중 행동: '+crowdBehaviorError(data):kind==='placement'?'배치 그래프: '+placementError(data):kind in gameplayTypes?gameplayValidationError(kind,data):kind+" 에셋 검증 실패";}
+export function assetValidationError(kind,data){return kind==='distribution'?'배포 설정: '+distributionError(data):kind==='gametest'?'자동 테스트 에셋: '+testAssetError(data):kind==='vfx'?'이펙트: '+effectError(data):kind==='physicsasset'?'물리 에셋: '+ragdollError(data):kind==='fracture'?'파괴 에셋: '+fractureError(data):kind==='controlrig'?'컨트롤 릭: '+controlRigError(data):kind==='crowd'?'군중 행동: '+crowdBehaviorError(data):kind==='placement'?'배치 그래프: '+placementError(data):kind in gameplayTypes?gameplayValidationError(kind,data):kind+" 에셋 검증 실패";}
 export function validAsset(kind,data){
   if(isNativeTypeAssetKind(kind))return validNativeTypeAsset(data,kind);
   if(kind==='takepreset')return validTakePreset(data);
+  if(kind==='distribution')return !distributionError(data);
   if(kind==='gametest')return !testAssetError(data);
   if(kind==='vfx')return !effectError(data);if(kind==='crowd')return !crowdBehaviorError(data);
   if(kind==='physicsasset')return !ragdollError(data);

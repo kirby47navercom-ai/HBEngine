@@ -552,7 +552,7 @@ assert.ok(evidence.sceneColors>=4);
 assert.deepEqual(evidence.sceneTransforms,{position:true,rotation:true,scale:true});
 assert.equal(evidence.sceneAssetDrop,true);
 for(const key of ['placed','baked','undone'])assert.equal(evidence.placement[key],true,'placement: '+key);assert.equal(evidence.worldMap.before,false);assert(evidence.worldMap.cells>0);for(const key of ['part','all','painted','menu'])assert.equal(evidence.worldMap[key],true,'world map: '+key);
-assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});
+assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0,publish:{before:'만들지 않음',after:'준비됨',rows:3,settings:evidence.projectTools.publish.settings}});assert.match(evidence.projectTools.publish.settings,/\.hbdistribution\.json$/);
 assert.equal(evidence.simultaneousDocking,true);
 assert.equal(evidence.browserTreeAndFilter,true);
 assert.equal(evidence.modelImportPreview,true);

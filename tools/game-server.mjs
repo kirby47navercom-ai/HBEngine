@@ -11,6 +11,7 @@ import readline from 'node:readline';
 import {runProject} from './run-project.mjs';
 import {createLanSessions} from './lan-sessions.mjs';
 import {registerSessionProvider} from '../prototype/session-provider.js';
+import {createLocalPlatform} from '../prototype/platform-local.js';
 import {nativeGameStorage} from './native-game-storage.mjs';
 import {NetworkSession} from '../prototype/network-session.js';
 
@@ -22,7 +23,7 @@ export async function runGameServer(file,{scene,saveDirectory,port,bind,name,max
   let session,started=performance.now(),busy=0,frames=0,since=performance.now(),cpu=process.cpuUsage(),measured={cpuPercent:0,frameMs:0,framesPerSecond:0};const pace=framePacer(rate),provider=createLanSessions({bind:bind||process.env.HB_NET_BIND||'0.0.0.0',port});
   const release=registerSessionProvider({...provider,id:'server'});
   try{
-    await runProject(file,{interactive:true,developerRun,storage,scene,saveDirectory,captureState:false,onLog,...(openProject?{openProject,nativeHost}:{}),
+    await runProject(file,{interactive:true,developerRun,storage,scene,saveDirectory,captureState:false,onLog,platformServices:createLocalPlatform({storage}),/* no player is signed in on a server, so no store client starts */...(openProject?{openProject,nativeHost}:{}),
       session:async game=>{
         session=new NetworkSession({game:game.id,version:game.version,log:message=>onLog?.(message)});if(simulate)session.simulate(simulate);
         await session.host({name:name||'',maxPlayers,visibility,lateJoin,reconnectTime,provider:'server',dedicated:true,key,port});
