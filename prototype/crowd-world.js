@@ -25,15 +25,23 @@ export class CrowdWorld {
   rand(i){let s=this.random[i];s^=s<<13;s^=s>>>17;s^=s<<5;s>>>=0;this.random[i]=s;return s/4294967296;}
   between(i,[a,b]){return a+(b-a)*this.rand(i);}
   addGroup(g){this.groups.push({kind:'walk',radius:.28,scale:[.92,1.08],paths:[],...g,count:0,home:null,field:null});return this.groups.length-1;}
+  // Across a path, every quarter metre that is free from two metres before to two metres behind. Lanes spread over these, so
+  // people pass a kiosk or a tree on both sides.
+  openSlots(x,z,dx,dz,width,radius,out,at=0){const {grid}=this,half=Math.floor(width*2);let n=0;for(let k=-half;k<=half;k++){let free=true;for(let a=-2;a<=2.01&&free;a+=.4){const c=grid.at(x+dx*a-dz*k*.25,z+dz*a+dx*k*.25);free=c<0?Math.abs(a)>.5:grid.walk[c]===1&&grid.clear[c]>=radius*.8;}if(free)out[at+n++]=k*.25;}
+    if(!n)for(let k=-half;k<=half;k++){const c=grid.at(x-dz*k*.25,z+dx*k*.25);if(c>=0&&grid.walk[c]&&grid.clear[c]>=radius*.8)out[at+n++]=k*.25;}return n;}
+  openLanes(p,i,radius){p.free[i]=this.openSlots(p.x[i],p.z[i],p.dx[i],p.dz[i],p.width,radius,p.slots,i*p.across);}
+  // A straight stretch is kept when its outer lanes get past everything that stands on it.
+  passable(a,b,width,radius){const length=Math.hypot(b[0]-a[0],b[2]-a[2]);if(length<1e-6||this.grid.open(a[0],a[2],b[0],b[2],radius))return true;const dx=(b[0]-a[0])/length,dz=(b[2]-a[2])/length,out=[],last=[null,null];
+    for(let d=0;d<=length;d++){const x=a[0]+dx*d,z=a[2]+dz*d,n=this.openSlots(x,z,dx,dz,width,radius,out);if(!n)return false;for(const [k,f] of [[0,.1],[1,.9]]){const o=out[Math.round(f*(n-1))],q=[x-dz*o,z+dx*o];if(last[k]&&!this.grid.open(...last[k],...q,0))return false;last[k]=q;}}return true;}
   // points are world positions; the way between them bends around walls. width metres, end: turn | loop | respawn.
   addPath({points,width=2,twoWay=true,end='turn',signal=null,stops=[],radius=.35}){
-    const {grid}=this,line=[points[0]];for(let i=1;i<points.length;i++){const way=grid.route(points[i-1],points[i],radius);if(!way)throw Error('군중 경로의 '+i+'번째와 '+(i+1)+'번째 점 사이에 걸어갈 길이 없어요. 점을 바닥 위로 옮기거나 막은 물체를 치우세요.');line.push(...way.slice(1));}
+    const {grid}=this,line=[points[0]];for(let i=1;i<points.length;i++){const way=this.passable(points[i-1],points[i],width,radius)?[points[i-1],points[i]]:grid.route(points[i-1],points[i],radius);if(!way)throw Error('군중 경로의 '+i+'번째와 '+(i+1)+'번째 점 사이에 걸어갈 길이 없어요. 점을 바닥 위로 옮기거나 막은 물체를 치우세요.');line.push(...way.slice(1));}
     if(end==='loop')line.push(line[0]);const xs=[],zs=[];let carry=0;
     for(let i=1;i<line.length;i++){const [ax,,az]=line[i-1],[bx,,bz]=line[i],length=Math.hypot(bx-ax,bz-az);if(length<1e-6)continue;let at=carry;for(;at<length;at++){xs.push(ax+(bx-ax)*at/length);zs.push(az+(bz-az)*at/length);}carry=at-length;}
     const last=line.at(-1);if(end!=='loop'){xs.push(last[0]);zs.push(last[2]);}if(xs.length<2)throw Error('군중 경로가 너무 짧아요. 1 m보다 길게 놓으세요.');
-    const n=xs.length,p={x:Float32Array.from(xs),z:Float32Array.from(zs),dx:new Float32Array(n),dz:new Float32Array(n),leftRoom:new Float32Array(n),rightRoom:new Float32Array(n),count:n,width,twoWay,end,signal,stops:stops.map(s=>({...s,at:Math.max(0,Math.min(n-1,s.at))})),links:[[],[]],exits:[]};
+    const n=xs.length,p={x:Float32Array.from(xs),z:Float32Array.from(zs),dx:new Float32Array(n),dz:new Float32Array(n),across:Math.floor(width*2)*2+1,slots:new Float32Array(n*(Math.floor(width*2)*2+1)),free:new Uint16Array(n),count:n,width,twoWay,end,signal,stops:stops.map(s=>({...s,at:Math.max(0,Math.min(n-1,s.at))})),links:[[],[]],exits:[]};
     for(let i=0;i<n;i++){const a=end==='loop'?(i+n-1)%n:Math.max(0,i-1),b=end==='loop'?(i+1)%n:Math.min(n-1,i+1),dx=xs[b]-xs[a],dz=zs[b]-zs[a],l=Math.hypot(dx,dz)||1;p.dx[i]=dx/l;p.dz[i]=dz/l;
-      for(const [key,side] of [['leftRoom',-1],['rightRoom',1]]){let free=0;for(let w=.25;w<=width/2+1e-6;w+=.25){const c=grid.at(xs[i]-dz/l*w*side,zs[i]+dx/l*w*side);if(c<0||!grid.walk[c]||grid.clear[c]<radius*.8)break;free=w;}p[key][i]=free;}}
+      this.openLanes(p,i,radius);}
     this.paths.push(p);return this.paths.length-1;
   }
   // Paths of a group that touch become one network: ends join other paths anywhere along them.
@@ -76,7 +84,7 @@ export class CrowdWorld {
   green(signal){if(!signal)return true;const all=signal.green+signal.red;return ((this.time+(signal.offset||0))%all+all)%all<signal.green;}
   joinPath(i,x,z){const g=this.groups[this.group[i]],c=this.grid.at(x,z),o=c>=0&&g.home?g.home.owner[c]:-1;if(o<0)return false;const [path,at]=g.homeOwner[o];this.path[i]=path;this.along[i]=at;if(!this.paths[path].twoWay)this.sign[i]=1;return true;}
   // Keep right on two-way paths; stay inside the free width at this point.
-  laneOffset(i,p,s){const right=p.twoWay?this.lane[i]*.92+.08:this.lane[i]*2-1,side=p.twoWay?(this.sign[i]?-right:right):right,room=side<0?p.leftRoom[s]:p.rightRoom[s];return side*Math.max(0,room-.05);}
+  laneOffset(i,p,s){const right=p.twoWay?this.lane[i]*.92+.08:this.lane[i]*2-1,side=p.twoWay?(this.sign[i]?-right:right):right,n=p.free[s];if(!n)return 0;const at=(side+1)/2*(n-1),k=Math.min(n-1,Math.floor(at)),a=p.slots[s*p.across+k],b=p.slots[s*p.across+Math.min(n-1,k+1)];return b-a>.3?at-k<.5?a:b:a+(b-a)*(at-k);}
 
   sort(){
     const {grid,cell,cellCols,cellRows,cellStart,cellOf,order,x,z,vx,vz,radius,alive,sx,sz,svx,svz,sr,externals}=this,high=this.high,inv=1/cell;cellStart.fill(0);const where=(a,b)=>{const i=Math.floor((a-grid.minX)*inv),k=Math.floor((b-grid.minZ)*inv);return (k<0?0:k>=cellRows?cellRows-1:k)*cellCols+(i<0?0:i>=cellCols?cellCols-1:i);};
@@ -169,7 +177,7 @@ export class CrowdWorld {
     // Where on the path am I: move along with the walk, corrected towards the nearest point.
     const before=this.along[i];let along=before+((x-p.x[s])*p.dx[s]+(z-p.z[s])*p.dz[s]-(before-s));along=before+Math.max(-1.2,Math.min(1.2,along-before));if(loop)along=(along%n+n)%n;else along=Math.max(0,Math.min(n-1,along));this.along[i]=along;s=Math.min(n-1,Math.floor(along));
     const side=-(x-p.x[s])*p.dz[s]+(z-p.z[s])*p.dx[s],away=Math.max(Math.abs(side),Math.hypot(x-p.x[s],z-p.z[s])-1.5);
-    if(away>p.width/2+1.2||away>1&&!this.grid.open(x,z,p.x[s],p.z[s],0)){const o=this.joinPath(i,x,z);if(o&&g.home.next[this.grid.at(x,z)]<8&&this.grid.along(g.home,x,z,out)){out[0]*=pace;out[1]*=pace;}return out;}
+    const own=this.laneOffset(i,p,s);if(away>p.width/2+1.2||away>1&&!this.grid.open(x,z,p.x[s]-p.dz[s]*own,p.z[s]+p.dx[s]*own,0)){const o=this.joinPath(i,x,z);if(o&&g.home.next[this.grid.at(x,z)]<8&&this.grid.along(g.home,x,z,out)){out[0]*=pace;out[1]*=pace;}return out;}
     // Side streets and crossings that start along this path.
     for(const e of p.exits)if(before!==along&&(e.at-before)*(e.at-along)<=0&&Math.abs(along-before)<2&&this.rand(i)<.3){this.take(i,e.path,e.entry,e.sign);return this.followPath(i,g,pace,dt);}
     if(!loop&&(forward>0?along>n-1.6:along<.6)){const links=p.links[forward>0?1:0];

@@ -20,8 +20,10 @@ import {synthesizeSound} from '../prototype/sound-synth.js';
 import {effectCatalog,effectErrorText,normalizeEffect} from '../prototype/vfx-graph.js';
 import {effectTemplates} from '../prototype/vfx-templates.js';
 import {describeEffect} from '../prototype/vfx-editing.js';
+import {crowdBehaviorError,crowdConditions,crowdMoves,crowdPresets,crowdSuffix} from '../prototype/crowd-behavior.js';
+import {crowdSetupError} from '../prototype/crowd-setup.js';
 import {pluginNamesIn} from './project-plugins.mjs';
-import {missingPluginMessage} from '../prototype/features/index.js';
+import {featureNodes,missingPluginMessage} from '../prototype/features/index.js';
 
 // Node settings that are not pins. `inputs` accepts them next to pin values so a caller needs one place only.
 const nodeSettings={
@@ -421,6 +423,15 @@ export function authoringMethods(access){
       const {data,errors}=normalizeEffect(source);if(errors.length)throw Error('이펙트를 저장하지 않았어요. 고칠 곳:\n'+effectErrorText(errors));
       const t=await target(file,'vfx',create);data.name||=path.posix.basename(t.file).slice(0,-assetSuffix.vfx.length);const doc=await load(t.exists?t.file:await makeFile(t,'vfx'));change(doc,data);
       return {...(t.exists?{}:{created:true}),...summary(doc),emitters:data.emitters.map(e=>({name:e.name,modules:e.spawn.length+e.initialize.length+e.update.length+e.output.length}))};
+    },
+    // One call fills a street, a plaza or a battlefield: the crowd object, its settings and, when given, its behaviour asset.
+    'ai.crowd':async({scene,name='Crowd',position,behavior,...properties})=>{
+      const known=componentDefinitions.Crowd.properties;if(!Object.keys(properties).length&&behavior===undefined&&position===undefined)return {about:componentDefinitions.Crowd.ai,properties:Object.fromEntries(Object.entries(known).map(([k,f])=>[k,{default:f.default??f.value,...(f.choices?{choices:f.choices.map(c=>c[0])}:{})}])),behavior:{format:"{path:'Assets/AI/Name.hbcrowd.json',start,states:[{name,move,speed:[min,max],clip,next:[{to,when,after:[min,max],distance,chance}]}]}",moves:crowdMoves,conditions:{...crowdConditions,'signal:NAME':'node crowdSignal was called with NAME'},example:crowdPresets.wander},spots:componentDefinitions.CrowdSpot.ai,nodes:featureNodes().filter(n=>n.feature==='crowd').map(n=>n.key)};
+      for(const key of Object.keys(properties))if(!own(known,key))throw Error('군중에 "'+key+'" 설정은 없어요. 쓸 수 있는 설정: '+Object.keys(known).join(', '));
+      if(behavior&&typeof behavior==='object'){const {path:file,...rest}=behavior,data={version:1,name:path.posix.basename(String(file)).slice(0,-crowdSuffix.length)||'Crowd',...rest},wrong=crowdBehaviorError(data);if(wrong)throw Error('군중 행동을 저장하지 않았어요. '+wrong);const t=await target(file,'crowd',true),doc=await load(t.exists?t.file:await makeFile(t,'crowd'));change(doc,data);behavior=t.file;}
+      if(behavior!==undefined)properties.behavior=behavior;const t=await target(scene??record().manifest.startupScene,'scene'),doc=await load(t.file),next=structuredClone(doc.data),found=next.objects.find(o=>o.id===name||o.name===name),old=found?.components?.find(c=>c.type==='Crowd');
+      const problem=crowdSetupError({...componentDefaults('Crowd'),...old?.properties,...properties});if(problem)throw Error(problem);
+      const row={...(position?{position}:{}),components:{Crowd:properties}},result=await editScene(next,found?{modify:[{object:found.id,...row}]}:{add:[{kind:'empty',name,...row}]},helpers,doc);change(doc,next);return {...summary(doc),...result,crowd:found?.id||next.objects.at(-1).id};
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;

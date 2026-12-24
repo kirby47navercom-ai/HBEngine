@@ -8,6 +8,7 @@ import {crowdPerson,crowdCar} from './crowd-figure.js';
 import {crowdPresets,compileCrowdBehavior,crowdBehaviorError} from './crowd-behavior.js';
 import {splineCurve} from './spline-curve.js';
 export const crowdScenes=[['street','거리'],['plaza','광장'],['battlefield','전쟁터'],['traffic','차도'],['custom','직접 구성']];
+const palette=(...rows)=>Object.fromEntries(rows.flatMap(v=>Array.isArray(v)?v.filter(r=>r?.material&&Array.isArray(r.colors)).map(r=>[r.material,r.colors]):Object.entries(v||{})));
 const list=v=>Array.isArray(v)?v:[],vec=(v,n=3)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
 export function crowdSetupError(p){
   if(!Number.isInteger(p.count)||p.count<0||p.count>crowdLimit)return '인원은 0~'+crowdLimit+'명이에요.';if(!vec(p.size)||p.size.some(v=>v<=0||v>2000))return '영역 크기는 0보다 크고 2000 m 이하인 [x, y, z]예요.';
@@ -25,7 +26,7 @@ function presetGroups(p,at,yaw,paths){
   // A street of its own: two pavements, crossings with lights, and lanes for cars between them.
   const cars=Math.min(p.cars||0,Math.max(0,crowdLimit-p.count)),road=cars||W>5?W*.5:0,walk=Math.max(1.2,(W-road)*.92),middle=road+(W-road)/2,out=[],group={paths:[]};
   if(!road)group.paths.push({points:[place(-L,0),place(L,0)],width:W*2*.92});else{for(const side of [-1,1])group.paths.push({points:[place(-L,middle*side),place(L,middle*side)],width:walk});}
-  const crossings=road?Math.max(1,Math.floor(L*2/45)):0,green=9,red=16;for(let k=0;k<crossings;k++){const l=-L+(k+.5)*L*2/crossings;group.paths.push({points:[place(l,-middle),place(l,middle)],width:3.2,signal:{green,red,offset:0}});}
+  const crossings=road?Math.max(1,Math.floor(L*2/45)):0,green=9,red=16;for(let k=0;k<crossings;k++){const l=-L+(k+.5)*L*2/crossings;group.paths.push({points:[place(l,-road-.7),place(l,road+.7)],width:4,signal:{green,red,offset:0}});}
   out.push(walkers('people',p.count,'street',group));
   if(cars)out.push({name:'cars',kind:'drive',count:cars,behavior:'traffic',paths:[1,-1].map(k=>({points:[place(-L*k,road/2*(along?k:-k)),place(L*k,road/2*(along?k:-k))],width:1,twoWay:false,end:'respawn',stops:Array.from({length:crossings},(_,i)=>({at:(i+.5)*L*2/crossings-4,green:red-4,red:green+4,offset:-green-2}))}))});return out;
 }
@@ -42,13 +43,13 @@ export async function buildCrowd({object,properties:p,objects=[],position=[0,0,0
   const ground=solids&&library?crowdGround(solids,{min:low,max:high,cell,seeds},library):{grid:CrowdGrid.build({min:low,max:high,cell,seeds:[[0,position[1],0]]}),posts:[],flat:true};if(!ground.grid.walkable)throw Error('군중이 걸을 바닥이 없어요. 오브젝트를 콜라이더가 있는 바닥 높이에 놓으세요.');
   // Looks: the models of the component, or people and cars made by code.
   const looks=[],indexOf=look=>{let i=looks.indexOf(look);if(i<0){i=looks.length;looks.push(look);}return i;};
-  for(const g of groups){const models=list(g.models).length?g.models:g.kind==='drive'?list(p.vehicles):list(p.models),colors={...p.colors,...g.colors};g.looks=[];
+  for(const g of groups){const models=list(g.models).length?g.models:g.kind==='drive'?list(p.vehicles):list(p.models),colors=palette(p.colors,g.colors);g.looks=[];
     for(const entry of models){const name=typeof entry==='string'?entry:entry?.model;if(!loadModel){notes.push('이 화면에서는 모델 대신 기본 사람을 보여요.');break;}g.looks.push(indexOf(bakeCrowdLook(await loadModel(name),{colors,...(typeof entry==='object'?{clips:entry.clips||{},height:entry.height||0}:{})})));}
     if(!g.looks.length)g.looks.push(indexOf(bakeCrowdLook(g.kind==='drive'?crowdCar():crowdPerson(),{colors})));}
   if(looks.length>255)throw Error('군중 하나에 모델은 255개까지예요.');
   const world=new CrowdWorld({grid:ground.grid,capacity:Math.max(1,Math.min(crowdLimit,p.capacity||0),Math.round(total*share)+(limit<crowdLimit?0:256)>crowdLimit?crowdLimit:Math.round(total*share)+256),seed:p.seed,looks,health:p.health});
   world.posts=ground.posts;world.externals=ground.posts.slice();
-  for(const o of objects)for(const c of o.components||[])if(c.type==='CrowdSpot'&&c.properties?.enabled!==false){const s={clip:'Sit',duration:[8,20],radius:6,capacity:1,chance:.25,...c.properties},at=worldOf(o);if(world.grid.at(at[0],at[2])>=0)world.addSpot({...s,position:at,yaw:(o.rotation?.[1]||0)*Math.PI/180});}
+  for(const o of objects)for(const c of o.components||[])if(c.type==='CrowdSpot'&&c.properties?.enabled!==false){const s={clip:'Sit',minTime:8,maxTime:20,radius:6,capacity:1,chance:.25,...c.properties},at=worldOf(o);if(world.grid.at(at[0],at[2])>=0)world.addSpot({...s,duration:[Math.min(s.minTime,s.maxTime),s.maxTime],position:at,yaw:(o.rotation?.[1]||0)*Math.PI/180});}
   for(const [k,g] of groups.entries()){
     const source=typeof g.behavior==='object'&&g.behavior?g.behavior:crowdPresets[g.behavior]||await readBehavior?.(g.behavior),own=!list(p.groups).length&&p.behavior&&g.kind!=='drive'?await readBehavior?.(p.behavior):null,data=own||source;if(!data)throw Error('군중 행동 에셋을 찾지 못했어요: '+g.behavior);const wrong=crowdBehaviorError(data);if(wrong)throw Error('군중 행동: '+wrong);
     const paths=[];for(const path of g.paths)try{paths.push(world.addPath({width:p.pathWidth,...path,radius:g.kind==='drive'?1:p.radius}));}catch(error){if(g.paths.length===1)throw error;notes.push(error.message);}
