@@ -2,7 +2,7 @@
 // step (game time and real time) and an event, with no other engine edit. Real features must describe themselves for AI.
 import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';
 import {action,enabled,event,field,pin,pure} from '../prototype/features/define.js';
-import {features} from '../prototype/features/index.js';import {runtimes} from '../prototype/features/runtime.js';
+import {features} from '../prototype/features/index.js';
 
 for(const f of features){assert.ok(f.id&&f.title&&f.ai,'feature text: '+f.id);for(const [type,c] of Object.entries(f.components||{}))assert.ok(c.label&&c.ai&&c.properties?.enabled,'component text: '+type);for(const n of f.nodes||[])assert.ok(n.title&&n.ko&&n.ai,'node text: '+n.key);}
 const seen=[];let disposed=0;
@@ -10,6 +10,8 @@ features.push({id:'checkfeature',title:'Check',ai:'Check only.',components:{Chec
   pure('checkDouble','Check Double','검사 두 배','검사',[pin('value','Value','float')],[pin('return','Result','float')],'Doubles.'),
   action('checkMark','Check Mark','검사 표시','검사',[pin('value','Value','float')],[],'Records and fires the event.'),
   event('onCheckMark','On Check Mark','검사 이벤트','검사',[pin('value','Value','float')],'Fired by Check Mark.')]});
+// Runtime modules load the component definitions, so the check feature is registered above first.
+const {runtimes}=await import('../prototype/features/runtime.js');
 runtimes.push({id:'checkfeature',create:()=>({steps:0,services:{checkDouble:a=>({return:a.value*2}),async checkMark(a,{binding,vm}){seen.push(a.value);await vm.emit(binding,'onCheckMark',{value:a.value});}},step(vm,delta,rawDelta){this.steps++;seen.steps=this.steps;assert.ok(rawDelta>0&&delta>=0);},dispose(){disposed++;}})});
 const {connect,makeNode,catalog}=await import('../prototype/blueprint-model.js'),{componentDefaults,componentDefinitions}=await import('../prototype/scene-components.js');
 const {createProject}=await import('./project-manifest.mjs'),{runProject}=await import('./run-project.mjs');
