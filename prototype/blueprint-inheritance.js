@@ -65,6 +65,7 @@ function composeBlueprint(child,parent,path){
     const parentEvents=new Map(root.nodes.filter(n=>events.has(n.key)).map(n=>[blueprintEventIdentity(n),n])),ownEvents=child.nodes.filter(n=>events.has(n.key));
     for(const n of ownEvents){const inheritedEvent=parentEvents.get(blueprintEventIdentity(n));if(inheritedEvent){inheritedEvent.parentKey=inheritedEvent.key;inheritedEvent.key='parentEntry';}}
     root.nodes.push(...copy(child.nodes));root.edges.push(...copy(child.edges));root.comments=[...(root.comments||[]),...copy(child.comments||[])];
+    delete root.bookmarks;if(child.bookmarks)root.bookmarks=copy(child.bookmarks); // a parent's bookmarks stay in the parent
     if(child.watches)root.watches=[...(root.watches||[]),...copy(child.watches)];
     if(legacyTemplateConstruction(parent.construction)&&root.construction){root.construction.nodes=root.construction.nodes.slice(0,1);root.construction.edges=[];}
     if(child.construction){for(const n of root.construction?.nodes||[])if(n.key==='construction'){n.parentKey=n.key;n.key='parentEntry';}root.construction={nodes:[...(root.construction?.nodes||[]),...copy(child.construction.nodes)],edges:[...(root.construction?.edges||[]),...copy(child.construction.edges)],comments:[...(root.construction?.comments||[]),...copy(child.construction.comments||[])]};}
@@ -90,6 +91,7 @@ export function serializeBlueprint(root){
   for(const [key,value] of Object.entries(root.settings?.nativeDefaults||{}))if(!same(value,defaults.nativeDefaults[key])){child.settings.nativeDefaults??={};child.settings.nativeDefaults[key]=copy(value);}
   for(const [key,value] of Object.entries(root.settings||{}))if(!['parentClass','nativeDefaults','variableDefaults','componentOverrides'].includes(key)&&(Object.hasOwn(child.settings,key)||!same(value,defaults.settings[key])))child.settings[key]=copy(value);
   if(root.construction){const nodes=root.construction.nodes.filter(n=>!inherited.nodes.includes(n.id));if(nodes.length||authored.construction)child.construction={nodes:copy(nodes),edges:copy(root.construction.edges.filter(e=>!inherited.nodes.includes(e.from.node)&&!inherited.nodes.includes(e.to.node))),comments:copy((root.construction.comments||[]).filter(c=>!inherited.comments.includes(c.id)))};else delete child.construction;}
+  if(root.bookmarks!==undefined)child.bookmarks=copy(root.bookmarks);
   if(root.watches!==undefined)child.watches=copy(root.watches.filter(w=>!inherited.nodes.includes(w.node)));
   const originalNodes=new Map(allGraphContexts(authored).flatMap(g=>g.nodes).map(n=>[n.id,n]));
   for(const g of allGraphContexts(child))for(const n of g.nodes){delete n.parentEntryId;delete n.parentDefinitionId;if(n.key==='callParent'&&n.parentEvent&&!Object.hasOwn(originalNodes.get(n.id)||{},'parentPin'))delete n.parentPin;}delete child.native;delete child.inheritance;return child;
@@ -135,7 +137,7 @@ export function overrideBlueprintFunction(root,id){
   if(!blueprintOverrideAllowed(root,parent))throw Error('Public 또는 Protected 부모 함수를 선택하세요. Private 함수는 재정의할 수 없어요.');
   const data=serializeBlueprint(root),entry={...makeNode('functionInput',40,50),definitionId:id},exit={...makeNode('functionOutput',720,50),definitionId:id},call={...makeNode('callParent',360,50),parentFunctionId:id};
   const definition={...copy(parent),graph:{nodes:[entry,call,exit],edges:[...parent.inputs.map(p=>({from:{node:entry.id,pin:p.id},to:{node:call.id,pin:p.id}})),...parent.outputs.map(p=>({from:{node:call.id,pin:p.id},to:{node:exit.id,pin:p.id}}))],comments:[]}};
-  delete definition.parentImplementation;data.functions??=[];data.functions.push(definition);return data;
+  delete definition.parentImplementation;delete definition.localVariables;data.functions??=[];data.functions.push(definition);return data;
 }
 
 export function authoredGraphContext(root,view='event'){

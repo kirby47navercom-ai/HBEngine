@@ -39,6 +39,8 @@ class EditorGraphPanel final : public EditorPanelBase {
             if(x>=at.x&&x<=at.x+w&&y>=at.y&&y<=at.y+24*zoom)return c.value("id",std::string());}
         return std::nullopt;
     }
+    std::map<std::string,UINT32> marks; // changed nodes of the last comparison
+    std::string debugNode;std::vector<std::wstring> debugLines; // paused node (orange) and its values in the top-left box
     int hoverEdge=-1; // wire under the mouse (drawn thicker; right-click deletes it)
     // Index of the wire whose curve passes within 6 px of (x, y), sampling the same Bezier the wire is drawn with.
     int edgeAt(float x,float y){
@@ -127,6 +129,8 @@ class EditorGraphPanel final : public EditorPanelBase {
             if(at.x+w<0||at.y+h<0||at.x>bounds[2]||at.y>bounds[3])continue;
             box(at.x,at.y,w,h,theme.field,chosen(node.id)?theme.accent:theme.line);
             fill(at.x+1,at.y+1,w-2,header*zoom,theme.raised);
+            if(const auto mark=marks.find(node.id);mark!=marks.end()){brush->SetColor(D2D1::ColorF(mark->second));canvas->DrawRectangle(D2D1::RectF(at.x-2,at.y-2,at.x+w+2,at.y+h+2),brush,2.f);}
+            if(node.id==debugNode){brush->SetColor(D2D1::ColorF(0xf2a33a));canvas->DrawRectangle(D2D1::RectF(at.x-3,at.y-3,at.x+w+3,at.y+h+3),brush,3.f);}
             if(node.breakpoint){brush->SetColor(D2D1::ColorF(0xef6368));canvas->FillEllipse(D2D1::Ellipse({at.x+w-13*zoom,at.y+header*zoom*.5f},5*zoom,5*zoom),brush);}
             label(node.title,bold,at.x+8,at.y,w-16,header*zoom,theme.text);
             for(bool output:{false,true}){
@@ -140,6 +144,10 @@ class EditorGraphPanel final : public EditorPanelBase {
                     text->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
                 }
             }
+        }
+        if(!debugLines.empty()){
+            const float line=20,w=std::min(380.f,bounds[2]*.6f),h=line*float(debugLines.size())+10;box(8,8,w,h,theme.raised,D2D1::ColorF(0xf2a33a));
+            for(std::size_t i=0;i<debugLines.size();++i)label(debugLines[i],i?text:bold,18,13+line*float(i),w-20,line,theme.text);
         }
         if(boxing){ // marquee
             const float l=std::min(start.x,boxEnd.x),tp=std::min(start.y,boxEnd.y);brush->SetColor(theme.accent);canvas->DrawRectangle(D2D1::RectF(l,tp,l+std::abs(boxEnd.x-start.x),tp+std::abs(boxEnd.y-start.y)),brush,1.f);}
@@ -318,7 +326,14 @@ public:
         info["graphicsError"]=graphicsError;
         return info;
     }
+    // Bookmarks: the graph point in the middle of the panel and its zoom.
+    Json viewCenter()const{return {{"x",(bounds[2]*.5f-pan.x)/zoom},{"y",(bounds[3]*.5f-pan.y)/zoom},{"zoom",zoom}};}
+    void lookAt(float x,float y,float scale){zoom=std::clamp(scale,.3f,2.f);pan={bounds[2]*.5f-x*zoom,bounds[3]*.5f-y*zoom};InvalidateRect(window,nullptr,FALSE);}
     Json spawnPosition()const{return {{"x",(bounds[2]*.35f-pan.x)/zoom},{"y",(bounds[3]*.25f-pan.y)/zoom}};}
+    void markNodes(std::map<std::string,UINT32> next){marks=std::move(next);if(window)InvalidateRect(window,nullptr,FALSE);}
+    std::size_t marked()const{return marks.size();}
+    void debugAt(std::string id,std::vector<std::wstring> lines){debugNode=std::move(id);debugLines=std::move(lines);if(window)InvalidateRect(window,nullptr,FALSE);}
+    std::pair<std::string,std::size_t> debugShown()const{return {debugNode,debugLines.size()};}
     void probePaint(){InvalidateRect(window,nullptr,FALSE);SendMessageW(window,WM_PAINT,0,0);}
     void probeMove(const std::string& id,int dx,int dy){
         const auto* node=find(id);

@@ -256,6 +256,9 @@ class NativeEditorShell {
     static constexpr Command ShowTests=static_cast<Command>(1480),ShowPlugins=static_cast<Command>(1481),ShowEditorScripts=static_cast<Command>(1482);ProjectToolsWindow projectTools;
     static constexpr Command ToggleFps=static_cast<Command>(950),CameraSpeedFirst=static_cast<Command>(1110),CameraSpeedLast=static_cast<Command>(1129),ConsoleInput=static_cast<Command>(960),GameViewToggle=static_cast<Command>(961),GridToggle=static_cast<Command>(962),ViewLit=static_cast<Command>(963),ViewUnlit=static_cast<Command>(964),ViewWireframe=static_cast<Command>(965),QuadToggle=static_cast<Command>(966),SpaceToggle=static_cast<Command>(967),SurfaceSnapToggle=static_cast<Command>(968),DropToFloor=static_cast<Command>(969),PilotToggle=static_cast<Command>(970),ShowHistory=static_cast<Command>(971),ShowProfiler=static_cast<Command>(977),ProjectSettings=static_cast<Command>(974),PivotToggle=static_cast<Command>(975),CommandPalette=static_cast<Command>(976),BakeLighting=static_cast<Command>(978),NavigationToggle=static_cast<Command>(979),BakeNavMesh=static_cast<Command>(980),SaveNamedLayout=static_cast<Command>(981),ShowSource=static_cast<Command>(983),RebindShortcut=static_cast<Command>(984),ResetShortcuts=static_cast<Command>(985),CollisionToggle=static_cast<Command>(986),SelectAllActors=static_cast<Command>(991),SaveAllDocuments=static_cast<Command>(994),ResetPosition=static_cast<Command>(996),DetailsSearch=static_cast<Command>(1001),DuplicateAsset=static_cast<Command>(1002),HideSelected=static_cast<Command>(1003),ShowAllHidden=static_cast<Command>(1004),IsolateSelected=static_cast<Command>(1005),BusyCancel=static_cast<Command>(1006),CollisionLayers=static_cast<Command>(1007),PlayFromHere=static_cast<Command>(1008),FrameAll=static_cast<Command>(1009),CopyTransform=static_cast<Command>(1011),PasteTransform=static_cast<Command>(1012),ShowReferences=static_cast<Command>(1013),OpenLastToggle=static_cast<Command>(1014),CloseOtherTabs=static_cast<Command>(1015),CloseTabsRight=static_cast<Command>(1016),CloseAllTabs=static_cast<Command>(1017),ReopenClosedTab=static_cast<Command>(1018),MaximizeViewport=static_cast<Command>(1027),ViewportScreenshot=static_cast<Command>(1028),ShowAbout=static_cast<Command>(1029),LightThemeToggle=static_cast<Command>(1030),LanguageKorean=static_cast<Command>(1031),LanguageEnglish=static_cast<Command>(1032),ShowTabList=static_cast<Command>(1061),CollapseToFunction=static_cast<Command>(1062),SimulateScene=static_cast<Command>(1068),Autosave30=static_cast<Command>(1069),Autosave60=static_cast<Command>(1070),Autosave300=static_cast<Command>(1071),AutosaveOff=static_cast<Command>(1072),SnapScaleFirst=static_cast<Command>(1073),SnapScaleLast=static_cast<Command>(1076),ShowPanelFirst=static_cast<Command>(1077),ShowPanelLast=static_cast<Command>(1083),CutActor=static_cast<Command>(1085),ClearRecent=static_cast<Command>(1086),OpenDocsFirst=static_cast<Command>(1087),OpenDocsLast=static_cast<Command>(1089),ExitEditor=static_cast<Command>(1090),PreviewShapeFirst=static_cast<Command>(1091),PreviewShapeLast=static_cast<Command>(1095),NewScene=static_cast<Command>(1096),SelectChildren=static_cast<Command>(1097),FindReferences=static_cast<Command>(1098),ShowBoundsToggle=static_cast<Command>(1099),ContentDrawer=static_cast<Command>(1101),CameraTransform=static_cast<Command>(1100),CollapseToMacro=static_cast<Command>(1063),AlignNodesLeft=static_cast<Command>(1064),AlignNodesTop=static_cast<Command>(1065),DistributeNodesH=static_cast<Command>(1066),DistributeNodesV=static_cast<Command>(1067),MoveToFolder=static_cast<Command>(1033),RemoveFromFolder=static_cast<Command>(1034),ExpandAllOutliner=static_cast<Command>(1035),CollapseAllOutliner=static_cast<Command>(1036),SelectSimilar=static_cast<Command>(1037),SnapSelectionToGrid=static_cast<Command>(1038),BatchRename=static_cast<Command>(1039),FavoriteToggle=static_cast<Command>(1040),ReplaceWithAsset=static_cast<Command>(1041),FindInBlueprints=static_cast<Command>(1042),PlaySize720=static_cast<Command>(1043),PlaySize1080=static_cast<Command>(1044),PlaySize540=static_cast<Command>(1045),PlaySize360=static_cast<Command>(1046),MeasureSelection=static_cast<Command>(1047),NextTab=static_cast<Command>(1048),PreviousTab=static_cast<Command>(1049),BrowseToAsset=static_cast<Command>(1050),EditActorAsset=static_cast<Command>(1051),EditorFullscreen=static_cast<Command>(1052),FocusSearch=static_cast<Command>(1053),RefreshContent=static_cast<Command>(1054),GridSmaller=static_cast<Command>(1055),GridLarger=static_cast<Command>(1056),ViewPerspective=static_cast<Command>(1057),ViewFront=static_cast<Command>(1058),ViewTop=static_cast<Command>(1059),ViewSide=static_cast<Command>(1060),SortByName=static_cast<Command>(1019),SortByKind=static_cast<Command>(1020),SortByModified=static_cast<Command>(1021),SortBySize=static_cast<Command>(1022),TileSmall=static_cast<Command>(1023),TileMedium=static_cast<Command>(1024),TileLarge=static_cast<Command>(1025),TileHuge=static_cast<Command>(1026),GroupSelection=static_cast<Command>(1010),ResetRotation=static_cast<Command>(997),ResetScale=static_cast<Command>(998),SaveDocumentAs=static_cast<Command>(995),DeselectActors=static_cast<Command>(992),InvertSelection=static_cast<Command>(993),GenerateLods=static_cast<Command>(987),StreamingToggle=static_cast<Command>(988),ParticlePlayToggle=static_cast<Command>(989),ParticleRestart=static_cast<Command>(990),LoadNamedLayout=static_cast<Command>(982),PauseGame=static_cast<Command>(972),StepGameFrame=static_cast<Command>(973);
     HWND busyBar=nullptr,busyCancel=nullptr;Command busyCommand=Command(0);int busyJobs=0;
+    // Blueprint authoring and debugging: 1130-1145.
+    static constexpr Command AddLocalVariable=static_cast<Command>(1130),EditVariables=static_cast<Command>(1131),StepOverPlay=static_cast<Command>(1132),StepOutPlay=static_cast<Command>(1133),DebugObject=static_cast<Command>(1134),CompareGraph=static_cast<Command>(1135),NextGraphChange=static_cast<Command>(1136),AddBookmark=static_cast<Command>(1137),GoBookmark=static_cast<Command>(1138),DeleteBookmark=static_cast<Command>(1139);
+    Json diffRows=Json::array(),diffRevision;std::string diffPath;std::size_t diffAt=0;
     static constexpr Command MeshAtlasStart=static_cast<Command>(149),MeshAtlasCancel=static_cast<Command>(148);
     static constexpr UINT redockMessage=WM_APP+41;
     HMENU recentMenu=nullptr;
@@ -628,6 +631,13 @@ class NativeEditorShell {
         AppendMenuW(edit,MF_STRING,WidgetMobile,L"모바일 조작 추가");
         AppendMenuW(edit,MF_STRING,RefreshMaterialFunction,L"머테리얼 함수 핀 갱신");
         AppendMenuW(edit,MF_STRING,AddVariable,L"블루프린트 변수 추가");
+        AppendMenuW(edit,MF_STRING,AddLocalVariable,L"함수 로컬 변수 추가");
+        AppendMenuW(edit,MF_STRING,EditVariables,L"블루프린트 변수 편집");
+        AppendMenuW(edit,MF_STRING,CompareGraph,L"블루프린트 변경 비교");
+        AppendMenuW(edit,MF_STRING,NextGraphChange,L"다음 변경으로 이동");
+        AppendMenuW(edit,MF_STRING,AddBookmark,L"그래프 책갈피 추가");
+        AppendMenuW(edit,MF_STRING,GoBookmark,L"그래프 책갈피로 이동");
+        AppendMenuW(edit,MF_STRING,DeleteBookmark,L"그래프 책갈피 삭제");
         {HMENU prefs=CreatePopupMenu(),autosave=CreatePopupMenu();AppendMenuW(autosave,MF_STRING,Autosave30,L"30초");AppendMenuW(autosave,MF_STRING,Autosave60,L"1분");AppendMenuW(autosave,MF_STRING,Autosave300,L"5분");AppendMenuW(autosave,MF_STRING,AutosaveOff,L"끄기");
             AppendMenuW(prefs,MF_POPUP,UINT_PTR(autosave),L"자동 저장 간격");AppendMenuW(prefs,MF_STRING,LightThemeToggle,L"밝은 테마 (다시 시작하면 적용)");AppendMenuW(prefs,MF_STRING,OpenLastToggle,L"시작할 때 마지막 프로젝트 열기");AppendMenuW(prefs,MF_STRING,RebindShortcut,L"단축키 지정…");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);AppendMenuW(edit,MF_POPUP,UINT_PTR(prefs),L"편집기 환경 설정");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);}
         AppendMenuW(edit,MF_STRING,AddFunction,L"블루프린트 함수 추가");AppendMenuW(edit,MF_STRING,CollapseToFunction,L"선택 노드를 함수로 접기");AppendMenuW(edit,MF_STRING,CollapseToMacro,L"선택 노드를 매크로로 접기");
@@ -724,7 +734,10 @@ class NativeEditorShell {
         AppendMenuW(sceneMenu,MF_STRING,SaveCapturedMix,L"녹음한 WAV 다시 저장");
         AppendMenuW(sceneMenu,MF_STRING,StopPlay,L"플레이 중지\tShift+F5");AppendMenuW(sceneMenu,MF_STRING,PauseGame,L"플레이 일시정지 / 계속\tF6");AppendMenuW(sceneMenu,MF_STRING,StepGameFrame,L"한 프레임 진행\tF7");
         AppendMenuW(sceneMenu,MF_STRING,ContinuePlay,L"블루프린트 계속 실행");
-        AppendMenuW(sceneMenu,MF_STRING,StepPlay,L"블루프린트 한 단계 실행");
+        AppendMenuW(sceneMenu,MF_STRING,StepOverPlay,L"블루프린트 건너뛰기\tF10");
+        AppendMenuW(sceneMenu,MF_STRING,StepPlay,L"블루프린트 한 단계 실행\tF11");
+        AppendMenuW(sceneMenu,MF_STRING,StepOutPlay,L"블루프린트 나가기\tShift+F11");
+        AppendMenuW(sceneMenu,MF_STRING,DebugObject,L"디버그할 오브젝트 선택");
         AppendMenuW(sceneMenu,MF_STRING,RecordTake,L"선택 오브젝트 녹화");
         buildMenuHandle=buildMenu;
         AppendMenuW(buildMenu,MF_STRING,CheckBuild,L"빌드 검사");
@@ -739,10 +752,10 @@ class NativeEditorShell {
     }
     static const wchar_t* helpText(bool start){
         if(!start&&hb::editor_english::enabled())return
-            L"Keyboard Shortcuts\r\n" L"\r\n" L"[General]\r\n" L"  Ctrl+O        Open project\r\n" L"  Ctrl+S        Save document\r\n" L"  Ctrl+Shift+S  Save all\r\n" L"  Ctrl+W        Close document\r\n" L"  Ctrl+Shift+T  Reopen closed tab\r\n" L"  Ctrl+Tab       Next document tab (Ctrl+Shift+Tab previous)\r\n" L"  Ctrl+Shift+Z  Redo\r\n" L"  Ctrl+F        Search box of the current panel\r\n" L"  F11           Editor full screen\r\n" L"  Ctrl+Z        Undo\r\n" L"  Ctrl+Y        Redo\r\n" L"  Alt+Up        Content Browser parent folder\r\n" L"  F5            Play\r\n" L"  Shift+F5      Stop play\r\n" L"  F6            Pause / resume play\r\n" L"  F7            Advance one frame\r\n" L"  Ctrl+K        Command and asset search\r\n" L"  Ctrl+Space    Content drawer (open / close the Content Browser)\r\n" L"  F1            This shortcut list\r\n" L"\r\n" L"[Scene viewport]\r\n" L"  [ / ]         Smaller / larger move grid\r\n" L"  Alt+G/H/J/K   Perspective / front / top / side view\r\n" L"  Ctrl+B        Find the object's asset in the Content Browser\r\n" L"  Ctrl+E        Open the object's asset\r\n" L"  W / E / R     Move / rotate / scale tool\r\n" L"  F             Focus the selection\r\n" L"  LMB drag (empty)  Move forward/back and turn (orthographic: box select)\r\n" L"  Ctrl+Alt+LMB drag  Box select\r\n" L"  G             Game view (hide editor helpers)\r\n" L"  End           Drop to floor\r\n" L"  Ctrl+`        World / local gizmo\r\n" L"  V (while dragging)  Snap to vertex\r\n" L"  Ctrl+1~9 / 1~9  Save / go to camera bookmark\r\n" L"  Ctrl+Shift+P  Pilot the object (Esc ends)\r\n" L"  Ctrl+Shift+H  Show FPS\r\n" L"  Wheel while flying  Camera speed\r\n" L"  `             Command line (help)\r\n" L"  LMB click     Select (drag a handle to transform)\r\n" L"  Shift+handle drag  Camera follows\r\n" L"  Ctrl+LMB/RMB/both drag  Move along X / Z / up\r\n" L"  RMB drag      Look around in place\r\n" L"  Alt+LMB drag  Orbit\r\n" L"  Alt+RMB drag  Dolly\r\n" L"  RMB click     Object menu (rename, copy, delete, focus, detach, prefab)\r\n" L"  F2            Rename object\r\n" L"  RMB+W/A/S/D/Q/E  Fly (Shift faster, Z/C field of view)\r\n" L"  + / -         Camera speed\r\n" L"  MMB drag      Pan (orthographic: measure)\r\n" L"  Wheel         Dolly\r\n" L"  Alt+4 / 3 / 2  Lit / unlit / wireframe\r\n" L"  Esc           Cancel a transform drag\r\n" L"  Esc (camera drag)  Put the camera back\r\n" L"  Arrows / PageUp/Down  Nudge the selection (nothing selected: move the camera)\r\n" L"  Double-click object  Focus it\r\n" L"  Delete        Delete selection\r\n" L"  Ctrl+D        Duplicate selection\r\n" L"  Ctrl+C / Ctrl+V  Copy / paste (also into other scenes)\r\n" L"  Ctrl / Shift+click  Multi-select\r\n" L"\r\n" L"[Content Browser]\r\n" L"  Mouse back/forward  Folder back / forward\r\n" L"  Backspace     Parent folder\r\n" L"  Ctrl+R        Refresh\r\n" L"  Drag an asset to the Outliner  Place in the scene\r\n" L"  Delete        Move selected assets to the Recycle Bin\r\n" L"  F2            Rename\r\n" L"  RMB           Open, rename, move, delete, show in Explorer, copy path / empty space: new folder, new asset\r\n" L"  Drag and drop  Place in the scene\r\n" L"  Drag to the folder tree  Move to another folder\r\n" L"\r\n" L"[Blueprint / node graph]\r\n" L"  Drag on empty space  Box select (Ctrl+click add/remove, Ctrl+A all)\r\n" L"  Alt+pin click    Break links\r\n" L"  Double-click node  Open the function / macro graph\r\n" L"  F / Home      Frame selection / all\r\n" L"  Q             Straighten the selected node's links\r\n" L"  RMB           Node list\r\n" L"  RMB drag / MMB drag  Pan\r\n" L"  Wheel         Zoom\r\n" L"  Space         Node list\r\n" L"  C             Add comment\r\n" L"  Ctrl+F        Find node\r\n" L"  Delete        Delete selected nodes\r\n" L"  F9            Toggle breakpoint\r\n" L"  Esc           Cancel the link being dragged\r\n" L"\r\n" L"[Hierarchy]\r\n" L"  Ctrl+click / Shift+click  Multi / range select\r\n" L"  Search box    Filter by name or type:, tag:\r\n" L"  Double-click  Focus that object\r\n" L"  RMB           Object menu\r\n" L"  Pin RMB       Break links / watch the output value\r\n" L"\r\n" L"[Output Log]\r\n" L"  Ctrl+A        Select all\r\n" L"  Ctrl+C        Copy\r\n";
+            L"Keyboard Shortcuts\r\n" L"\r\n" L"[General]\r\n" L"  Ctrl+O        Open project\r\n" L"  Ctrl+S        Save document\r\n" L"  Ctrl+Shift+S  Save all\r\n" L"  Ctrl+W        Close document\r\n" L"  Ctrl+Shift+T  Reopen closed tab\r\n" L"  Ctrl+Tab       Next document tab (Ctrl+Shift+Tab previous)\r\n" L"  Ctrl+Shift+Z  Redo\r\n" L"  Ctrl+F        Search box of the current panel\r\n" L"  F11           Editor full screen (step into while a blueprint is paused)\r\n" L"  F10           Step over (blueprint paused)\r\n" L"  Shift+F11     Step out (blueprint paused)\r\n" L"  Ctrl+Z        Undo\r\n" L"  Ctrl+Y        Redo\r\n" L"  Alt+Up        Content Browser parent folder\r\n" L"  F5            Play\r\n" L"  Shift+F5      Stop play\r\n" L"  F6            Pause / resume play\r\n" L"  F7            Advance one frame\r\n" L"  Ctrl+K        Command and asset search\r\n" L"  Ctrl+Space    Content drawer (open / close the Content Browser)\r\n" L"  F1            This shortcut list\r\n" L"\r\n" L"[Scene viewport]\r\n" L"  [ / ]         Smaller / larger move grid\r\n" L"  Alt+G/H/J/K   Perspective / front / top / side view\r\n" L"  Ctrl+B        Find the object's asset in the Content Browser\r\n" L"  Ctrl+E        Open the object's asset\r\n" L"  W / E / R     Move / rotate / scale tool\r\n" L"  F             Focus the selection\r\n" L"  LMB drag (empty)  Move forward/back and turn (orthographic: box select)\r\n" L"  Ctrl+Alt+LMB drag  Box select\r\n" L"  G             Game view (hide editor helpers)\r\n" L"  End           Drop to floor\r\n" L"  Ctrl+`        World / local gizmo\r\n" L"  V (while dragging)  Snap to vertex\r\n" L"  Ctrl+1~9 / 1~9  Save / go to camera bookmark\r\n" L"  Ctrl+Shift+P  Pilot the object (Esc ends)\r\n" L"  Ctrl+Shift+H  Show FPS\r\n" L"  Wheel while flying  Camera speed\r\n" L"  `             Command line (help)\r\n" L"  LMB click     Select (drag a handle to transform)\r\n" L"  Shift+handle drag  Camera follows\r\n" L"  Ctrl+LMB/RMB/both drag  Move along X / Z / up\r\n" L"  RMB drag      Look around in place\r\n" L"  Alt+LMB drag  Orbit\r\n" L"  Alt+RMB drag  Dolly\r\n" L"  RMB click     Object menu (rename, copy, delete, focus, detach, prefab)\r\n" L"  F2            Rename object\r\n" L"  RMB+W/A/S/D/Q/E  Fly (Shift faster, Z/C field of view)\r\n" L"  + / -         Camera speed\r\n" L"  MMB drag      Pan (orthographic: measure)\r\n" L"  Wheel         Dolly\r\n" L"  Alt+4 / 3 / 2  Lit / unlit / wireframe\r\n" L"  Esc           Cancel a transform drag\r\n" L"  Esc (camera drag)  Put the camera back\r\n" L"  Arrows / PageUp/Down  Nudge the selection (nothing selected: move the camera)\r\n" L"  Double-click object  Focus it\r\n" L"  Delete        Delete selection\r\n" L"  Ctrl+D        Duplicate selection\r\n" L"  Ctrl+C / Ctrl+V  Copy / paste (also into other scenes)\r\n" L"  Ctrl / Shift+click  Multi-select\r\n" L"\r\n" L"[Content Browser]\r\n" L"  Mouse back/forward  Folder back / forward\r\n" L"  Backspace     Parent folder\r\n" L"  Ctrl+R        Refresh\r\n" L"  Drag an asset to the Outliner  Place in the scene\r\n" L"  Delete        Move selected assets to the Recycle Bin\r\n" L"  F2            Rename\r\n" L"  RMB           Open, rename, move, delete, show in Explorer, copy path / empty space: new folder, new asset\r\n" L"  Drag and drop  Place in the scene\r\n" L"  Drag to the folder tree  Move to another folder\r\n" L"\r\n" L"[Blueprint / node graph]\r\n" L"  Drag on empty space  Box select (Ctrl+click add/remove, Ctrl+A all)\r\n" L"  Alt+pin click    Break links\r\n" L"  Double-click node  Open the function / macro graph\r\n" L"  F / Home      Frame selection / all\r\n" L"  Q             Straighten the selected node's links\r\n" L"  RMB           Node list\r\n" L"  RMB drag / MMB drag  Pan\r\n" L"  Wheel         Zoom\r\n" L"  Space         Node list\r\n" L"  C             Add comment\r\n" L"  Ctrl+F        Find node\r\n" L"  Delete        Delete selected nodes\r\n" L"  F9            Toggle breakpoint\r\n" L"  Esc           Cancel the link being dragged\r\n" L"\r\n" L"[Hierarchy]\r\n" L"  Ctrl+click / Shift+click  Multi / range select\r\n" L"  Search box    Filter by name or type:, tag:\r\n" L"  Double-click  Focus that object\r\n" L"  RMB           Object menu\r\n" L"  Pin RMB       Break links / watch the output value\r\n" L"\r\n" L"[Output Log]\r\n" L"  Ctrl+A        Select all\r\n" L"  Ctrl+C        Copy\r\n";
         return start?
             L"HBEngine 시작하기\r\n" L"\r\n" L"1. 프로젝트 만들기\r\n" L"   파일 > 새 프로젝트에서 2D·3D 템플릿을 골라요. 파일 > 프로젝트 열기(Ctrl+O)나 최근 프로젝트로 다시 열어요.\r\n" L"2. 에셋 넣기\r\n" L"   이미지·모델·소리 파일을 콘텐츠 브라우저로 끌어다 놓거나 파일 > 에셋 가져오기를 써요.\r\n" L"   폴더는 왼쪽 트리와 경로 줄로 이동하고, 검색 칸과 종류 목록으로 찾아요.\r\n" L"3. 장면 꾸미기\r\n" L"   장면 > 오브젝트 추가로 물체를 놓고, 오른쪽 속성 패널에서 위치·컴포넌트를 바꿔요.\r\n" L"   에셋을 장면 화면으로 끌어다 놓아도 배치돼요. 이동·회전·크기는 W·E·R이에요.\r\n" L"   프리팹 인스턴스를 고친 뒤 장면 > 선택한 프리팹 인스턴스에서 프리팹에 적용하거나 되돌려요.\r\n" L"4. 로직 만들기\r\n" L"   블루프린트 에셋을 열고 빈 곳을 우클릭하거나 Space로 노드를 찾아 추가해요. 핀을 끌어 연결해요.\r\n" L"   C++가 필요하면 파일 > 새 C++ 클래스, 빌드 > C++ 클래스 컴파일을 써요.\r\n" L"5. 실행하기\r\n" L"   F5로 플레이하고 Shift+F5로 멈춰요. 블루프린트 노드에 F9로 중단점을 걸 수 있어요.\r\n" L"6. 저장·되돌리기\r\n" L"   Ctrl+S로 저장하고 Ctrl+Z·Ctrl+Y로 되돌리거나 다시 적용해요. 저장이 충돌하면 파일 > 저장 충돌 복구를 써요.\r\n" L"   저장하지 않은 문서는 30초마다 따로 보관돼요. 편집기가 갑자기 꺼지면 다음에 프로젝트를 열 때 복구할지 물어봐요.\r\n" L"   에셋을 지우면 Windows 휴지통으로 가서 되살릴 수 있어요. 다른 에셋이 쓰고 있으면 먼저 알려 줘요.\r\n" L"7. 게임 만들기\r\n" L"   빌드 > 빌드 프로필 설정에서 이름·화면 크기·그래픽 API를 고르고, 빌드 > 패키징으로 Windows 게임을 만들어요.\r\n" L"\r\n" L"창 배치가 흐트러지면 보기 > 기본 배치 복원을 써요. 문제가 생기면 보기 > 출력 로그에서 메시지를 확인해요.\r\n":
-            L"단축키 목록\r\n" L"\r\n" L"[전체]\r\n" L"  Ctrl+O        프로젝트 열기\r\n" L"  Ctrl+S        문서 저장\r\n" L"  Ctrl+Shift+S  모두 저장\r\n" L"  Ctrl+W        문서 닫기\r\n" L"  Ctrl+Shift+T  닫은 탭 다시 열기\r\n" L"  Ctrl+Tab       다음 문서 탭 (Ctrl+Shift+Tab 이전)\r\n" L"  Ctrl+Shift+Z  다시 적용\r\n" L"  Ctrl+F        지금 패널의 검색 칸\r\n" L"  F11           편집기 전체 화면\r\n" L"  Ctrl+Z        되돌리기\r\n" L"  Ctrl+Y        다시 적용\r\n" L"  Alt+↑         콘텐츠 브라우저 상위 폴더\r\n" L"  F5            플레이\r\n" L"  Shift+F5      플레이 중지\r\n" L"  F6            플레이 일시정지 / 계속\r\n" L"  F7            한 프레임 진행\r\n" L"  Ctrl+K        명령·에셋 검색\r\n" L"  Ctrl+Space    콘텐츠 서랍 (콘텐츠 브라우저 열기·닫기)\r\n" L"  F1            이 단축키 목록\r\n" L"\r\n" L"[장면 화면]\r\n" L"  [ / ]         이동 격자 줄이기 / 늘리기\r\n" L"  Alt+G/H/J/K   원근 / 앞 / 위 / 옆 보기\r\n" L"  Ctrl+B        오브젝트 에셋을 콘텐츠 브라우저에서 찾기\r\n" L"  Ctrl+E        오브젝트 에셋 열기\r\n" L"  W / E / R     이동 / 회전 / 크기 도구\r\n" L"  F             선택 오브젝트에 초점\r\n" L"  빈 곳 왼쪽 끌기  앞뒤 이동·좌우 회전 (직교 뷰: 박스 선택)\r\n" L"  Ctrl+Alt+왼쪽 끌기  박스 선택\r\n" L"  G             게임 보기 (편집 표시 숨기기)\r\n" L"  End           바닥에 붙이기\r\n" L"  Ctrl+`        월드 / 로컬 좌표 전환\r\n" L"  V (끄는 중)    꼭짓점에 맞춤\r\n" L"  Ctrl+1~9 / 1~9  카메라 북마크 저장 / 이동\r\n" L"  Ctrl+Shift+P  오브젝트 조종 (Esc로 끝내기)\r\n" L"  Ctrl+Shift+H  FPS 표시\r\n" L"  우클릭 비행 중 휠  카메라 속도\r\n" L"  `             명령 줄 (help)\r\n" L"  왼쪽 클릭     선택 (핸들을 끌면 변환)\r\n" L"  Shift+핸들 끌기  카메라가 함께 이동\r\n" L"  Ctrl+왼쪽/오른쪽/양쪽 끌기  X / Z / 위 축으로 이동\r\n" L"  우클릭 끌기   제자리 둘러보기\r\n" L"  Alt+왼쪽 끌기  궤도 회전\r\n" L"  Alt+우클릭 끌기  앞뒤로 다가가기\r\n" L"  우클릭 (끌지 않음)  오브젝트 메뉴 (이름·복사·삭제·초점·분리·프리팹)\r\n" L"  F2            오브젝트 이름 바꾸기\r\n" L"  우클릭+W·A·S·D·Q·E  비행 이동 (Shift 빠르게, Z/C 시야각)\r\n" L"  + / -         카메라 속도\r\n" L"  휠 버튼 끌기  시점 이동 (직교 뷰: 거리 재기)\r\n" L"  휠           앞뒤로 다가가기\r\n" L"  Alt+4 / 3 / 2  조명 / 조명 없음 / 와이어프레임\r\n" L"  Esc           변환 끌기 취소\r\n" L"  Esc (카메라 끄는 중)  카메라를 끌기 전 자리로\r\n" L"  방향키 / PageUp·Down  선택 오브젝트 옮기기 (선택 없으면 카메라 이동)\r\n" L"  오브젝트 더블클릭  그 오브젝트에 초점\r\n" L"  Delete        선택 오브젝트 삭제\r\n" L"  Ctrl+D        선택 오브젝트 복제\r\n" L"  Ctrl+C / Ctrl+V  복사 / 붙여넣기 (다른 장면에도)\r\n" L"  Ctrl / Shift+클릭  여러 개 선택\r\n" L"\r\n" L"[콘텐츠 브라우저]\r\n" L"  마우스 뒤로/앞으로  폴더 뒤로 / 앞으로\r\n" L"  Backspace     상위 폴더\r\n" L"  Ctrl+R        새로 고침\r\n" L"  에셋을 아웃라이너로 끌기  장면에 배치\r\n" L"  Delete        선택한 에셋을 휴지통으로\r\n" L"  F2            이름 바꾸기\r\n" L"  우클릭        열기·이름·이동·삭제·탐색기에서 보기·경로 복사 / 빈 곳: 새 폴더·새 에셋\r\n" L"  끌어다 놓기   장면에 배치\r\n" L"  폴더 트리로 끌기  다른 폴더로 이동\r\n" L"\r\n" L"[블루프린트·노드 그래프]\r\n" L"  빈 곳 드래그  박스 선택 (Ctrl+클릭 추가/해제, Ctrl+A 전체)\r\n" L"  Alt+핀 클릭    연결 끊기\r\n" L"  노드 더블클릭  함수·매크로 그래프 열기\r\n" L"  F / Home      선택 / 전체 보기\r\n" L"  Q             선택 노드 연결선 곧게\r\n" L"  우클릭        노드 추가 목록\r\n" L"  우클릭 끌기 / 휠 버튼 끌기  화면 이동\r\n" L"  휠           확대 / 축소\r\n" L"  Space         노드 추가 목록\r\n" L"  C             주석 추가\r\n" L"  Ctrl+F        노드 찾기\r\n" L"  Delete        선택 노드 삭제\r\n" L"  F9            중단점 전환\r\n" L"  Esc           연결 중인 선 취소\r\n" L"\r\n" L"[계층]\r\n" L"  Ctrl+클릭 / Shift+클릭  여러 개 / 범위 선택\r\n" L"  검색 칸       이름이나 type:, tag: 로 걸러 보기\r\n" L"  더블클릭      그 오브젝트에 초점\r\n" L"  우클릭        오브젝트 메뉴\r\n" L"  핀 우클릭     연결 끊기 / 출력 값 관찰\r\n" L"\r\n" L"[출력 로그]\r\n" L"  Ctrl+A        모두 선택\r\n" L"  Ctrl+C        복사\r\n";
+            L"단축키 목록\r\n" L"\r\n" L"[전체]\r\n" L"  Ctrl+O        프로젝트 열기\r\n" L"  Ctrl+S        문서 저장\r\n" L"  Ctrl+Shift+S  모두 저장\r\n" L"  Ctrl+W        문서 닫기\r\n" L"  Ctrl+Shift+T  닫은 탭 다시 열기\r\n" L"  Ctrl+Tab       다음 문서 탭 (Ctrl+Shift+Tab 이전)\r\n" L"  Ctrl+Shift+Z  다시 적용\r\n" L"  Ctrl+F        지금 패널의 검색 칸\r\n" L"  F11           편집기 전체 화면 (블루프린트가 멈췄으면 한 단계 실행)\r\n" L"  F10           블루프린트 건너뛰기 (멈췄을 때)\r\n" L"  Shift+F11     블루프린트 나가기 (멈췄을 때)\r\n" L"  Ctrl+Z        되돌리기\r\n" L"  Ctrl+Y        다시 적용\r\n" L"  Alt+↑         콘텐츠 브라우저 상위 폴더\r\n" L"  F5            플레이\r\n" L"  Shift+F5      플레이 중지\r\n" L"  F6            플레이 일시정지 / 계속\r\n" L"  F7            한 프레임 진행\r\n" L"  Ctrl+K        명령·에셋 검색\r\n" L"  Ctrl+Space    콘텐츠 서랍 (콘텐츠 브라우저 열기·닫기)\r\n" L"  F1            이 단축키 목록\r\n" L"\r\n" L"[장면 화면]\r\n" L"  [ / ]         이동 격자 줄이기 / 늘리기\r\n" L"  Alt+G/H/J/K   원근 / 앞 / 위 / 옆 보기\r\n" L"  Ctrl+B        오브젝트 에셋을 콘텐츠 브라우저에서 찾기\r\n" L"  Ctrl+E        오브젝트 에셋 열기\r\n" L"  W / E / R     이동 / 회전 / 크기 도구\r\n" L"  F             선택 오브젝트에 초점\r\n" L"  빈 곳 왼쪽 끌기  앞뒤 이동·좌우 회전 (직교 뷰: 박스 선택)\r\n" L"  Ctrl+Alt+왼쪽 끌기  박스 선택\r\n" L"  G             게임 보기 (편집 표시 숨기기)\r\n" L"  End           바닥에 붙이기\r\n" L"  Ctrl+`        월드 / 로컬 좌표 전환\r\n" L"  V (끄는 중)    꼭짓점에 맞춤\r\n" L"  Ctrl+1~9 / 1~9  카메라 북마크 저장 / 이동\r\n" L"  Ctrl+Shift+P  오브젝트 조종 (Esc로 끝내기)\r\n" L"  Ctrl+Shift+H  FPS 표시\r\n" L"  우클릭 비행 중 휠  카메라 속도\r\n" L"  `             명령 줄 (help)\r\n" L"  왼쪽 클릭     선택 (핸들을 끌면 변환)\r\n" L"  Shift+핸들 끌기  카메라가 함께 이동\r\n" L"  Ctrl+왼쪽/오른쪽/양쪽 끌기  X / Z / 위 축으로 이동\r\n" L"  우클릭 끌기   제자리 둘러보기\r\n" L"  Alt+왼쪽 끌기  궤도 회전\r\n" L"  Alt+우클릭 끌기  앞뒤로 다가가기\r\n" L"  우클릭 (끌지 않음)  오브젝트 메뉴 (이름·복사·삭제·초점·분리·프리팹)\r\n" L"  F2            오브젝트 이름 바꾸기\r\n" L"  우클릭+W·A·S·D·Q·E  비행 이동 (Shift 빠르게, Z/C 시야각)\r\n" L"  + / -         카메라 속도\r\n" L"  휠 버튼 끌기  시점 이동 (직교 뷰: 거리 재기)\r\n" L"  휠           앞뒤로 다가가기\r\n" L"  Alt+4 / 3 / 2  조명 / 조명 없음 / 와이어프레임\r\n" L"  Esc           변환 끌기 취소\r\n" L"  Esc (카메라 끄는 중)  카메라를 끌기 전 자리로\r\n" L"  방향키 / PageUp·Down  선택 오브젝트 옮기기 (선택 없으면 카메라 이동)\r\n" L"  오브젝트 더블클릭  그 오브젝트에 초점\r\n" L"  Delete        선택 오브젝트 삭제\r\n" L"  Ctrl+D        선택 오브젝트 복제\r\n" L"  Ctrl+C / Ctrl+V  복사 / 붙여넣기 (다른 장면에도)\r\n" L"  Ctrl / Shift+클릭  여러 개 선택\r\n" L"\r\n" L"[콘텐츠 브라우저]\r\n" L"  마우스 뒤로/앞으로  폴더 뒤로 / 앞으로\r\n" L"  Backspace     상위 폴더\r\n" L"  Ctrl+R        새로 고침\r\n" L"  에셋을 아웃라이너로 끌기  장면에 배치\r\n" L"  Delete        선택한 에셋을 휴지통으로\r\n" L"  F2            이름 바꾸기\r\n" L"  우클릭        열기·이름·이동·삭제·탐색기에서 보기·경로 복사 / 빈 곳: 새 폴더·새 에셋\r\n" L"  끌어다 놓기   장면에 배치\r\n" L"  폴더 트리로 끌기  다른 폴더로 이동\r\n" L"\r\n" L"[블루프린트·노드 그래프]\r\n" L"  빈 곳 드래그  박스 선택 (Ctrl+클릭 추가/해제, Ctrl+A 전체)\r\n" L"  Alt+핀 클릭    연결 끊기\r\n" L"  노드 더블클릭  함수·매크로 그래프 열기\r\n" L"  F / Home      선택 / 전체 보기\r\n" L"  Q             선택 노드 연결선 곧게\r\n" L"  우클릭        노드 추가 목록\r\n" L"  우클릭 끌기 / 휠 버튼 끌기  화면 이동\r\n" L"  휠           확대 / 축소\r\n" L"  Space         노드 추가 목록\r\n" L"  C             주석 추가\r\n" L"  Ctrl+F        노드 찾기\r\n" L"  Delete        선택 노드 삭제\r\n" L"  F9            중단점 전환\r\n" L"  Esc           연결 중인 선 취소\r\n" L"\r\n" L"[계층]\r\n" L"  Ctrl+클릭 / Shift+클릭  여러 개 / 범위 선택\r\n" L"  검색 칸       이름이나 type:, tag: 로 걸러 보기\r\n" L"  더블클릭      그 오브젝트에 초점\r\n" L"  우클릭        오브젝트 메뉴\r\n" L"  핀 우클릭     연결 끊기 / 출력 값 관찰\r\n" L"\r\n" L"[출력 로그]\r\n" L"  Ctrl+A        모두 선택\r\n" L"  Ctrl+C        복사\r\n";
     }
     // A plain dialog-class frame holding one read-only, selectable EDIT; X or Esc closes it.
     void showHelp(bool start){
@@ -1383,7 +1396,7 @@ class NativeEditorShell {
                 view="event";graphSelection.clear();selectedTransition.clear();graph.resetView();model=request("graph.read",{{"view",view}});
             }
         }else model=updated;
-        graph.update(model);
+        graph.update(model);markChanges();
         const auto previous=SendMessageW(palette,CB_GETCURSEL,0,0);
         SendMessageW(palette,CB_RESETCONTENT,0,0);
         for(const auto& entry:model.at("palette"))SendMessageW(palette,CB_ADDSTRING,0,LPARAM(wide(entry.at("title")).c_str()));
@@ -2936,6 +2949,84 @@ class NativeEditorShell {
         if(DialogBoxIndirectParamW(instance,&layout.value,owner?owner:window,searchProcedure,reinterpret_cast<LPARAM>(&input))==-1)
             throw std::runtime_error("Windows 검색 창을 열 수 없어요.");
     }
+    // Variables of the open blueprint: the open function's local variables first, then class variables, then other functions.
+    std::optional<Json> pickVariable(const std::wstring& probe={}){
+        const auto members=request("blueprint.members");
+        SearchDialog input{L"블루프린트 변수",instance,{},{},probe};std::vector<Json> rows;
+        const auto add=[&](const Json& list,const std::wstring& section){for(const auto& v:list){
+            const bool text=v.at("value").is_string();auto value=text?wide(v.at("value")):wide(v.at("value").dump());if(value.size()>60)value=value.substr(0,60)+L"…";
+            input.labels.push_back(section+L" · "+wide(v.at("name"))+L" : "+wide(v.at("type"))+(v.value("container",std::string())=="array"?L"[]":L"")+L" = "+value);
+            input.keys.push_back(wide(v.at("id")));rows.push_back(v);}};
+        const auto locals=members.value("locals",Json::array());
+        for(const bool open:{true,false}){
+            for(const auto& group:locals)if((group.at("view")==view)==open)add(group.at("variables"),L"로컬 변수 · "+wide(group.at("name")));
+            if(open)add(members.at("variables"),L"변수");
+        }
+        if(rows.empty())throw std::runtime_error("변수가 없어요. 편집 메뉴에서 변수를 추가하세요.");
+        showSearch(input,window);
+        return input.result?std::optional<Json>(rows.at(*input.result)):std::nullopt;
+    }
+    // Changes against the saved file or the last commit: coloured nodes, a searchable list and a jump to each row.
+    bool diffShown()const{return !diffRows.empty()&&diffPath==document.value("path",std::string())&&diffRevision==document.value("revision",Json());}
+    void markChanges(){
+        std::map<std::string,UINT32> marks;
+        if(diffShown())for(const auto& row:diffRows)if(row.value("view",std::string())==view&&row.value("focus",std::string())!=""){
+            const bool node=row.at("kind")=="node";if(!node&&marks.count(row.at("focus")))continue;
+            marks[row.at("focus")]=node&&row.at("change")=="added"?0x5fae6b:0xd9b83f;
+        }
+        graph.markNodes(std::move(marks));
+    }
+    void showChange(std::size_t index){
+        diffAt=index;const auto row=diffRows.at(index);const auto target=row.value("view",std::string());
+        if(!target.empty()&&target!=view&&std::any_of(model.at("views").begin(),model.at("views").end(),[&](const Json& v){return v.at(0)==target;})){view=target;graph.resetView();graphSelection.clear();refreshGraph();layout();}
+        if(row.contains("focus")&&view==target)graph.focusNode(row.at("focus"));
+        statusText((std::to_wstring(index+1)+L"/"+std::to_wstring(diffRows.size())+L" · "+changeLabel(row)).c_str());
+    }
+    static std::wstring changeLabel(const Json& row){
+        static const std::map<std::string,std::wstring> changes{{"added",L"추가됨"},{"removed",L"삭제됨"},{"changed",L"변경됨"},{"moved",L"이동됨"}},kinds{{"node",L"노드"},{"connection",L"연결"},{"graph",L"그래프"},{"variable",L"변수"},{"localVariable",L"로컬 변수"},{"component",L"컴포넌트"},{"dispatcher",L"디스패처"},{"interface",L"인터페이스"}};
+        const auto word=[](const auto& words,const std::string& key){const auto found=words.find(key);return hb::editor_english::translate(found==words.end()?wide(key):found->second);};
+        const auto place=row.contains("graph")?wide(row.at("graph"))+L" · ":std::wstring();
+        return word(changes,row.at("change"))+L" · "+word(kinds,row.at("kind"))+L" · "+place+wide(row.at("title"));
+    }
+    void compareGraph(const std::string& against,const std::wstring& probe={}){
+        const auto diff=request("graph.diff",{{"against",against}});diffRows=diff.at("rows");diffPath=document.at("path");diffRevision=document.at("revision");markChanges();
+        if(diffRows.empty()){statusText(L"바뀐 곳이 없어요.");return;}
+        SearchDialog input{L"블루프린트 변경",instance,{},{},probe};for(const auto& row:diffRows){input.labels.push_back(changeLabel(row));input.keys.push_back(wide(row.at("id")));}
+        showSearch(input,window);if(input.result)showChange(*input.result);
+    }
+    void addBookmark(const std::wstring& name){
+        auto bookmark=graph.viewCenter();bookmark.update({{"view",view},{"name",utf8(name)},{"expectedRevision",document.at("revision")}});
+        showDocument(request("graph.bookmark",bookmark));statusText((L"책갈피를 추가했어요 · "+name).c_str());
+    }
+    void useBookmark(bool remove,const std::wstring& probe={}){
+        if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
+        const auto rows=model.value("bookmarks",Json::array());if(rows.empty()){statusText(L"책갈피가 없어요. 편집 메뉴에서 추가하세요.");return;}
+        SearchDialog input{L"그래프 책갈피",instance,{},{},probe};for(const auto& row:rows){input.labels.push_back(wide(row.at("name"))+L" · "+wide(row.at("graph")));input.keys.push_back(wide(row.at("id")));}
+        showSearch(input,window);if(!input.result)return;const auto row=rows.at(*input.result);
+        if(remove){showDocument(request("graph.bookmark",{{"id",row.at("id")},{"remove",true},{"expectedRevision",document.at("revision")}}));return;}
+        if(view!=row.at("view")){view=row.at("view");graph.resetView();graphSelection.clear();refreshGraph();layout();}
+        graph.lookAt(row.at("x"),row.at("y"),row.at("zoom"));
+    }
+    void editVariables(){
+        if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
+        const auto variable=pickVariable();if(!variable)return;
+        const auto action=chooseMenu({L"이름 변경",L"자료형 변경",L"기본값",L"변수 삭제"});if(!action)return;
+        const bool array=variable->value("container",std::string())=="array",text=variable->at("type")=="string"&&!array;
+        Json edit={{"id",variable->at("id")},{"expectedRevision",document.at("revision")}};
+        if(*action==0){const auto name=inputName(L"변수 이름",wide(variable->at("name")));if(name.empty())return;edit.update({{"action","rename"},{"name",utf8(name)}});}
+        else if(*action==1){
+            const auto members=request("blueprint.members");const auto& types=members.at("types");std::vector<std::wstring> labels;for(const auto& type:types)labels.push_back(wide(type.at("label")));
+            const auto type=chooseMenu(labels);if(!type)return;const auto container=chooseMenu({L"단일 값",L"배열"});if(!container)return;
+            edit.update({{"action","type"},{"type",types.at(*type).at("id")},{"array",*container==1}});
+        }else if(*action==2){
+            const auto entered=inputName(L"변수 기본값",text?wide(variable->at("value")):wide(variable->at("value").dump()),4000);if(entered.empty())return; // "" clears a string
+            const auto value=text?Json(entered==L"\"\""?std::string():utf8(entered)):Json::parse(utf8(entered),nullptr,false);if(value.is_discarded())throw std::runtime_error("기본값을 확인하세요. 예: 1.5, true, [0,1,0]");
+            edit.update({{"action","value"},{"value",value}});
+        }else edit["action"]="delete";
+        auto changed=request("blueprint.variableEdit",edit);const int nodes=changed.value("removedNodes",0),links=changed.value("removedConnections",0);
+        showDocument(std::move(changed));
+        if(nodes||links)statusText((L"변수를 바꿨어요 · 지운 노드 "+std::to_wstring(nodes)+L"개, 끊긴 연결 "+std::to_wstring(links)+L"개").c_str());
+    }
     void searchGraph(Json event,EditorGraphPanel& panel,const Json& graphModel,const std::string& selection,HWND owner){
         const bool find=event.at("event")=="find";
         const auto& rows=graphModel.at(find?"nodes":"palette");
@@ -3132,16 +3223,17 @@ class NativeEditorShell {
         DeleteFileW(audioOutput.c_str());audioOutput.clear();
         refreshFiles();statusText((L"게임 믹스 저장 · "+wide(result.at("path"))).c_str());
     }
-    void continuePlay(bool step){
+    // mode: 0 continue, 1 step into, 2 step over, 3 step out.
+    void continuePlay(int mode){
         if(!playProcess||!atBreakpoint)return;
-        atBreakpoint=false;
-        struct Target{DWORD pid;bool step;} target{playPid,step};
+        atBreakpoint=false;graph.debugAt({},{});
+        struct Target{DWORD pid;int mode;} target{playPid,mode};
         EnumWindows([](HWND candidate,LPARAM value)->BOOL{
             const auto& target=*reinterpret_cast<Target*>(value);
             DWORD pid=0;GetWindowThreadProcessId(candidate,&pid);
             wchar_t name[64]{};GetClassNameW(candidate,name,64);
             if(pid!=target.pid||std::wstring_view(name)!=L"HBEngine.NativeGame")return TRUE;
-            PostMessageW(candidate,WM_APP+42,target.step,0);return FALSE;
+            PostMessageW(candidate,WM_APP+42,target.mode,0);return FALSE;
         },reinterpret_cast<LPARAM>(&target));
     }
     void inspectPlay(bool showValues){
@@ -3152,14 +3244,20 @@ class NativeEditorShell {
             captureSource();
             showDocument(request("document.open",{{"path",file}}));
             if(document.value("kind",std::string())=="blueprint"){
-                view=playDebug.value("view",std::string("event"));
-                graph.resetView();graphSelection.clear();refreshGraph();layout();graph.focusNode(node);
+                const auto shown=playDebug.value("view",std::string("event"));
+                if(view!=shown){view=shown;graph.resetView();}
+                graphSelection.clear();refreshGraph();layout();graph.focusNode(node);
+                auto name=playDebug.value("shown",playDebug.value("actor",std::string()));for(const auto& row:playDebug.value("instances",Json::array()))if(row.at("id")==name){name=row.at("name");break;}
+                std::vector<std::wstring> lines{wide(playDebug.value("title",std::string()))+L" · "+wide(name)};
+                for(const auto& row:playDebug.value("stack",Json::array()))lines.push_back(L"→ "+wide(row));
+                for(const auto* group:{"pins","watched","variables"})for(const auto& row:playDebug.value(group,Json::array()))if(lines.size()<24)lines.push_back(wide(row.at("title"))+L" = "+wide(row.at("value")));
+                graph.debugAt(node,std::move(lines));
             }
         }
         if(showValues){
             auto body=wide(playDebug.value("title",std::string()))+L" · "+wide(playDebug.value("actor",std::string()));
             for(const auto& row:playDebug.value("stack",Json::array()))body+=L"\n→ "+wide(row);
-            for(const auto& [group,title]:std::array<std::pair<const char*,const wchar_t*>,2>{{{"watched",L"관찰 핀"},{"variables",L"블루프린트 변수"}}}){
+            for(const auto& [group,title]:std::array<std::pair<const char*,const wchar_t*>,3>{{{"pins",L"입력 핀"},{"watched",L"관찰 핀"},{"variables",L"블루프린트 변수"}}}){
                 const auto rows=playDebug.value(group,Json::array());
                 if(rows.empty())continue;
                 body+=L"\n\n";body+=title;
@@ -3179,6 +3277,15 @@ class NativeEditorShell {
             DeleteFileW(snapshot.c_str());
         }
     }
+    // Objects sharing the paused blueprint: only the chosen one stops at breakpoints, and its variables are shown.
+    void chooseDebugObject(const std::wstring& probe={}){
+        const auto rows=playDebug.is_object()?playDebug.value("instances",Json::array()):Json::array();
+        if(!playProcess||rows.empty())throw std::runtime_error("중단점에서 멈춘 뒤 디버그할 오브젝트를 고르세요.");
+        SearchDialog input{L"디버그할 오브젝트",instance,{L"모든 오브젝트"},{L""},probe};
+        for(const auto& row:rows){input.labels.push_back(wide(row.at("name"))+(row.at("id")==playDebug.value("target",std::string())?L" · 선택됨":L""));input.keys.push_back(wide(row.at("id")));}
+        showSearch(input,window);if(!input.result)return;
+        postToGame(WM_APP+48,WPARAM(*input.result));statusText((L"디버그할 오브젝트 · "+input.labels.at(*input.result)).c_str());
+    }
     // Pause / frame step: the game keeps presenting the last frame while its simulation is held.
     void postToGame(UINT message,WPARAM value){
         struct Target{DWORD pid;UINT message;WPARAM value;} target{playPid,message,value};
@@ -3195,6 +3302,16 @@ class NativeEditorShell {
             PostMessageW(candidate,WM_CLOSE,0,0);return FALSE;
         },LPARAM(playPid));
     }
+    // Acceptance: pick the second object, then step over, into and out with the real shortcuts.
+    std::vector<std::string> debugPath;bool debugHighlight=true;
+    void debugSmokeStep(){
+        if(!playDebug.is_object()||!atBreakpoint)return;
+        const auto key=[&](bool shift,UINT code){BYTE keep[256]{},state[256]{};GetKeyboardState(keep);if(shift)state[VK_SHIFT]=0x80;SetKeyboardState(state);MSG m{window,WM_KEYDOWN,code,0};const bool hit=TranslateAcceleratorW(window,accelerator,&m)!=0;SetKeyboardState(keep);if(!hit)throw std::runtime_error("Native debugger shortcut failed");};
+        if(playBreaks==1&&!playDebug.value("refreshed",false)){debugPath.clear();debugHighlight=true;chooseDebugObject(L"debug-other");return;}
+        debugPath.push_back(playDebug.value("shown",std::string())+":"+playDebug.value("title",std::string())+":"+std::to_string(playDebug.value("stack",Json::array()).size()));
+        debugHighlight=debugHighlight&&graph.debugShown().first==playDebug.at("node")&&graph.debugShown().second>1;
+        if(playBreaks==2)key(false,VK_F10);else if(playBreaks==3)key(false,VK_F11);else if(playBreaks==4)key(true,VK_F11);else continuePlay(0);
+    }
     void waitForPlaySmoke(){
         const auto deadline=GetTickCount64()+120000;
         profileSeen=false;
@@ -3202,7 +3319,7 @@ class NativeEditorShell {
             if(!profileSeen){std::error_code error;profileSeen=fs::exists(editorProfile/L"Sessions"/(L"profile-"+std::to_wstring(playPid)+L".json"),error);}
             MSG message{};
             while(PeekMessageW(&message,nullptr,WM_PAINT,WM_PAINT,PM_REMOVE))DispatchMessageW(&message);
-            while(PeekMessageW(&message,window,WM_APP+43,WM_APP+43,PM_REMOVE)){DispatchMessageW(&message);continuePlay(playBreaks==1);}
+            while(PeekMessageW(&message,window,WM_APP+43,WM_APP+43,PM_REMOVE)){DispatchMessageW(&message);debugSmokeStep();}
             Sleep(20);
         }
         DWORD code=STILL_ACTIVE;
@@ -3804,6 +3921,7 @@ class NativeEditorShell {
             const auto next=(at+(command==NextTab?1:list.size()-1))%list.size();showDocument(request("document.open",{{"path",list.at(next).at("path")}}));return;}
         if(command==BrowseToAsset||command==EditActorAsset){if(!sceneOpen()||sceneSelection.empty())return;const auto asset=request("scene.objectAsset",{{"id",sceneSelection}}).value("asset",std::string());
             if(asset.empty()){statusText(L"이 오브젝트가 쓰는 에셋이 없어요");return;}if(command==BrowseToAsset)revealInBrowser(asset);else showDocument(request("document.open",{{"path",asset}}));return;}
+        if(command==EditorFullscreen&&playProcess&&atBreakpoint){continuePlay(1);return;} // F11 steps into while a blueprint is paused
         if(command==EditorFullscreen){
             // F11: borderless window over the monitor; again restores the frame and placement.
             const auto style=GetWindowLongPtrW(window,GWL_STYLE);
@@ -3988,7 +4106,7 @@ class NativeEditorShell {
             throw std::runtime_error("플레이를 중지한 뒤 프로젝트를 바꾸세요.");
         if(command>=SortByName&&command<=SortBySize){browserSort=command-SortByName;sortEntries();if(files){ListView_SetItemCountEx(files,int(entries.size()),0);InvalidateRect(files,nullptr,TRUE);}updateBrowserViewMenu();saveLayout();return;}
         if(command>=TileSmall&&command<=TileHuge){static const double scales[]={.75,1,1.5,2};setTileScale(scales[command-TileSmall]);saveLayout();return;}
-        if(command==ViewportScreenshot){if(!sceneOpen()){statusText(L"장면을 열면 스크린샷을 찍을 수 있어요");return;}drawViewport({{"capture",true}});const auto shot=request("scene.screenshot",Json::object());lastScreenshot=shot.at("file").get<std::string>();statusText(wide("스크린샷 저장: "+fs::u8path(lastScreenshot).filename().u8string()).c_str());return;}
+        if(command==ViewportScreenshot){if(!sceneOpen()&&document.value("kind",std::string())=="blueprint"&&!sourceMode){if(!graphSelection.empty())editGraph({{"event","edit"},{"action","breakpoint"},{"id",graphSelection}});return;}if(!sceneOpen()){statusText(L"장면을 열면 스크린샷을 찍을 수 있어요");return;}drawViewport({{"capture",true}});const auto shot=request("scene.screenshot",Json::object());lastScreenshot=shot.at("file").get<std::string>();statusText(wide("스크린샷 저장: "+fs::u8path(lastScreenshot).filename().u8string()).c_str());return;}
         if(command==ShowAbout){showAbout();return;}
         if(command>=ShowTests&&command<=ShowEditorScripts){showProjectTools(ProjectToolsWindow::Mode(command-ShowTests));return;}
         if(command==LanguageKorean||command==LanguageEnglish){languageSaved=command==LanguageEnglish?"en":"ko";CheckMenuRadioItem(GetMenu(window),LanguageKorean,LanguageEnglish,command,MF_BYCOMMAND);saveLayout();statusText((languageSaved=="en")==hb::editor_english::enabled()?L"지금 언어 유지":L"편집기를 다시 시작하면 언어가 바뀌어요 / Restart the editor to change the language");return;}
@@ -4160,7 +4278,7 @@ class NativeEditorShell {
             selectedTransition=transitions.at(*choice).at("id");graphSelection.clear();fieldPath=Json::array();
             refreshForm();layout();return;
         }
-        case PlayScene:startPlay();return;
+        case PlayScene:if(playProcess&&atBreakpoint)continuePlay(0);else startPlay();return;
         case EditTakeInheritance:{
             if(document.value("kind",std::string())!="takepreset")return;
             const auto choice=chooseMenu({L"상위 프리셋 선택",L"그룹별 상속·재정의",L"유효 설정을 복사하고 상속 해제"});if(!choice)return;
@@ -4216,7 +4334,11 @@ class NativeEditorShell {
         }
         case SaveCapturedMix:if(!playProcess)finishAudioCapture();return;
         case StopPlay:stopPlay();return;
-        case ContinuePlay:case StepPlay:continuePlay(command==StepPlay);return;
+        case ContinuePlay:continuePlay(0);return;
+        case StepPlay:continuePlay(1);return;
+        case StepOverPlay:continuePlay(2);return;
+        case StepOutPlay:continuePlay(3);return;
+        case DebugObject:chooseDebugObject();return;
         case InspectPlay:inspectPlay(true);return;
         case OpenProject:case NewProject:{
             std::string templateId;
@@ -4511,11 +4633,16 @@ class NativeEditorShell {
             showDocument(request("blueprint.symbolPorts",{{"id",symbol.at("id")},{"direction",field},{"ports",std::move(ports)},{"expectedRevision",document.at("revision")}}));
             return;
         }
-        case AddVariable:case AddFunction:case AddMacro:case AddDispatcher:case AddInterface:{
+        case EditVariables:editVariables();return;
+        case AddBookmark:if(document.value("kind",std::string())=="blueprint"&&!sourceMode)if(const auto name=inputName(L"책갈피 이름");!name.empty())addBookmark(name);return;
+        case GoBookmark:case DeleteBookmark:useBookmark(command==DeleteBookmark);return;
+        case CompareGraph:{if(document.value("kind",std::string())!="blueprint"||sourceMode)return;const auto against=chooseMenu({L"저장된 파일과 비교",L"마지막 커밋과 비교"});if(against)compareGraph(*against?"commit":"saved");return;}
+        case NextGraphChange:if(diffShown())showChange((diffAt+1)%diffRows.size());else statusText(L"편집 메뉴에서 블루프린트 변경을 먼저 비교하세요.");return;
+        case AddVariable:case AddLocalVariable:case AddFunction:case AddMacro:case AddDispatcher:case AddInterface:{
             if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
             const auto members=request("blueprint.members");
             Json type="float";
-            if(command==AddVariable){
+            if(command==AddVariable||command==AddLocalVariable){
                 const auto& types=members.at("types");const auto menu=CreatePopupMenu();
                 for(std::size_t i=0;i<types.size();++i)AppendMenuW(menu,MF_STRING,i+1,wide(types.at(i).at("label")).c_str());
                 POINT at{};GetCursorPos(&at);
@@ -4524,8 +4651,9 @@ class NativeEditorShell {
                 if(!choice)return;
                 type=types.at(choice-1).at("id");
             }
-            const auto name=inputName(command==AddVariable?L"변수 이름":command==AddFunction?L"함수 이름":command==AddMacro?L"매크로 이름":command==AddDispatcher?L"디스패처 이름":L"인터페이스 이름");
+            const auto name=inputName(command==AddVariable?L"변수 이름":command==AddLocalVariable?L"로컬 변수 이름":command==AddFunction?L"함수 이름":command==AddMacro?L"매크로 이름":command==AddDispatcher?L"디스패처 이름":L"인터페이스 이름");
             if(name.empty())return;
+            if(command==AddLocalVariable){showDocument(request("blueprint.variableEdit",{{"action","add"},{"local",true},{"view",view},{"name",utf8(name)},{"type",type},{"expectedRevision",document.at("revision")}}));return;}
             auto changed=request("blueprint.memberAdd",{{"kind",command==AddVariable?"variable":command==AddFunction?"function":command==AddMacro?"macro":command==AddDispatcher?"dispatcher":"interface"},{"name",utf8(name)},{"type",type},{"expectedRevision",document.at("revision")}});
             if(command==AddFunction||command==AddMacro){view=changed.at("view");graph.resetView();graphSelection.clear();}
             showDocument(std::move(changed));return;
@@ -4617,8 +4745,11 @@ class NativeEditorShell {
         }
         if(message==WM_APP+43&&owner==window){
             if(playProcess&&w==playPid){
-                ++playBreaks;atBreakpoint=true;readPlayBreakpoint();
-                statusText(L"블루프린트 중단점 · 장면 메뉴에서 위치·값을 보거나 실행을 이어가세요.");
+                readPlayBreakpoint();const bool refreshed=playDebug.is_object()&&playDebug.value("refreshed",false);
+                if(refreshed&&!atBreakpoint)return 0;
+                if(!refreshed)++playBreaks;
+                atBreakpoint=true;statusText(L"블루프린트 중단점 · F5 계속, F10 건너뛰기, F11 들어가기, Shift+F11 나가기");
+                inspectPlay(false);
             }
             return 0;
         }
@@ -4627,7 +4758,7 @@ class NativeEditorShell {
             KillTimer(window,6);
             if(playProcess){
                 DWORD result=0;GetExitCodeProcess(playProcess,&result);readPlayLog();{const auto stale=editorProfile/L"Sessions"/(L"profile-"+std::to_wstring(playPid)+L".json");DeleteFileW(stale.c_str());}CloseHandle(playProcess);playProcess=nullptr;playPaused=false;playPid=0;
-                CloseHandle(playJob);playJob=nullptr;
+                CloseHandle(playJob);playJob=nullptr;atBreakpoint=false;graph.debugAt({},{});
                 statusText(result?L"플레이 실행 오류. 세션 로그를 확인하세요.":L"플레이를 종료했어요.");
                 if(!result)try{finishTake();finishAudioCapture();}catch(const std::exception& error){report(error);}
             }
@@ -4776,7 +4907,7 @@ public:
             const auto last=recent.at(0).value("file",std::string());
             if(openLast&&!last.empty()&&fs::is_regular_file(fs::path(wide(last))))try{openProject(request("project.open",{{"file",last}}));}catch(const std::exception& error){statusText((L"마지막 프로젝트를 열지 못했어요: "+wide(error.what())).c_str(),2);}
         }
-        ACCEL keys[]={{FVIRTKEY|FCONTROL,VK_SPACE,ContentDrawer},{FVIRTKEY|FALT,'4',ViewLit},{FVIRTKEY|FALT,'3',ViewUnlit},{FVIRTKEY|FALT,'2',ViewWireframe},{FVIRTKEY|FCONTROL,'N',NewScene},{FVIRTKEY|FALT|FSHIFT,'F',FindReferences},{FVIRTKEY|FCONTROL|FSHIFT,'A',SelectChildren},{FVIRTKEY|FCONTROL,'O',OpenProject},{FVIRTKEY|FCONTROL,'S',Save},{FVIRTKEY|FCONTROL,'W',CloseDocument},{FVIRTKEY|FCONTROL|FSHIFT,'T',ReopenClosedTab},{FVIRTKEY|FCONTROL,'Z',Undo},{FVIRTKEY|FCONTROL,'Y',Redo},{FVIRTKEY|FALT,VK_UP,Up},{FVIRTKEY,VK_F1,ShowShortcuts},{FVIRTKEY,VK_F5,PlayScene},{FVIRTKEY|FSHIFT,VK_F5,StopPlay},{FVIRTKEY,VK_F6,PauseGame},{FVIRTKEY|FCONTROL,'K',CommandPalette},{FVIRTKEY|FCONTROL|FSHIFT,'S',SaveAllDocuments},{FVIRTKEY|FALT,'C',CollisionToggle},{FVIRTKEY|FALT,'P',PlayFromHere},{FVIRTKEY|FCONTROL|FSHIFT,VK_SPACE,ParticlePlayToggle},{FVIRTKEY|FCONTROL|FSHIFT,'R',ParticleRestart},{FVIRTKEY,VK_F7,StepGameFrame},{FVIRTKEY,VK_F9,ViewportScreenshot},{FVIRTKEY|FCONTROL|FSHIFT,'F',FindInBlueprints},{FVIRTKEY|FCONTROL|FALT,'T',ShowTabList},{FVIRTKEY|FALT,'S',SimulateScene},{FVIRTKEY|FCONTROL,VK_TAB,NextTab},{FVIRTKEY|FCONTROL|FSHIFT,VK_TAB,PreviousTab},{FVIRTKEY|FCONTROL,VK_NEXT,NextTab},{FVIRTKEY|FCONTROL,VK_PRIOR,PreviousTab},{FVIRTKEY|FCONTROL|FSHIFT,'Z',Redo},{FVIRTKEY|FCONTROL,'B',BrowseToAsset},{FVIRTKEY|FCONTROL,'E',EditActorAsset},{FVIRTKEY,VK_F11,EditorFullscreen},{FVIRTKEY|FCONTROL,'R',RefreshContent},{FVIRTKEY|FALT,'G',ViewPerspective},{FVIRTKEY|FALT,'H',ViewFront},{FVIRTKEY|FALT,'J',ViewTop},{FVIRTKEY|FALT,'K',ViewSide}};
+        ACCEL keys[]={{FVIRTKEY|FCONTROL,VK_SPACE,ContentDrawer},{FVIRTKEY|FALT,'4',ViewLit},{FVIRTKEY|FALT,'3',ViewUnlit},{FVIRTKEY|FALT,'2',ViewWireframe},{FVIRTKEY|FCONTROL,'N',NewScene},{FVIRTKEY|FALT|FSHIFT,'F',FindReferences},{FVIRTKEY|FCONTROL|FSHIFT,'A',SelectChildren},{FVIRTKEY|FCONTROL,'O',OpenProject},{FVIRTKEY|FCONTROL,'S',Save},{FVIRTKEY|FCONTROL,'W',CloseDocument},{FVIRTKEY|FCONTROL|FSHIFT,'T',ReopenClosedTab},{FVIRTKEY|FCONTROL,'Z',Undo},{FVIRTKEY|FCONTROL,'Y',Redo},{FVIRTKEY|FALT,VK_UP,Up},{FVIRTKEY,VK_F1,ShowShortcuts},{FVIRTKEY,VK_F5,PlayScene},{FVIRTKEY|FSHIFT,VK_F5,StopPlay},{FVIRTKEY,VK_F6,PauseGame},{FVIRTKEY|FCONTROL,'K',CommandPalette},{FVIRTKEY|FCONTROL|FSHIFT,'S',SaveAllDocuments},{FVIRTKEY|FALT,'C',CollisionToggle},{FVIRTKEY|FALT,'P',PlayFromHere},{FVIRTKEY|FCONTROL|FSHIFT,VK_SPACE,ParticlePlayToggle},{FVIRTKEY|FCONTROL|FSHIFT,'R',ParticleRestart},{FVIRTKEY,VK_F7,StepGameFrame},{FVIRTKEY,VK_F9,ViewportScreenshot},{FVIRTKEY|FCONTROL|FSHIFT,'F',FindInBlueprints},{FVIRTKEY|FCONTROL|FALT,'T',ShowTabList},{FVIRTKEY|FALT,'S',SimulateScene},{FVIRTKEY|FCONTROL,VK_TAB,NextTab},{FVIRTKEY|FCONTROL|FSHIFT,VK_TAB,PreviousTab},{FVIRTKEY|FCONTROL,VK_NEXT,NextTab},{FVIRTKEY|FCONTROL,VK_PRIOR,PreviousTab},{FVIRTKEY|FCONTROL|FSHIFT,'Z',Redo},{FVIRTKEY|FCONTROL,'B',BrowseToAsset},{FVIRTKEY|FCONTROL,'E',EditActorAsset},{FVIRTKEY,VK_F11,EditorFullscreen},{FVIRTKEY,VK_F10,StepOverPlay},{FVIRTKEY|FSHIFT,VK_F11,StepOutPlay},{FVIRTKEY|FCONTROL,'R',RefreshContent},{FVIRTKEY|FALT,'G',ViewPerspective},{FVIRTKEY|FALT,'H',ViewFront},{FVIRTKEY|FALT,'J',ViewTop},{FVIRTKEY|FALT,'K',ViewSide}};
         defaultKeys.assign(std::begin(keys),std::end(keys));if(!acceptance)loadKeyBindings();rebuildAccelerators(); // before the smoke test so acceptance sends keys through the real table
         if(acceptance){viewport.setCursorLock(false);return smokeTest(smoke);}
         restoreLayout();
@@ -5030,7 +5161,7 @@ private:
             auto debugReport=smoke;debugReport+=L".debug.json";
             startPlay(debugReport);waitForPlaySmoke();
             const auto debug=Json::parse(read(debugReport));
-            if(playBreaks!=2||debug.at("logic").at("logs").dump().find("HB_BREAK_NEXT")==std::string::npos)throw std::runtime_error("Native breakpoint, step and continue failed");
+            if(playBreaks!=5||!debugHighlight||debugPath!=std::vector<std::string>{"debug-other:Print String:0","debug-other:Print String:0","debug-other:DebugInner:0","debug-other:Print String:1","debug-other:Print String:0"}||debug.at("logic").at("logs").dump().find("HB_BREAK_NEXT")==std::string::npos)throw std::runtime_error("Native breakpoint, step and continue failed: "+std::to_string(playBreaks)+" "+Json(debugPath).dump());
             if(!playDebug.is_object()||playDebug.at("file")!="Assets/BP_NativeDebug.hbblueprint.json"||
                 playDebug.at("variables").empty()||playDebug.at("variables").front().at("value")!="27"||
                 playDebug.at("watched").empty()||playDebug.at("watched").front().at("value")!="미실행")
@@ -5638,6 +5769,19 @@ private:
                     graphSelection=a;const auto refs=request("graph.references",{{"view","event"},{"id",a}}).value("results",Json::array());previewShape="cube";const bool shape=drawPreview().is_object();previewShape="sphere";
                     graphTools=aligned&&colored&&collapsed&&cut&&refs.is_array()&&shape;}
                 if(!keepPath.empty())showDocument(request("document.open",{{"path",keepPath}}));}}
+        // Local variable of a function, comparison with the saved file, bookmark: lists, jumps and marks, all undone afterwards.
+        Json blueprintDepth=Json::object();{const auto keepPath=document.value("path",std::string());const std::string bp="Assets/BP_NativeDebug.hbblueprint.json";
+            showDocument(request("document.open",{{"path",bp}}));view="event";refreshGraph();std::string inner;for(const auto& v:model.at("views"))if(v.at(1).get<std::string>().find("DebugInner")!=std::string::npos)inner=v.at(0);
+            view=inner;graph.resetView();refreshGraph();showDocument(request("blueprint.variableEdit",{{"action","add"},{"local",true},{"view",view},{"name","SmokeLocal"},{"type","int"},{"value",7},{"expectedRevision",document.at("revision")}}));
+            const auto local=pickVariable(L"SmokeLocal");bool offered=false;for(const auto& row:model.at("palette"))offered=offered||row.at("title")=="Get SmokeLocal";blueprintDepth["localVariable"]=local&&local->at("value")==7&&offered&&view==inner;
+            editGraph({{"event","edit"},{"action","add"},{"key","branch"},{"id",""},{"x",60},{"y",220}});
+            view="event";graph.resetView();refreshGraph();compareGraph("saved",L"Branch");blueprintDepth["compare"]=diffShown()&&diffRows.size()==2&&view==inner&&graph.marked()==1&&!graphSelection.empty();perform(NextGraphChange);blueprintDepth["nextChange"]=diffAt<2;
+            graph.lookAt(50,60,.5f);addBookmark(L"SmokeMark");view="event";graph.resetView();refreshGraph();useBookmark(false,L"SmokeMark");const auto at=graph.viewCenter();blueprintDepth["bookmark"]=view==inner&&std::abs(at.at("x").get<double>()-50)<.1&&std::abs(at.at("y").get<double>()-60)<.1&&at.at("zoom")==.5f;
+            if(const char* shot=std::getenv("HB_EDITOR_SMOKE_CAPTURE")){graph.frame({});compareGraph("saved",L"Branch");graph.debugAt(model.at("nodes").at(0).at("id"),{L"Print String · debug-other",L"→ DebugInner",L"Message = HB_BREAK_INNER",L"로컬 · SmokeLocal = 7"});auto file=fs::u8path(shot);file.replace_filename(file.stem().wstring()+L"-debug.png.b64");write(file,graph.snapshot());graph.debugAt({},{});}
+            useBookmark(true,L"SmokeMark");blueprintDepth["bookmarkRemoved"]=model.value("bookmarks",Json::array()).empty();for(int i=0;i<4;++i)perform(Undo);blueprintDepth["undone"]=!document.value("dirty",true);
+            if(!keepPath.empty())showDocument(request("document.open",{{"path",keepPath}}));
+            for(const auto& [name,ok]:blueprintDepth.items())if(ok!=true)throw std::runtime_error("Native blueprint authoring failed: "+blueprintDepth.dump());
+            blueprintDepth["debuggerPath"]=debugPath;}
         bool autosaveSetting=false;{const int keep=autosaveSeconds;perform(Autosave300);autosaveSetting=autosaveSeconds==300;perform(AutosaveOff);autosaveSetting=autosaveSetting&&autosaveSeconds==0;autosaveSeconds=keep;applyAutosave();}
         // Project tools window: approve a plugin, its node appears; run its command and a project test from the window.
         Json projectToolsEvidence={{"skipped",true}};if(!request("plugin.list").at("plugins").empty()){
@@ -5653,7 +5797,7 @@ private:
         if(const char* capture=std::getenv("HB_EDITOR_CAPTURE")){showDocument(request("document.open",{{"path",startupScenePath}}));layout();UpdateWindow(window);if(!browserTiles)setBrowserTiles(true);navigateFolder("Assets");refreshFiles();if(!hierarchyOrder.empty())selectActor(hierarchyOrder.back());if(const char* orbit=std::getenv("HB_EDITOR_CAPTURE_ORBIT")){double dx=0,dy=0;std::sscanf(orbit,"%lf,%lf",&dx,&dy);drawViewport({{"command","orbit"},{"dx",dx},{"dy",dy}});}layout();UpdateWindow(window);captureWindow(fs::path(capture));}
         // Theme review: HB_EDITOR_SMOKE_CAPTURE=<file.bmp> saves the window as the smoke test leaves it.
         if(const char* shot=std::getenv("HB_EDITOR_SMOKE_CAPTURE")){command(ResetLayout);drawViewport();captureWindow(fs::u8path(shot));{auto outliner=fs::u8path(shot);outliner.replace_filename(outliner.stem().wstring()+L"-outliner.png.b64");write(outliner,hierarchy.snapshot());}const auto scenePath=document.value("path",std::string());const auto listed=request("content.list",{{"query",""},{"recursive",true}});for(const auto& [suffix,name]:std::initializer_list<std::pair<std::string,const wchar_t*>>{{".hbblueprint.json",L"-graph"},{".hbmaterial.json",L"-material"}})for(const auto& e:listed.value("entries",Json::array())){const auto p=e.value("path",std::string());if(p.size()>suffix.size()&&p.compare(p.size()-suffix.size(),suffix.size(),suffix)==0){try{showDocument(request("document.open",{{"path",p}}));layout();auto file=fs::u8path(shot);file.replace_filename(file.stem().wstring()+name+L".png.b64");write(file,graph.snapshot());}catch(...){}break;}}if(!scenePath.empty())showDocument(request("document.open",{{"path",scenePath}}));}
-        write(smoke,Json{{"ok",true},{"help",help},{"projectTools",projectToolsEvidence},{"docking",true},{"editingBasics",editingBasics},{"webview",GetModuleHandleW(L"WebView2Loader.dll")!=nullptr},{"assets",assets},{"contentDock",savedLayout.at("contentDetached")},{"outputLog",savedLayout.at("console")},{"sceneSurface",sceneSurface},{"sceneColors",colors.size()},{"sceneTransforms",transformEvidence},{"viewportControls",{{"uniformScale",uniformScale},{"flightKeys",flightKeys},{"outline",outline},{"hover",hover},{"arrowCamera",arrowCamera},{"doubleFocus",doubleFocus},{"escCancel",escCancel},{"drawer",drawer},{"englishHelp",englishHelp}}},{"sceneAssetDrop",true},{"graphSearchAndWire",true},{"newCube",newCube},{"play",playEvidence},{"timelineSurface",timelineSurface},{"widgetSurface",widgetSurface},{"widget",widget},{"blueprintNodes",count+2},{"materialNodes",materialCount+1},{"blueprintSurface",blueprintSurface},{"materialSurface",materialSurface},{"materialPreview",{{"backend",materialPreview.at("backend")},{"calls",materialPreview.at("calls")}}},{"componentPreview",{{"backend",componentPreview.at("backend")},{"calls",componentPreview.at("calls")}}},{"assetSurface",{{"backend",assetSurface.at("backend")},{"paints",assetSurface.at("paints")}}},{"imageSurface",imageSurface},{"stateSurface",stateSurface},{"independentDocuments",independentDocuments},{"simultaneousDocking",true},{"browserTreeAndFilter",true},{"modelImportPreview",true},{"independentAssetPreview",true},{"worldAssets",{{"backend","D3D12"},{"terrain",true},{"foliage",true},{"mesh",true},{"meshTools",true},{"uvView",true},{"lod",true}}},{"curveBox",true},{"debugSnapshot",playDebug},{"independentAssetForm",true},{"debugBreaks",playBreaks},{"saved",!document.at("dirty").get<bool>()}}.dump());
+        write(smoke,Json{{"ok",true},{"help",help},{"projectTools",projectToolsEvidence},{"docking",true},{"editingBasics",editingBasics},{"blueprintDepth",blueprintDepth},{"webview",GetModuleHandleW(L"WebView2Loader.dll")!=nullptr},{"assets",assets},{"contentDock",savedLayout.at("contentDetached")},{"outputLog",savedLayout.at("console")},{"sceneSurface",sceneSurface},{"sceneColors",colors.size()},{"sceneTransforms",transformEvidence},{"viewportControls",{{"uniformScale",uniformScale},{"flightKeys",flightKeys},{"outline",outline},{"hover",hover},{"arrowCamera",arrowCamera},{"doubleFocus",doubleFocus},{"escCancel",escCancel},{"drawer",drawer},{"englishHelp",englishHelp}}},{"sceneAssetDrop",true},{"graphSearchAndWire",true},{"newCube",newCube},{"play",playEvidence},{"timelineSurface",timelineSurface},{"widgetSurface",widgetSurface},{"widget",widget},{"blueprintNodes",count+2},{"materialNodes",materialCount+1},{"blueprintSurface",blueprintSurface},{"materialSurface",materialSurface},{"materialPreview",{{"backend",materialPreview.at("backend")},{"calls",materialPreview.at("calls")}}},{"componentPreview",{{"backend",componentPreview.at("backend")},{"calls",componentPreview.at("calls")}}},{"assetSurface",{{"backend",assetSurface.at("backend")},{"paints",assetSurface.at("paints")}}},{"imageSurface",imageSurface},{"stateSurface",stateSurface},{"independentDocuments",independentDocuments},{"simultaneousDocking",true},{"browserTreeAndFilter",true},{"modelImportPreview",true},{"independentAssetPreview",true},{"worldAssets",{{"backend","D3D12"},{"terrain",true},{"foliage",true},{"mesh",true},{"meshTools",true},{"uvView",true},{"lod",true}}},{"curveBox",true},{"debugSnapshot",playDebug},{"independentAssetForm",true},{"debugBreaks",playBreaks},{"saved",!document.at("dirty").get<bool>()}}.dump());
         return 0;
     }
 };

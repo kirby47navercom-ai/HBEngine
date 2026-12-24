@@ -30,6 +30,7 @@ export const guide=`# Building a game in HBEngine through MCP
 - Talk to another object: declare interfaces:[{name:"AddScore",inputs:["points:int"]}] and use interfaceCall {function:"AddScore",target:"Game"}; it runs the function AddScore of the blueprint on Game.
 - A blueprint_write call may hold whole functions: functions:[{name,inputs,outputs,nodes,connections}] with "entry" and "return" as the ends. "a -> b -> c" chains exec pins.
 - int/float/bool to string and int to float are converted automatically.
+- A function can have local variables (hbengine_blueprint_write view + locals). Every call starts from their defaults, recursive calls included.
 - Multiply speeds by the tick delta so movement does not depend on the frame rate.
 
 ## Recipes
@@ -55,6 +56,7 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 - ui lists the open screens with their texts and the focused button, sounds what was heard, saved what was stored; pass saved back in to start with it.
 - Play the game to its win and to its failure, then look at a picture of both (screenshot:true).
 - error.node, error.blueprint and error.object say which node failed for which object.
+- trace:{blueprint,object} lists the nodes that ran with their values: use it when a graph does nothing or takes the wrong branch. breakpoints:[{blueprint,node,step:"over",count:5}] shows variables at one node and the nodes after it.
 - sampleEvery records positions during the run (jump arcs, patrols).
 - Keep behaviour checked: hbengine_create_asset {kind:"gametest"} makes a test asset. Set its blueprint (a test-only blueprint using assertTrue, assertEqual, assertNear, assertNearVector and then finishTest), scene, inputs (or add steps, same as in hbengine_play) and seconds with hbengine_patch, then hbengine_play {tests:"all"}. Asserts may also sit in game blueprints; packaging removes them.
 

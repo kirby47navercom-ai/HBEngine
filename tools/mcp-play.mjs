@@ -45,14 +45,22 @@ function bounded(command,args,{env,input,seconds,signal}){
     child.stdin.end(input??'');
   });
 }
+// breakpoints: [{blueprint,node,view?,object?,step?,count?}], trace: true or {blueprint,object,view,from,limit}. Checked before the run starts.
+function debugOptions(breakpoints=[],trace){
+  if(!Array.isArray(breakpoints)||breakpoints.length>20)throw Error('breakpoints는 [{blueprint,node}] 20개까지예요.');
+  for(const [i,row] of breakpoints.entries()){if(typeof row?.blueprint!=='string'||typeof row.node!=='string')throw Error('breakpoints['+i+']: blueprint 경로와 node id를 적으세요. hbengine_blueprint_read가 id를 보여줘요.');
+    if(row.step!==undefined&&!['into','over','out'].includes(row.step))throw Error('breakpoints['+i+'].step은 into, over, out 중 하나예요.');if(row.count!==undefined&&!(Number.isInteger(row.count)&&row.count>=1&&row.count<=50))throw Error('breakpoints['+i+'].count는 1~50이에요.');}
+  if(trace===undefined||trace===false)return {breakpoints};const options=trace===true?{}:trace;if(!options||typeof options!=='object')throw Error('trace는 true 또는 {blueprint,object,view,from,limit}이에요.');
+  if(options.limit!==undefined&&!(Number.isInteger(options.limit)&&options.limit>=1&&options.limit<=500))throw Error('trace.limit은 1~500이에요.');return {breakpoints,trace:options};
+}
 // test: {blueprint} of a .hbgametest.json run (tools/project-tests.mjs); the result then has test:{checks,finished,failures}.
-export async function playTest(source,{steps,seconds=steps?120:2,inputs,scene,watch,sampleEvery,saved,timeoutSeconds=60,test},signal){
+export async function playTest(source,{steps,seconds=steps?120:2,inputs,scene,watch,sampleEvery,saved,timeoutSeconds=60,breakpoints,trace,test},signal){
   if(steps!==undefined)checkSteps(steps);
   const frames=secondsToFrames(seconds,test?600:120);if(!Number.isFinite(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>600)throw Error('timeoutSeconds는 1~600으로 정하세요.');
   if(watch!==undefined&&(!Array.isArray(watch)||watch.some(w=>typeof w!=='string')))throw Error('watch는 오브젝트 이름이나 id 목록이에요.');
   if(sampleEvery!==undefined&&!(sampleEvery>0))throw Error('sampleEvery는 0보다 큰 초예요.');
   if(saved!==undefined&&(!saved||typeof saved!=='object'||Array.isArray(saved)))throw Error('saved는 앞선 실행 결과의 saved 값을 그대로 넣으세요.');
-  const job={...source,frames,inputs:inputPackets(inputs,frames),scene,watch,sampleEvery,saved,steps,test,deadlineMs:timeoutSeconds*1000};
+  const job={...source,frames,inputs:inputPackets(inputs,frames),scene,watch,sampleEvery,saved,steps,test,...debugOptions(breakpoints,trace),deadlineMs:timeoutSeconds*1000};
   const run=await bounded(process.execPath,[self,'--play-child'],{input:JSON.stringify(job),seconds:timeoutSeconds+5,signal});
   if(run.timedOut)return {ok:false,error:{message:'실행이 '+timeoutSeconds+'초 안에 끝나지 않아 멈췄어요. 끝나지 않는 반복이 있는지 보고, C++ 첫 컴파일이면 timeoutSeconds를 늘리세요.'},engineOutput:run.errors.slice(-1500)};
   const line=run.out.split('\n').find(l=>l.startsWith('HB_PLAY\t'));
@@ -96,12 +104,40 @@ export async function traceNodeErrors(){
   for(const name of ['execute','evaluate']){const original=BlueprintRuntime.prototype[name];BlueprintRuntime.prototype[name]=async function(node,f,...rest){if(!frozen)last=[this,node,f];try{return await original.call(this,node,f,...rest);}catch(error){mark(error,this,node,f);}};}
   const stop=BlueprintRuntime.prototype.stop;BlueprintRuntime.prototype.stop=function(...args){frozen=true;return stop.apply(this,args);};
   const start=BlueprintRuntime.prototype.start;BlueprintRuntime.prototype.start=function(...args){frozen=false;return start.apply(this,args);};
-  return {here:()=>last&&describe(...last),of:error=>error?.hbNode||(last?describe(...last):null)};
+  return {describe,here:()=>last&&describe(...last),of:error=>error?.hbNode||(last?describe(...last):null)};
 }
 // The test blueprint runs on its own hidden object of the first scene, added to this run only.
 async function placeTestBlueprint(record,job){
   const file=job.scene||=record.manifest.startupScene,text=job.overlay?.[file]??await fs.readFile((await record.project.read(file)).file,'utf8'),scene=JSON.parse(text.replace(/^\uFEFF/,'')),{createPlacedObject}=await import('../prototype/placement-catalog.js');
   scene.objects.push({...createPlacedObject('empty',{position:[0,0,0]}),id:'hb-test',name:'Game Test',blueprintAsset:job.test.blueprint});job.overlay={...job.overlay,[file]:JSON.stringify(scene)};
+}
+const sameBlueprint=(path,wanted)=>path===wanted||path.endsWith('/'+wanted)||path.split('/').pop().replace('.hbblueprint.json','')===wanted;
+const brief=value=>{const v=round(value),text=JSON.stringify(v)??'null';return text.length<=160?v??null:text.slice(0,160)+'…';};
+const valuesOf=rows=>Object.fromEntries(rows.map(row=>[row.id??row.title,'id' in row?brief(row.value):row.value]));
+// Executed nodes in order, with the inputs they read and the outputs they wrote. Rows past the limit are only counted.
+const eachNode={mode:'trace',frames:[]};
+async function recordTrace(options,describe,frameOf){
+  const [{BlueprintRuntime},{inputValues}]=await Promise.all([import('../prototype/blueprint-runtime.js'),import('../prototype/blueprint-debug.js')]),limit=options.limit??120,rows=[],open=new Map();let more=0;
+  const wanted=at=>(!options.blueprint||sameBlueprint(at.blueprint||'',options.blueprint))&&(!options.object||[at.object.id,at.object.name].includes(options.object))&&(!options.view||at.view===options.view)&&frameOf()>=(options.from??0)*fps;
+  const add=(vm,node,f)=>{const at=describe(vm,node,f);if(!wanted(at))return null;if(rows.length>=limit){more++;return null;}const row={frame:frameOf(),object:at.object.name||at.object.id,...(options.blueprint?{}:{blueprint:at.blueprint}),view:at.view,node:at.node,title:at.title};rows.push(row);return row;};
+  // Values are read when the node hands over to the next one, before later nodes can change them.
+  const close=(row,node,f,next)=>{const inputs=inputValues(node,f).filter(v=>v.value!==undefined),output=f.outputs.get(node.id);if(inputs.length)row.in=valuesOf(inputs);if(output&&Object.keys(output).length)row.out=Object.fromEntries(Object.entries(output).map(([k,v])=>[k,brief(v)]));if(next)row.next=next;};
+  const execute=BlueprintRuntime.prototype.execute,follow=BlueprintRuntime.prototype.follow,key=(node,f)=>{let own=open.get(f);if(!own)open.set(f,own=new Map());return own;};
+  BlueprintRuntime.prototype.execute=async function(node,f,...rest){if(node.enabled===false||f.returned)return execute.call(this,node,f,...rest);const row=add(this,node,f),own=key(node,f),before=own.get(node.id);own.set(node.id,row);try{return await execute.call(this,node,f,...rest);}finally{if(row&&!('next' in row)&&!row.in)close(row,node,f);before===undefined?own.delete(node.id):own.set(node.id,before);if(!own.size)open.delete(f);}};
+  BlueprintRuntime.prototype.follow=async function(node,pin,f){const known=open.get(f)?.has(node.id),row=known?open.get(f).get(node.id):f.g.edges.some(e=>e.from.node===node.id&&e.from.pin===pin)?add(this,node,f):null;if(row&&!row.next)close(row,node,f,pin);return follow.call(this,node,pin,f);};
+  // Native call batches would hide the nodes between the first and the last one, so a traced run executes them one by one.
+  const start=BlueprintRuntime.prototype.start;BlueprintRuntime.prototype.start=function(...args){this.stepRemaining??=eachNode;return start.apply(this,args);};
+  return {result:()=>({trace:rows,...(more?{moreTrace:more}:{})})};
+}
+// Marks the wanted nodes in the blueprint text the game reads; files on disk and open documents stay as they are.
+async function placeBreakpoints(project,job){
+  const {graphContext,graphViewIds}=await import('../prototype/blueprint-model.js');
+  for(const row of job.breakpoints){
+    const text=job.overlay?.[row.blueprint]??await project.read(row.blueprint).then(async r=>(r.bytes||await fs.readFile(r.file)).toString('utf8').replace(/^\uFEFF/,'')).catch(()=>{throw Error('중단점: 블루프린트를 찾지 못했어요: '+row.blueprint);}),root=JSON.parse(text);
+    const found=graphViewIds(root).filter(view=>!row.view||view===row.view||[...(root.functions||[]),...(root.macros||[])].find(d=>d.id===view)?.name===row.view).flatMap(view=>graphContext(root,view).nodes).filter(n=>n.id===row.node);
+    if(!found.length)throw Error('중단점: '+row.blueprint+(row.view?' '+row.view:'')+'에 "'+row.node+'" 노드가 없어요. hbengine_blueprint_read로 id를 확인하세요.');
+    for(const node of found)node.breakpoint=true;(job.overlay??={})[row.blueprint]=JSON.stringify(root);
+  }
 }
 const round=v=>typeof v==='number'?Math.round(v*1000)/1000:Array.isArray(v)?v.map(round):v;
 async function playChild(){
@@ -120,12 +156,24 @@ async function playChild(){
   const everyFrames=job.sampleEvery?Math.max(1,Math.round(job.sampleEvery*fps)):0;
   const pick=()=>{const objects=vm?.objects||[];if(job.watch)return job.watch.map(ref=>objects.find(o=>o.id===ref)||objects.find(o=>o.name===ref)||{missing:ref});
     return objects.filter(o=>{const before=initial.get(o.id);return !before||before!==JSON.stringify(o.position)||vm.bindings.some(b=>b.self===o.id);}).slice(0,20);};
-  const brief=o=>o.missing?{missing:o.missing,message:'실행이 끝났을 때 이 오브젝트가 없어요(파괴됐거나 이름이 달라요).'}:{id:o.id,...(o.name!==o.id?{name:o.name}:{}),position:round(o.position),...(o.rotation?.some(Boolean)?{rotation:round(o.rotation)}:{}),...(o.scale?.some(v=>v!==1)?{scale:round(o.scale)}:{}),...(o.visible===false?{visible:false}:{}),...(vars=>Object.keys(vars).length?{variables:vars}:{})(Object.fromEntries(vm.bindings.filter(b=>b.self===o.id).flatMap(b=>(b.root.variables||[]).map(v=>[v.name,round(b.variables.get(v.id))]))))};
+  const describeObject=o=>o.missing?{missing:o.missing,message:'실행이 끝났을 때 이 오브젝트가 없어요(파괴됐거나 이름이 달라요).'}:{id:o.id,...(o.name!==o.id?{name:o.name}:{}),position:round(o.position),...(o.rotation?.some(Boolean)?{rotation:round(o.rotation)}:{}),...(o.scale?.some(v=>v!==1)?{scale:round(o.scale)}:{}),...(o.visible===false?{visible:false}:{}),...(vars=>Object.keys(vars).length?{variables:vars}:{})(Object.fromEntries(vm.bindings.filter(b=>b.self===o.id).flatMap(b=>(b.root.variables||[]).map(v=>[v.name,round(b.variables.get(v.id))]))))};
+  const recorder=job.trace&&await recordTrace(job.trace,trace.describe,()=>frame),breaks=[];let hit,stepsLeft=0,moreBreaks=0;
+  const {debugSnapshot,inputValues}=job.breakpoints?.length?await import('../prototype/blueprint-debug.js'):{};
+  const debugBreakpoint=debugSnapshot&&((state,node,scope)=>{
+    state.hooks.keepInputOnBreak=true;const step=state.pending.step,stepped=stepsLeft>0&&step&&(step.mode==='into'||step.frames.includes(scope)),shot=debugSnapshot(state,node,scope),at=trace.describe(state,node,scope);
+    const seen={view:at.view,node:shot.node,title:shot.title,...(shot.stack.length?{calls:shot.stack}:{}),in:valuesOf(inputValues(node,scope).filter(v=>v.value!==undefined)),variables:valuesOf(shot.variables)};
+    const row=job.breakpoints.find(b=>b.blueprint===shot.file&&b.node===shot.node&&(!b.view||[at.view,shot.view].includes(b.view))&&(!b.object||[b.object].some(o=>o===shot.actor||o===at.object.name)));
+    // A marked node reached for another object, or inside a call that is stepped over, does not end the step.
+    if(!stepped&&(!row||stepsLeft>0)){state.continue(false);state.stepRemaining=step;return;}
+    if(stepped){(hit.steps??=[]).push({object:at.object.name||shot.actor,...seen});stepsLeft--;}
+    else if(row){if(breaks.length>=20)moreBreaks++;else{breaks.push(hit={frame,blueprint:shot.file,object:at.object.name||shot.actor,...seen});stepsLeft=row.step?row.count??1:0;hit.mode=row.step;}}
+    state.continue(stepsLeft>0?hit.mode:false);if(recorder)state.stepRemaining??=eachNode;
+  });
   try{
-    await runProject(job.file,{scene:job.scene,frames:job.frames,captureState:false,beforeWorldStop:()=>{ui=uiState();},
+    await runProject(job.file,{scene:job.scene,frames:job.frames,captureState:false,debugBreakpoint,beforeWorldStop:()=>{ui=uiState();},
       storage:{getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key),keys:()=>[...stored.keys()]},
       presentation:async({project})=>{await layer?.dispose();layer=new NativeWidgetLayer({readBytes:name=>projectBytes(project,name)},async()=>({}));laidOut=undefined;return {services:{widgetView:layer.create,legacyWidget:layer.legacy,uiNavigation:layer.navigation,
-        visualEvents:{push:event=>{if(event.type==='audio'&&!/stop/i.test(event.operation)&&sounds.length<200)sounds.push({frame,name:event.asset});}}}};},openProject:async file=>{const record=await readProjectManifest(file);if(job.test?.blueprint)await placeTestBlueprint(record,job);overlayProject(record.project,job.overlay);return record;},
+        visualEvents:{push:event=>{if(event.type==='audio'&&!/stop/i.test(event.operation)&&sounds.length<200)sounds.push({frame,name:event.asset});}}}};},openProject:async file=>{const record=await readProjectManifest(file);if(job.test?.blueprint)await placeTestBlueprint(record,job);if(job.breakpoints?.length)await placeBreakpoints(record.project,job);overlayProject(record.project,job.overlay);return record;},
       onLog:message=>{logCount++;if(logs.length<200)logs.push({frame,message:String(message?.text??message).slice(0,2000)});},
       beforeFrame:async(at,state)=>{if(vm!==state){vm=state;initial=new Map(vm.objects.map(o=>[o.id,JSON.stringify(o.position)]));}frame=at;if(testing?.finished)return {stop:true};if(Date.now()-began>job.deadlineMs){stopped='timeout';return {stop:true};}
         if(script?.done)return {stop:true};const now=[...packets.get(at)||[],...script?.frame(at,state)||[]];if(script)for(const packet of now)played.push({frame:at,...packet});if(now.length||layer?.navigation.menus.length)await layoutUI();if(now.length){for(const packet of now)queue.push({event:'input',packet});await queue.apply(state,layer);}},
@@ -133,7 +181,7 @@ async function playChild(){
   }catch(error){failure=error;}
   const node=failure&&trace.of(failure),quit=!failure&&!stopped&&!testing?.finished&&frame<job.frames&&!script?.done;
   const result={ok:!failure&&!stopped&&(!script||script.report.length===job.steps.length&&script.report.every(r=>r.ok)),seconds:round(time),frames:frame,...(quit?{stoppedBy:'Quit Game node'}:{}),...(failure?{error:{message:String(failure.message).split('\n')[0],...(node||{})}}:stopped?{error:{message:'제한 시간에 닿아 '+frame+'프레임에서 멈췄어요. timeoutSeconds를 늘리거나 seconds를 줄이세요.'}}:{}),
-    ...(script?{steps:script.report,...(script.report.length<job.steps.length&&script.report.every(r=>r.ok)?{stepsLeft:job.steps.length-script.report.length+(failure||stopped?'':' (seconds ran out)')}:{}),played}:{}),...(testing?{test:{checks:testing.checks,finished:testing.finished,...(testing.message?{message:testing.message}:{}),failures:testing.failures}}:{}),logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(vm?{objects:pick().map(brief),objectCount:vm.objects.length}:{}),...(sounds.length?{sounds}:{}),...(ui?.length?{ui}:{}),...(stored.size?{saved:Object.fromEntries([...stored].map(([key,value])=>[key,JSON.parse(value)]))}:{}),...(samples.length?{samples}:{})};
+    ...(script?{steps:script.report,...(script.report.length<job.steps.length&&script.report.every(r=>r.ok)?{stepsLeft:job.steps.length-script.report.length+(failure||stopped?'':' (seconds ran out)')}:{}),played}:{}),...(testing?{test:{checks:testing.checks,finished:testing.finished,...(testing.message?{message:testing.message}:{}),failures:testing.failures}}:{}),logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(job.breakpoints?.length?{breaks:breaks.map(({mode,...row})=>row),...(moreBreaks?{moreBreaks}:{})}:{}),...(recorder?recorder.result():{}),...(vm?{objects:pick().map(describeObject),objectCount:vm.objects.length}:{}),...(sounds.length?{sounds}:{}),...(ui?.length?{ui}:{}),...(stored.size?{saved:Object.fromEntries([...stored].map(([key,value])=>[key,JSON.parse(value)]))}:{}),...(samples.length?{samples}:{})};
   await new Promise(done=>process.stdout.write('HB_PLAY\t'+JSON.stringify(result)+'\n',done));process.exit(0);
 }
 if(process.argv[2]==='--play-child'&&process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await playChild();

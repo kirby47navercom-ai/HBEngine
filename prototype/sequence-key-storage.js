@@ -1,7 +1,7 @@
-export const sequenceKeyLimits={perTrack:65536,defaultTotal:262144,maximumTotal:1000000,propertyPage:32};
+export const sequenceKeyLimits={tracks:1024,perTrack:65536,defaultTotal:262144,maximumTotal:1000000,propertyPage:32};
 export function validSequenceKeyBudget(data){
   const budget=data.keyBudget??sequenceKeyLimits.defaultTotal;
-  if(!Number.isSafeInteger(budget)||budget<1||budget>sequenceKeyLimits.maximumTotal||!Array.isArray(data.tracks)||data.tracks.length>256)return false;
+  if(!Number.isSafeInteger(budget)||budget<1||budget>sequenceKeyLimits.maximumTotal||!Array.isArray(data.tracks)||data.tracks.length>sequenceKeyLimits.tracks)return false;
   let total=0;for(const track of data.tracks){if(!Array.isArray(track?.keys)||track.keys.length>sequenceKeyLimits.perTrack)return false;total+=track.keys.length;if(total>budget)return false;for(const clip of track.clips||[]){if(clip.volumeCurve===undefined)continue;if(!Array.isArray(clip.volumeCurve)||clip.volumeCurve.length>sequenceKeyLimits.perTrack)return false;total+=clip.volumeCurve.length;if(total>budget)return false;}}if(data.sections!==undefined&&!Array.isArray(data.sections))return false;for(const section of data.sections||[]){if(section?.weightCurve===undefined)continue;if(!Array.isArray(section.weightCurve)||section.weightCurve.length>sequenceKeyLimits.perTrack)return false;total+=section.weightCurve.length;if(total>budget)return false;}return true;
 }
 // Overview markers are presentation only. All authored indices remain stable.
