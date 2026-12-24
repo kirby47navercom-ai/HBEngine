@@ -3,7 +3,9 @@
 //   prototype/features/<id>-runtime.js  export const runtime={id,create(host){return {services:{nodeKey(args,context){...}},step(vm,delta,rawDelta){},dispose(){}}}}
 // `ai` is one plain English sentence: what it does, units, and what it needs. It is shown to AI clients through MCP.
 // Add one import and one list entry here and in ./runtime.js; nodes, components, palettes, packaging and MCP follow.
+import {feature as uiNavigation} from './ui-navigation.js';
 export const features=[
+  uiNavigation,
 ];
 export const featureNodes=()=>features.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
 export const featureComponents=()=>Object.fromEntries(features.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));

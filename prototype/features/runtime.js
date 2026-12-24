@@ -1,5 +1,7 @@
 // Feature registry (runtime). See ./index.js. host: {hooks,operation,target,sceneWorldPosition,setSceneWorldPosition,trace}.
+import {runtime as uiNavigation} from './ui-navigation-runtime.js';
 export const runtimes=[
+  uiNavigation,
 ];
 export function createFeatureRuntime(host,list=runtimes){
   const services=new Map(),live=[];

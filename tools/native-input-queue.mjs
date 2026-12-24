@@ -10,7 +10,7 @@ export class NativeInputQueue {
   if(this.events.length>=4096)throw Error('네이티브 순서 입력 큐 예산 초과');this.events.push(event);
  }
  async apply(vm,ui){
-  const batch=this.events.splice(0),releaseUI=()=>ui.releaseInput?ui.releaseInput():ui.release?.();
+  ui.navigation?.setMode(vm.inputMode);const batch=this.events.splice(0),releaseUI=()=>ui.releaseInput?ui.releaseInput():ui.release?.();
   for(const event of batch){
    if(event.event==='releaseInput'){
     this.mouseLocked=false;await vm.releaseInput();this.releases++;releaseUI();
