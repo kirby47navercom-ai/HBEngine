@@ -15,22 +15,23 @@ export async function projectHeaderDigest(directory){
   await walk('');return hash.digest('hex');
 }
 export class NativeObjectCache {
-  constructor(directory,{maxEntries=3000}={}){this.directory=directory;this.maxEntries=maxEntries;this.hits=0;this.misses=0;}
+  constructor(directory,{maxEntries=3000}={}){this.directory=directory;this.maxEntries=maxEntries;this.hits=0;this.misses=0;this.diagnostics=[];}
   key(parts){return createHash('sha256').update(JSON.stringify(parts)).digest('hex');}
   entry(key){return path.join(this.directory,key.slice(0,2),key);}
   // Copies a cached object to objectPath; false when absent or its debug source is gone.
   async reuse(key,objectPath){
     const entry=this.entry(key);try{const meta=JSON.parse(await fs.readFile(path.join(entry,'meta.json'),'utf8'));if(meta.source&&!existsSync(meta.source))return false;
-      await fs.copyFile(path.join(entry,'unit.o'),objectPath);const now=new Date();await fs.utimes(path.join(entry,'meta.json'),now,now).catch(()=>{});this.hits++;return true;}catch{return false;}
+      await fs.copyFile(path.join(entry,'unit.o'),objectPath);const now=new Date();await fs.utimes(path.join(entry,'meta.json'),now,now).catch(()=>{});this.hits++;if(meta.diagnostics)this.diagnostics.push(meta.diagnostics);return true;}catch{return false;}
   }
-  async store(key,objectPath,source=null){
+  // diagnostics: compiler warnings of this unit, reported again whenever its object is reused.
+  async store(key,objectPath,source=null,diagnostics=''){
     this.misses++;const entry=this.entry(key),staging=entry+'.tmp-'+randomUUID();
-    try{await fs.mkdir(staging,{recursive:true});await fs.copyFile(objectPath,path.join(staging,'unit.o'));await fs.writeFile(path.join(staging,'meta.json'),JSON.stringify({source,stored:Date.now()}));
+    try{await fs.mkdir(staging,{recursive:true});await fs.copyFile(objectPath,path.join(staging,'unit.o'));await fs.writeFile(path.join(staging,'meta.json'),JSON.stringify({source,stored:Date.now(),...(diagnostics?{diagnostics}:{})}));
       await fs.rm(entry,{recursive:true,force:true});await fs.rename(staging,entry);}catch{/* another build stored it, or the cache is not writable: the build itself already succeeded */}
     finally{await fs.rm(staging,{recursive:true,force:true}).catch(()=>{});}
   }
   // Compile through the cache: reuse the object or compile and remember it.
-  async compile(parts,objectPath,compileNow,{debugSource=null}={}){const key=this.key(parts);if(await this.reuse(key,objectPath))return true;await compileNow();await this.store(key,objectPath,debugSource);return false;}
+  async compile(parts,objectPath,compileNow,{debugSource=null}={}){const key=this.key(parts);if(await this.reuse(key,objectPath))return true;const diagnostics=await compileNow()||'';if(diagnostics)this.diagnostics.push(diagnostics);await this.store(key,objectPath,debugSource,diagnostics);return false;}
   // ponytail: count-based LRU by last use; add a byte budget if objects grow large.
   async prune(){
     const rows=[];for(const shard of await fs.readdir(this.directory).catch(()=>[]))for(const name of await fs.readdir(path.join(this.directory,shard)).catch(()=>[])){if(name.includes('.tmp-'))continue;const meta=path.join(this.directory,shard,name,'meta.json');try{rows.push({dir:path.join(this.directory,shard,name),time:(await fs.stat(meta)).mtimeMs});}catch{}}

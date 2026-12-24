@@ -227,6 +227,7 @@ class NativeEditorShell {
     static constexpr Command NewCppClass=static_cast<Command>(187);
     static constexpr Command CompileCpp=static_cast<Command>(186);
     static constexpr Command ExternalCpp=static_cast<Command>(185);
+    static constexpr Command ReloadCpp=static_cast<Command>(1120),DebugCpp=static_cast<Command>(1121);
     static constexpr Command CppBlueprint=static_cast<Command>(184);
     static constexpr Command FolderBack=static_cast<Command>(183);
     static constexpr Command FolderForward=static_cast<Command>(182);
@@ -730,6 +731,8 @@ class NativeEditorShell {
         AppendMenuW(buildMenu,MF_STRING,CopyBuildProfile,L"빌드 프로필 복제");
         AppendMenuW(buildMenu,MF_STRING,DeleteBuildProfile,L"빌드 프로필 삭제");
         AppendMenuW(buildMenu,MF_STRING,CompileCpp,L"C++ 클래스 컴파일");
+        AppendMenuW(buildMenu,MF_STRING,ReloadCpp,L"실행 중인 게임에 C++ 적용");
+        AppendMenuW(buildMenu,MF_STRING,DebugCpp,L"C++ 디버깅 (VS Code)");
         AppendMenuW(buildMenu,MF_STRING,BuildGame,L"패키징");
         AppendMenuW(buildMenu,MF_STRING,RunBuild,L"마지막 Windows 빌드 실행");
         AppendMenuW(buildMenu,MF_STRING,CancelBuild,L"현재 빌드 취소");
@@ -1051,9 +1054,12 @@ class NativeEditorShell {
     void openLogSource(int index){
         if(index<0||index>=int(logItems.size()))return;
         const auto text=logItems.at(index).value("text",std::string());
-        static const std::regex pattern(R"((?:Assets|Source)/[^\s'"<>|·,)]+\.(?:json|h|hpp|cpp))");
+        static const std::regex pattern(R"((?:Assets|Source)/[^\s'"<>|·,)]+\.(?:json|h|hpp|cpp))(?::(\d{1,6}))?)");
         std::smatch match;if(!std::regex_search(text,match,pattern))return;
-        try{captureSource();showDocument(request("document.open",{{"path",match.str()}}));}catch(const std::exception& error){report(error);}
+        try{
+            captureSource();const auto line=match[1].str();showDocument(request("document.open",{{"path",line.empty()?match.str():match.str().substr(0,match.str().size()-line.size()-1)}}));
+            if(!line.empty()){const auto at=SendMessageW(source,EM_LINEINDEX,WPARAM(std::stoi(line)-1),0);if(at>=0){SetFocus(source);SendMessageW(source,EM_SETSEL,WPARAM(at),LPARAM(at+SendMessageW(source,EM_LINELENGTH,WPARAM(at),0)));SendMessageW(source,EM_SCROLLCARET,0,0);}}
+        }catch(const std::exception& error){report(error);}
     }
     void logMenu(POINT at){
         HMENU menu=CreatePopupMenu();
@@ -4039,6 +4045,13 @@ class NativeEditorShell {
                 statusText(L"C++ 클래스를 컴파일하고 있어요.");SetTimer(window,9,150,nullptr);beginBusy(Command(0));
             }
             return;
+        case ReloadCpp:
+            captureSource();request("cpp.reload");
+            statusText(L"실행 중인 게임에 C++을 적용하고 있어요.");SetTimer(window,9,150,nullptr);beginBusy(Command(0));return;
+        case DebugCpp:{
+            captureSource();const auto result=request("cpp.debug",{{"path",document.value("path",std::string())}});
+            statusText(wide(result.at("message")).c_str());return;
+        }
         case ShowAudioWaveform:case PlayAudioPreview:
             if(sourceMode||!audioAssetOpen())return;
             if(command==PlayAudioPreview&&audioPreviewPlaying){stopAudioPreview();return;}
@@ -4632,7 +4645,11 @@ class NativeEditorShell {
             const auto result=request("cpp.buildStatus");
             if(result.at("status")=="running")return 0;
             KillTimer(window,9);endBusy();
-            if(result.at("status")=="done")statusText((L"C++ 빌드 성공 · "+wide(result.at("compiler"))).c_str());
+            if(result.at("status")=="done"&&result.value("reload",false)){
+                statusText(result.at("applied")==true?(L"실행 중인 게임에 C++을 적용했어요. 액터 "+std::to_wstring(result.at("actors").get<int>())+L"개").c_str():L"바뀐 C++이 없어요.",0);
+                for(const auto& text:result.at("warnings"))appendLog(text.get<std::string>(),1);
+            }
+            else if(result.at("status")=="done")statusText((L"C++ 빌드 성공 · "+wide(result.at("compiler"))).c_str());
             else if(result.contains("error"))statusText(wide(result.at("error")).c_str());
             return 0;
         }
@@ -5625,8 +5642,16 @@ private:
                     graphTools=aligned&&colored&&collapsed&&cut&&refs.is_array()&&shape;}
                 if(!keepPath.empty())showDocument(request("document.open",{{"path",keepPath}}));}}
         bool autosaveSetting=false;{const int keep=autosaveSeconds;perform(Autosave300);autosaveSetting=autosaveSeconds==300;perform(AutosaveOff);autosaveSetting=autosaveSetting&&autosaveSeconds==0;autosaveSeconds=keep;applyAutosave();}
-        const Json editingBasics={{"multiEdit",multiEdit},{"selectChildren",selectChildren},{"cutPaste",cutPaste},{"windowMenu",windowMenu},{"scaleSnap",scaleSnap},{"autosaveSetting",autosaveSetting},{"graphTools",graphTools},{"graphTips",graphTips},{"wireEdit",wireEdit},{"wireDrop",wireDrop},{"realKeys",realKeys},{"tabCycle",tabCycle},{"gridKeys",gridKeys},{"orthoKeys",orthoKeys},{"graphMulti",graphMulti},{"measure",measure},{"findBlueprints",findBlueprints},{"replaceAsset",replaceAsset},{"batchRename",batchRename},{"favorite",favorite},{"outlinerFolder",outlinerFolder},{"collapseAll",collapseAll},{"selectSimilar",selectSimilar},{"gridSnap",gridSnap},{"english",english},{"screenshot",screenshot},{"about",about},{"maximize",maximize},{"dirtyTitle",dirtyTitle},{"browserView",browserView},{"altDuplicate",altDuplicate},{"nudge",nudge},{"outlinerKeys",outlinerKeys},{"tabMenu",tabMenu},{"multiSelect",multiSelect},{"copyPaste",pasted},{"undo",undone},{"searchFilter",filtered&&unfiltered},{"focusOnDoubleClick",focusMoved},{"gizmo",gizmoShown},{"console",consoleSet},{"fps",fpsShown},{"cameraSpeed",speedSet},{"cameraLens",cameraLens},{"boxSelect",boxSelected},{"viewModes",wireframe&&unlit},{"gameView",gameViewHidden},{"quad",quad},{"history",history},{"consoleLog",consoleLog},{"palette",palette},{"browserMultiSelect",browserMultiSelect},{"dropImport",dropImport},{"selectAll",selectAll},{"detailsFilter",detailsFilter},{"editorHide",editorHide},{"busyIndicator",busyIndicator},{"aiBridge",aiBridge},{"frameAll",frameAll},{"transformCopy",transformCopy},{"namedLayout",namedLayout},{"prefabMode",prefabEditor},{"shortcutBinding",shortcutBinding},{"engineThumbnail",engineThumb},{"collisionView",collisionView},{"streamingView",streamingView},{"particlePreview",particlePreview},{"lightBuild",lightBuilt}};
-        if(!multiEdit||!selectChildren||!cutPaste||!windowMenu||!scaleSnap||!autosaveSetting||!graphTools||!graphTips||!wireEdit||!wireDrop||!realKeys||!tabCycle||!gridKeys||!orthoKeys||!graphMulti||!measure||!findBlueprints||!replaceAsset||!batchRename||!favorite||!outlinerFolder||!collapseAll||!selectSimilar||!gridSnap||!english||!screenshot||!about||!maximize||!dirtyTitle||!cameraLens||!browserView||!altDuplicate||!nudge||!outlinerKeys||!tabMenu||!multiSelect||!pasted||!undone||!filtered||!unfiltered||!focusMoved||!gizmoShown||!consoleSet||!fpsShown||!speedSet||!boxSelected||!wireframe||!unlit||!gameViewHidden||!quad||!history||!consoleLog||!palette||!browserMultiSelect||!dropImport||!selectAll||!detailsFilter||!editorHide||!busyIndicator||!aiBridge||!frameAll||!transformCopy||!namedLayout||!prefabEditor||!shortcutBinding||!engineThumb||!collisionView||!streamingView||!particlePreview||!lightBuilt)throw std::runtime_error("Native editing basics failed: "+editingBasics.dump());
+        bool cppTools=false;{
+            const auto keepPath=document.value("path",std::string());showDocument(request("cpp.create",{{"folder","Source"},{"name","SmokeCpp"},{"parent","Actor"}}));
+            appendLog("플레이:     at SmokeCpp::Start() (Source/SmokeCpp.cpp:3)",2);openLogSource(int(logItems.size())-1);
+            DWORD from=0,to=0;SendMessageW(source,EM_GETSEL,WPARAM(&from),LPARAM(&to));const bool atLine=document.at("path")=="Source/SmokeCpp.cpp"&&to>from&&SendMessageW(source,EM_LINEFROMCHAR,WPARAM(from),0)==2;
+            const auto debug=request("cpp.debug",{{"open",false}});const bool workspace=fs::is_regular_file(fs::u8path(debug.at("workspace").get<std::string>()))&&!debug.at("modules").empty();
+            bool refused=false;try{request("cpp.reload");}catch(const std::exception& error){refused=std::string(error.what()).find("플레이")!=std::string::npos;}
+            cppTools=atLine&&workspace&&refused&&GetMenuState(buildMenuHandle,ReloadCpp,MF_BYCOMMAND)!=UINT(-1)&&GetMenuState(buildMenuHandle,DebugCpp,MF_BYCOMMAND)!=UINT(-1);
+            if(!keepPath.empty())showDocument(request("document.open",{{"path",keepPath}}));}
+        const Json editingBasics={{"cppTools",cppTools},{"multiEdit",multiEdit},{"selectChildren",selectChildren},{"cutPaste",cutPaste},{"windowMenu",windowMenu},{"scaleSnap",scaleSnap},{"autosaveSetting",autosaveSetting},{"graphTools",graphTools},{"graphTips",graphTips},{"wireEdit",wireEdit},{"wireDrop",wireDrop},{"realKeys",realKeys},{"tabCycle",tabCycle},{"gridKeys",gridKeys},{"orthoKeys",orthoKeys},{"graphMulti",graphMulti},{"measure",measure},{"findBlueprints",findBlueprints},{"replaceAsset",replaceAsset},{"batchRename",batchRename},{"favorite",favorite},{"outlinerFolder",outlinerFolder},{"collapseAll",collapseAll},{"selectSimilar",selectSimilar},{"gridSnap",gridSnap},{"english",english},{"screenshot",screenshot},{"about",about},{"maximize",maximize},{"dirtyTitle",dirtyTitle},{"browserView",browserView},{"altDuplicate",altDuplicate},{"nudge",nudge},{"outlinerKeys",outlinerKeys},{"tabMenu",tabMenu},{"multiSelect",multiSelect},{"copyPaste",pasted},{"undo",undone},{"searchFilter",filtered&&unfiltered},{"focusOnDoubleClick",focusMoved},{"gizmo",gizmoShown},{"console",consoleSet},{"fps",fpsShown},{"cameraSpeed",speedSet},{"cameraLens",cameraLens},{"boxSelect",boxSelected},{"viewModes",wireframe&&unlit},{"gameView",gameViewHidden},{"quad",quad},{"history",history},{"consoleLog",consoleLog},{"palette",palette},{"browserMultiSelect",browserMultiSelect},{"dropImport",dropImport},{"selectAll",selectAll},{"detailsFilter",detailsFilter},{"editorHide",editorHide},{"busyIndicator",busyIndicator},{"aiBridge",aiBridge},{"frameAll",frameAll},{"transformCopy",transformCopy},{"namedLayout",namedLayout},{"prefabMode",prefabEditor},{"shortcutBinding",shortcutBinding},{"engineThumbnail",engineThumb},{"collisionView",collisionView},{"streamingView",streamingView},{"particlePreview",particlePreview},{"lightBuild",lightBuilt}};
+        if(!cppTools||!multiEdit||!selectChildren||!cutPaste||!windowMenu||!scaleSnap||!autosaveSetting||!graphTools||!graphTips||!wireEdit||!wireDrop||!realKeys||!tabCycle||!gridKeys||!orthoKeys||!graphMulti||!measure||!findBlueprints||!replaceAsset||!batchRename||!favorite||!outlinerFolder||!collapseAll||!selectSimilar||!gridSnap||!english||!screenshot||!about||!maximize||!dirtyTitle||!cameraLens||!browserView||!altDuplicate||!nudge||!outlinerKeys||!tabMenu||!multiSelect||!pasted||!undone||!filtered||!unfiltered||!focusMoved||!gizmoShown||!consoleSet||!fpsShown||!speedSet||!boxSelected||!wireframe||!unlit||!gameViewHidden||!quad||!history||!consoleLog||!palette||!browserMultiSelect||!dropImport||!selectAll||!detailsFilter||!editorHide||!busyIndicator||!aiBridge||!frameAll||!transformCopy||!namedLayout||!prefabEditor||!shortcutBinding||!engineThumb||!collisionView||!streamingView||!particlePreview||!lightBuilt)throw std::runtime_error("Native editing basics failed: "+editingBasics.dump());
         // Optional evidence for UI-scale review: open the startup scene and save the whole window as a BMP.
         if(const char* capture=std::getenv("HB_EDITOR_CAPTURE")){showDocument(request("document.open",{{"path",startupScenePath}}));layout();UpdateWindow(window);if(!browserTiles)setBrowserTiles(true);navigateFolder("Assets");refreshFiles();if(!hierarchyOrder.empty())selectActor(hierarchyOrder.back());if(const char* orbit=std::getenv("HB_EDITOR_CAPTURE_ORBIT")){double dx=0,dy=0;std::sscanf(orbit,"%lf,%lf",&dx,&dy);drawViewport({{"command","orbit"},{"dx",dx},{"dy",dy}});}layout();UpdateWindow(window);captureWindow(fs::path(capture));}
         // Theme review: HB_EDITOR_SMOKE_CAPTURE=<file.bmp> saves the window as the smoke test leaves it.

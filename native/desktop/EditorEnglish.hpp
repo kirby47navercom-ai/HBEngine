@@ -52,7 +52,7 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"플레이",L"Play"},{L"여기서 플레이 (편집기 카메라 위치)",L"Play From Here (Editor Camera)"},{L"중단점 위치·변수·관찰값",L"Breakpoints, Variables & Watches"},{L"플레이하고 게임 믹스 WAV 녹음",L"Play and Record Game Mix (WAV)"},
         {L"녹음한 WAV 다시 저장",L"Save Recorded WAV Again"},{L"플레이 중지",L"Stop"},{L"플레이 일시정지 / 계속",L"Pause / Resume"},{L"한 프레임 진행",L"Advance One Frame"},{L"블루프린트 계속 실행",L"Continue Blueprint"},{L"블루프린트 한 단계 실행",L"Step Blueprint"},
         {L"선택 오브젝트 녹화",L"Record Selected"},{L"빌드 검사",L"Check Build"},{L"빌드 프로필 설정",L"Build Profile Settings"},{L"빌드 프로필 복제",L"Duplicate Build Profile"},{L"빌드 프로필 삭제",L"Delete Build Profile"},
-        {L"C++ 클래스 컴파일",L"Compile C++ Classes"},{L"패키징",L"Package"},{L"마지막 Windows 빌드 실행",L"Run Last Windows Build"},{L"현재 빌드 취소",L"Cancel Current Build"},
+        {L"C++ 클래스 컴파일",L"Compile C++ Classes"},{L"실행 중인 게임에 C++ 적용",L"Apply C++ to the Running Game"},{L"C++ 디버깅 (VS Code)",L"Debug C++ (VS Code)"},{L"패키징",L"Package"},{L"마지막 Windows 빌드 실행",L"Run Last Windows Build"},{L"현재 빌드 취소",L"Cancel Current Build"},
         // context menus
         {L"지우기",L"Clear"},{L"모두 복사",L"Copy All"},{L"정보 표시",L"Show Info"},{L"경고 표시",L"Show Warnings"},{L"오류 표시",L"Show Errors"},{L"같은 메시지 묶기",L"Collapse Duplicates"},{L"(비우기)",L"(None)"},
         {L"콘텐츠 브라우저에서 보기",L"Show in Content Browser"},{L"이 종류의 에셋이 없어요",L"No assets of this type"},{L"Git 저장소 만들기",L"Create Git Repository"},{L"스테이징 / 취소",L"Stage / Unstage"},{L"열기",L"Open"},{L"모두 스테이징",L"Stage All"},

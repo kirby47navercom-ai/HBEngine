@@ -4,6 +4,8 @@ import {validateNativeBindings} from './native-module-query.js';
 import {validComponents,componentDefinitions} from './scene-components.js';
 
 const wireCache=new WeakMap();
+// Module tokens and templates inside the cached packets change with a hot reload.
+export const resetSpawnRequests=catalog=>wireCache.delete(catalog);
 export function nativeSpawnRequest(vm,build,catalog){
   const lifetime=build.metadata.nativeActorLifetime===1?{activeActors:vm.objects.filter(o=>!['widget','component'].includes(o.kind)&&!o.destroying&&o.poolActive!==false).map(o=>o.id)}:{};
   if(!catalog||build.metadata.nativeSpawn!==1)return lifetime;

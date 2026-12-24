@@ -34,19 +34,28 @@ export async function prepareSpawnCatalog(files,hooks){
     const names=byName.get(assetTitle(path))||[];names.push(path);byName.set(assetTitle(path),names);
   }
   for(const [name,paths] of byName)if(paths.length===1&&!templates.has(name))templates.set(name,templates.get(paths[0]));
+  addNativeClasses(hooks.builds,templates,add);
+  return {templates,bindings,inputAssets,builds:hooks.builds};
+}
+// Every C++ actor class can be spawned by its own name.
+function addNativeClasses(builds,templates,add){
   const nativeClasses=new Map();
-  for(const build of new Set(hooks.builds.values()))for(const c of build.metadata.classes){
+  for(const build of new Set(builds.values()))for(const c of build.metadata.classes){
     if(!blueprintClasses[c.base]||!derivesFrom(c.base,'Actor'))continue;
     if(nativeClasses.has(c.name)&&nativeClasses.get(c.name).token!==build.token)throw Error('생성 C++ 클래스 이름이 여러 빌드에 있어요: '+c.name);
     nativeClasses.set(c.name,build);
     if(templates.has(c.name))throw Error('생성 클래스 이름 중복: '+c.name);
     const nativeProperties=Object.fromEntries(c.properties.map(p=>[p.name,copy(p.value??(p.array?[]:defaultsFor(p.type)))]));
-    const nativeBuildAsset='@native/'+c.name;hooks.builds.set(nativeBuildAsset,build);
+    const nativeBuildAsset='@native/'+c.name;builds.set(nativeBuildAsset,build);
     const object={...actor(c.name,basicKinds[c.base]||'empty'),...(blueprintClasses[c.base]?.dimension==='2d'?{components:blueprintClassComponents(c.base)}:{}),nativeClass:c.name,nativeBuildAsset,nativeProperties};
     object.actorClasses=actorClassNames(object,{name:c.name,settings:{parentClass:c.name},native:build.metadata});
     add(c.name,{key:c.name,root:'root',objects:[object],pool:{enabled:false,maxInactive:0}});
   }
-  return {templates,bindings,inputAssets,builds:hooks.builds};
+}
+// After a hot reload: classes that are new in a module can be spawned, removed ones cannot.
+export function refreshNativeClasses(catalog){
+  for(const key of [...catalog.builds.keys()])if(key.startsWith('@native/')){catalog.builds.delete(key);catalog.templates.delete(key.slice(8));}
+  addNativeClasses(catalog.builds,catalog.templates,(name,template)=>catalog.templates.set(name,template));
 }
 
 // Managed-only references (for example Cue VFX) need one exact asset without

@@ -23,7 +23,10 @@ export function nativeEntryFiles(header,source,files,options={}){
  let hs=headers,ss=sources;if(hs.length===1&&ss.length>1){const paired=ss.filter(f=>stem(f)===stem(hs[0]));if(paired.length)ss=paired;}if(ss.length===1&&hs.length>1){const paired=hs.filter(f=>stem(f)===stem(ss[0]));if(paired.length)hs=paired;}
  if(hs.length>1||ss.length>1)throw Error('내용이 같은 C++ 파일이 여러 개예요. headerPath·sourcePath를 지정하세요.');return {headerPath:hs[0]?.path,sourcePath:ss[0]?.path};
 }
-export function nativeProjectLayout(header,source,generated,files,{entry}={}){
+// sourceRoot: compiled copies name the project's own files (#line), so compiler errors, crash reports and debugger
+// breakpoints refer to the file the person edits. '' keeps project relative names (packaged games).
+export const nativeLineDirective=(sourceRoot,file)=>sourceRoot===undefined||!file?'':'#line 1 "'+(sourceRoot?sourceRoot.replaceAll('\\','/').replace(/\/$/,'')+'/':'')+file+'"\n';
+export function nativeProjectLayout(header,source,generated,files,{entry,sourceRoot}={}){
   files=checkedNativeFiles(files);entry??=nativeEntryFiles(header,source,files);const primarySource=files.find(file=>file.path===entry.sourcePath),primaryHeader=files.find(file=>file.path===entry.headerPath),stem=file=>file.path.replace(/\.[^.]+$/,'').toLowerCase(),headers=files.filter(file=>/\.(h|hpp|hh)$/i.test(file.path));
   // Same named public classes are independent BP modules, not helper units for
   // each other. Keep their files in the source/cache inventory but compile only
@@ -31,8 +34,8 @@ export function nativeProjectLayout(header,source,generated,files,{entry}={}){
   const classes=new Set(generated.metadata.classes.map(c=>c.name)),otherEntries=new Set();
   for(const file of headers)if(file!==primaryHeader){try{if(parseNativeHeader(file.content,{sourcePath:file.path,files}).classes.some(c=>classes.has(c.name)))otherEntries.add(stem(file));}catch{}}
   const sourcePath=primarySource?.path||'User.cpp',records=files.map(file=>{
-    let content=file.content;
-    if(file===primaryHeader)content='#pragma once\n'+generated.header;
+    const line=nativeLineDirective(sourceRoot,file.path);let content=line+file.content;
+    if(file===primaryHeader)content='#pragma once\n'+line+generated.header;
     else if(file===primarySource)content=generated.source;
     else if(/\.(cpp|cc|cxx)$/i.test(file.path)){
       const stem=file.path.replace(/\.[^.]+$/,'').toLowerCase(),ownHeader=files.find(header=>/\.(h|hpp|hh)$/i.test(header.path)&&header.path.replace(/\.[^.]+$/,'').toLowerCase()===stem);

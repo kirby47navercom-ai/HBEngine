@@ -4,11 +4,13 @@ import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {blueprintClasses,derivesFrom} from '../prototype/class-types.js';
 const exec=promisify(execFile),exists=async p=>!!p&&await fs.access(p).then(()=>true,()=>false);
-export async function findEditor(){
+export async function findEditor(prefer){
   if(process.platform==='win32'){
+    const code=async()=>{for(const base of [process.env.LOCALAPPDATA,process.env.ProgramFiles]){if(!base)continue;for(const suffix of ['Programs/Microsoft VS Code/Code.exe','Microsoft VS Code/Code.exe']){const file=path.join(base,suffix);if(await exists(file))return {name:'Visual Studio Code',file,kind:'vscode'};}}return null;};
+    if(prefer==='vscode'){const found=await code();if(found)return found;}
     const vswhere=path.join(process.env['ProgramFiles(x86)']||'C:/Program Files (x86)','Microsoft Visual Studio/Installer/vswhere.exe');
     if(await exists(vswhere)){try{const {stdout}=await exec(vswhere,['-latest','-products','*','-find','Common7/IDE/devenv.exe'],{windowsHide:true});const file=stdout.trim().split(/\r?\n/)[0];if(await exists(file))return {name:'Visual Studio',file,kind:'visualstudio'};}catch{}}
-    for(const base of [process.env.LOCALAPPDATA,process.env.ProgramFiles]){if(!base)continue;for(const suffix of ['Programs/Microsoft VS Code/Code.exe','Microsoft VS Code/Code.exe']){const file=path.join(base,suffix);if(await exists(file))return {name:'Visual Studio Code',file,kind:'vscode'};}}
+    return code();
   }
   return null;
 }
@@ -18,6 +20,12 @@ export async function openExternal(project,relative){
   const args=editor.kind==='visualstudio'?['/Edit',file]:['--reuse-window',project.root,'--goto',file];
   // Explicit user action opens an interactive IDE. Never run shell text from an asset path.
   await new Promise((resolve,reject)=>{const child=spawn(editor.file,args,{shell:false,detached:true,stdio:'ignore',windowsHide:false});child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});});return {editor:editor.name,path:relative};
+}
+// Opens the engine's debugger workspace (tools/cpp-project.mjs). Visual Studio cannot read the modules' debug information.
+export async function openDebugWorkspace(project,workspace,relative){
+  const editor=await findEditor('vscode');if(editor?.kind!=='vscode')throw Error('C++ 디버깅에는 Visual Studio Code가 필요해요. 설치한 뒤 다시 여세요. 만든 작업 영역: '+workspace);
+  const args=[workspace,...(relative?['--goto',(await project.read(relative)).file]:[])];
+  await new Promise((resolve,reject)=>{const child=spawn(editor.file,args,{shell:false,detached:true,stdio:'ignore',windowsHide:false});child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});});return {editor:editor.name};
 }
 export async function createCppClass(project,folder,name,parent='Actor',{tick=false}={}){project.assertWritable?.();
   if(!/^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(name)||!blueprintClasses[parent])throw Error('C++ 클래스 이름 또는 부모 클래스 오류');

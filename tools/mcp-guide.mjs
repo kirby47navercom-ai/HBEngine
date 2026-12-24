@@ -44,7 +44,8 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 
 ## Other documents
 - hbengine_find kind "asset" lists asset kinds; hbengine_create_asset makes one, hbengine_open reads it, hbengine_patch changes any field with JSON pointers.
-- C++: files in Source are text documents; hbengine_patch {path,text} replaces the text.
+- C++: files in Source are text documents; hbengine_patch {path,text} replaces the text. Then hbengine_cpp {action:"compile"} returns errors with file and line before you play.
+- When C++ crashes in hbengine_play, error.cpp gives the function, file, line and call stack.
 - Less common editor commands (build profiles, sequencer, widgets, asset move or delete) run through hbengine_call. content.delete moves the asset to the Recycle Bin.
 - Opening or creating another project is done by the person, not through these tools.
 `;

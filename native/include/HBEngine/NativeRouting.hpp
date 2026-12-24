@@ -8,6 +8,11 @@
 #include <stdexcept>
 #include <unordered_map>
 
+// A game's -Wall build shows warnings of its own files only.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmisleading-indentation"
+#pragma GCC diagnostic ignored "-Wparentheses"
+
 // AOT modules share one native thread. Route nested native calls here instead of
 // waiting for another Java/Objective-C job on that same blocked thread.
 namespace hb_native {
@@ -91,3 +96,4 @@ inline std::string Invoke(int module,const std::string& packet,const Query& quer
     try{auto result=dispatch(module,packet,route);active.pop_back();return result;}catch(...){active.pop_back();throw;}
 }
 }
+#pragma GCC diagnostic pop

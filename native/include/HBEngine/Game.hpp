@@ -797,7 +797,8 @@ public:
 private:
     inline static float seconds_=0,delta_=0,scale_=1;
     inline static bool paused_=false;
-    inline static const auto epoch_=std::chrono::steady_clock::now();
+    inline static auto epoch_=std::chrono::steady_clock::now();
+    friend struct ReloadState;
 };
 HB_CLASS()
 class Timers : public Library {
@@ -832,6 +833,7 @@ private:
     inline static std::unordered_map<std::string,Stopwatch> watches_;
     inline static std::vector<Callback> events_;
     inline static std::string owner_,scope_;
+    friend struct ReloadState;
 };
 HB_CLASS()
 class Levels : public Library {

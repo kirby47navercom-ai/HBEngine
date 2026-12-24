@@ -6,7 +6,9 @@ import {libraryByKey} from './library-spec.js';
 import {nativeMember,nativeTargetPin} from './native-model.js';
 import {cloneNativeValue} from './native-transport.js';
 
-const plans=new WeakMap(),clone=cloneNativeValue;
+let plans=new WeakMap(),chains=new WeakMap();const clone=cloneNativeValue;
+// A hot reload changes the C++ declarations these plans were made from.
+export function resetNativePlans(){plans=new WeakMap();chains=new WeakMap();}
 const pureKeys=new Set([...Object.keys(blueprintPure).filter(key=>!/^random/.test(key)),...catalog.filter(s=>s.pure&&!s.service&&(/^hb::(?:Math|VectorMath)::/.test(s.cppName||'')||libraryByKey.has(s.key))).map(s=>s.key)]);
 // ponytail: terminal native events can batch without graph continuations. Branches,
 // world reads and used return pins keep their existing ordered execution boundary.
@@ -32,7 +34,7 @@ export function nativeTickBlock(binding,plan,delta,eventArgs){
 
 // Ordered native chains also occur inside input/collision/custom events and BP
 // functions. Stop before any data read that can observe an earlier native write.
-const chains=new WeakMap(),entries=new Set([...catalog.filter(s=>s.kind==='event').map(s=>s.key),'functionInput','macroInput']);
+const entries=new Set([...catalog.filter(s=>s.kind==='event').map(s=>s.key),'functionInput','macroInput']);
 export function nativeChainPlan(root,g,start){
   if(!chains.has(g))chains.set(g,new Map());const cache=chains.get(g);if(cache.has(start.id))return cache.get(start.id);
   const jobs=[],visited=new Set();let node=start;

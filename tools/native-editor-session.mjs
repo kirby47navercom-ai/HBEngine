@@ -204,6 +204,11 @@ export function nativeEditorSession(bridge) {
     await loadDocument(file);
     return response(documents.select(file));
   }
+  const cppProfile=()=>{if(!process.env.HB_USER_DATA_DIR)throw Error('편집기 사용자 폴더가 없어 C++ 실행 연결을 쓸 수 없어요.');return process.env.HB_USER_DATA_DIR;};
+  function cppFailed(job,error){
+    const errors=(error.diagnostics||[]).filter(row=>row.severity==='error');
+    Object.assign(job,{status:'failed',error:errors.length?errors.slice(0,20).map(row=>(row.file?row.file+(row.line?':'+row.line:'')+': ':'')+row.message).join('\n')+(errors.length>20?'\n…':''):error.message,...(errors.length?{errors:errors.slice(0,100)}:{})});
+  }
   function cppPaths(doc,headerPath,sourcePath){
     const native=doc.kind==='blueprint'?doc.data.native:null;
     if(native?.headerPath||native?.classes){headerPath=native.headerPath||'Source/DoorController.h';sourcePath=native.sourcePath||'Source/DoorController.cpp';}
@@ -694,11 +699,27 @@ export function nativeEditorSession(bridge) {
         const {NativeHost}=await import('./native-host.mjs');
         const host=new NativeHost();
         try{
-          const result=await host.build(header,source,{files,headerPath,sourcePath});
-          Object.assign(job,{status:'done',compiler:result.compiler,classes:result.metadata.classes.map(row=>row.name),key:result.cacheKey});
+          const result=await host.build(header,source,{files,headerPath,sourcePath,sourceRoot:owner.root});
+          Object.assign(job,{status:'done',compiler:result.compiler,classes:result.metadata.classes.map(row=>row.name),key:result.cacheKey,warnings:result.warnings});
         }finally{await host.close();}
-      })().catch(error=>Object.assign(job,{status:'failed',error:error.message}));
+      })().catch(error=>cppFailed(job,error));
       return {...job};
+    },
+    // Changed C++ goes into the running game: values, timers and object ids stay. The game keeps the old code on failure.
+    'cpp.reload': async ()=>{
+      if(cppJob?.status==='running')throw Error('C++ 빌드가 실행 중이에요.');
+      if(tabs().some(item=>item.dirty&&item.path.startsWith('Source/')))throw Error('C++ 소스를 저장한 뒤 다시 적용하세요.');
+      const {playLinkDirectory,requestReload,runningPlay}=await import('./native-play-link.mjs'),directory=playLinkDirectory(cppProfile(),record.file);
+      if(!await runningPlay(directory))throw Error('실행 중인 플레이가 없어요. 플레이를 시작한 뒤 C++ 다시 적용을 누르세요.');
+      const job={status:'running',reload:true};cppJob=job;
+      requestReload(directory).then(result=>{const {id,ok,error,diagnostics,...rest}=result;if(ok)Object.assign(job,{status:'done',...rest});else cppFailed(job,Object.assign(Error(error),{diagnostics}));}).catch(error=>cppFailed(job,error));
+      return {...job};
+    },
+    // Workspace with IntelliSense paths and debugger settings, kept in the engine profile. open:false only writes it.
+    'cpp.debug': async ({path:file,open=true}={})=>{
+      const {writeCppDebugWorkspace}=await import('./cpp-project.mjs'),result=await writeCppDebugWorkspace({file:record.file,profile:cppProfile()});
+      if(!open)return result;const {openDebugWorkspace}=await import('./external-editor.mjs');
+      return {...result,...await openDebugWorkspace(project(),result.workspace,/^Source\/.+\.(?:h|hpp|cpp|c)$/i.test(file||'')?file:null)};
     },
     'cpp.buildStatus': ()=>cppJob?{...cppJob}:{status:'idle'},
     'cpp.classes': async ({path,headerPath,sourcePath}={})=>{

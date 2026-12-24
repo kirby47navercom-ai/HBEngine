@@ -110,7 +110,7 @@ async function playChild(){
       onFrame:(at,state)=>{time=state.core.time;frame=at+1;if(everyFrames&&frame%everyFrames===0&&samples.length<100)samples.push({seconds:round(frame/fps),objects:pick().filter(o=>!o.missing).map(o=>({id:o.id,position:round(o.position)}))});}});
   }catch(error){failure=error;}
   const node=failure&&trace.of(failure),quit=!failure&&!stopped&&frame<job.frames;
-  const result={ok:!failure&&!stopped,seconds:round(time),frames:frame,...(quit?{stoppedBy:'Quit Game node'}:{}),...(failure?{error:{message:String(failure.message).split('\n')[0],...(node||{})}}:stopped?{error:{message:'제한 시간에 닿아 '+frame+'프레임에서 멈췄어요. timeoutSeconds를 늘리거나 seconds를 줄이세요.'}}:{}),
+  const result={ok:!failure&&!stopped,seconds:round(time),frames:frame,...(quit?{stoppedBy:'Quit Game node'}:{}),...(failure?{error:{message:String(failure.message).split('\n')[0],...(node||{}),...(failure.nativeCrash?{cpp:failure.nativeCrash}:{}),...(failure.diagnostics?.length?{compileErrors:failure.diagnostics.filter(row=>row.severity==='error').slice(0,50)}:{})}}:stopped?{error:{message:'제한 시간에 닿아 '+frame+'프레임에서 멈췄어요. timeoutSeconds를 늘리거나 seconds를 줄이세요.'}}:{}),
     logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(vm?{objects:pick().map(brief),objectCount:vm.objects.length}:{}),...(samples.length?{samples}:{})};
   await new Promise(done=>process.stdout.write('HB_PLAY\t'+JSON.stringify(result)+'\n',done));process.exit(0);
 }

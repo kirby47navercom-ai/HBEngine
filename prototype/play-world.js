@@ -9,7 +9,8 @@ import {assetTitle,loadSceneBindings,validAsset} from './asset-documents.js';
 import {prepareGameplay} from './scene-runtime.js';
 import {blueprintInstanceDefaults,installBlueprintInstances} from './blueprint-overrides.js';
 import {actorClassNames} from './runtime-actors.js';
-import {spawnRequested,managedSpawnCatalog} from './runtime-spawn.js';
+import {spawnRequested,managedSpawnCatalog,refreshNativeClasses} from './runtime-spawn.js';
+import {resetSpawnRequests} from './native-spawn.js';
 
 export async function prepareActorBindings(objects,{readAsset,readText,buildNative,builds=new Map(),nativeBuilds=new Map(),loaded}){
   loaded??=await loadSceneBindings(objects,readAsset,readText);const lookup={objects};if(loaded.bindings.length)primeRuntimeObjectLookup(lookup,loaded.bindings.map(b=>b.self));installBlueprintInstances(objects,loaded.bindings.filter(b=>!b.retained));
@@ -17,7 +18,7 @@ export async function prepareActorBindings(objects,{readAsset,readText,buildNati
     if(root.native?.classes?.length){const header=canonicalNativeText(await readText(root.native.headerPath||'Source/DoorController.h')),source=canonicalNativeText(await readText(root.native.sourcePath||'Source/DoorController.cpp'));Object.assign(root.native,await readNativeHeader(header,{sourcePath:root.native.headerPath||'Source/DoorController.h',readText}),{header,source});}
     const object=lookupRuntimeObject(lookup,self),className=root.settings?.parentClass||'Actor',definition=root.native?.classes.find(item=>item.name===className);
     if(definition){object.nativeClass=className;object.nativeProperties=blueprintInstanceDefaults(root,object).nativeProperties;}else delete object.nativeClass;
-    if(root.native?.classes?.length&&!builds.has(path)){const header=await readText(root.native.headerPath||'Source/DoorController.h'),source=await readText(root.native.sourcePath||'Source/DoorController.cpp');const compiledHeader=canonicalNativeText(header),compiledSource=canonicalNativeText(source);const entry={headerPath:root.native.headerPath||'Source/DoorController.h',sourcePath:root.native.sourcePath||'Source/DoorController.cpp'},signature=nativeModuleKey(compiledHeader,compiledSource,entry);if(!nativeBuilds.has(signature))nativeBuilds.set(signature,{...await buildNative(compiledHeader,compiledSource,entry),header:compiledHeader,source:compiledSource});builds.set(path,nativeBuilds.get(signature));}
+    if(root.native?.classes?.length&&!builds.has(path)){const header=await readText(root.native.headerPath||'Source/DoorController.h'),source=await readText(root.native.sourcePath||'Source/DoorController.cpp');const compiledHeader=canonicalNativeText(header),compiledSource=canonicalNativeText(source);const entry={headerPath:root.native.headerPath||'Source/DoorController.h',sourcePath:root.native.sourcePath||'Source/DoorController.cpp'},signature=nativeModuleKey(compiledHeader,compiledSource,entry);if(!nativeBuilds.has(signature))nativeBuilds.set(signature,{...await buildNative(compiledHeader,compiledSource,entry),...entry,header:compiledHeader,source:compiledSource});builds.set(path,nativeBuilds.get(signature));}
   }
   const firstBinding=new Map();for(const binding of loaded.bindings)if(!firstBinding.has(binding.self))firstBinding.set(binding.self,binding);for(const object of objects)object.actorClasses=actorClassNames(object,firstBinding.get(object.id)?.root);
   return {...loaded,objects,builds};
@@ -39,7 +40,11 @@ export async function preparePlayWorld(objects,settings,{readAsset,readText,buil
   remapPrefabInstanceReferences(objects,loaded.bindings);
   const fullSpawn=spawnRequested(loaded.bindings,objects),spawnCatalog=await managedSpawnCatalog(fullSpawn&&listAssets?await listAssets():[],{readAsset:read,readText,buildNative,builds,nativeBuilds},{full:fullSpawn});
   const result={...loaded,objects,builds,spawnCatalog,gameplay:gameplay.gameplay,physicsOptions:gameplay.physicsOptions};
-  result.reapplyNativeBuild=(previous,next)=>{for(const [key,build] of builds)if(build.token===previous.token)builds.set(key,next);for(const [signature,build] of nativeBuilds)if(build.token===previous.token)nativeBuilds.delete(signature);nativeBuilds.set(JSON.stringify([canonicalNativeText(next.header),canonicalNativeText(next.source)]),next);};
+  result.reapplyNativeBuild=(previous,next)=>{for(const [key,build] of builds)if(build.token===previous.token)builds.set(key,next);for(const [signature,build] of nativeBuilds)if(build.token===previous.token)nativeBuilds.delete(signature);const {headerPath=previous.headerPath,sourcePath=previous.sourcePath}=next;nativeBuilds.set(nativeModuleKey(canonicalNativeText(next.header),canonicalNativeText(next.source),{headerPath,sourcePath}),next);
+    refreshNativeClasses(spawnCatalog);for(const template of new Set(spawnCatalog.templates.values()))for(const object of template.objects)if(template.references&&builds.get(object.blueprintAsset||object.nativeBuildAsset)===next)template.references[object.id]=next.metadata.classes.find(c=>c.name===object.nativeClass)?.properties.filter(p=>p.type==='object').map(p=>p.name)||[];resetSpawnRequests(spawnCatalog);};
+  // Everything of the running game that one C++ module owns: actors, spawn templates and blueprints.
+  result.nativeReloadTargets=(build,vm)=>{const mine=object=>!!object&&builds.get(object.blueprintAsset||object.nativeBuildAsset)?.token===build.token,templates=[...new Set(spawnCatalog.templates.values())].flatMap(t=>t.key.startsWith('Assets/')?t.objects:[]).filter(mine),bindings=vm.bindings.filter(b=>mine(vm.object(b.self))),catalogRoots=[...new Set([...spawnCatalog.bindings.values()].flat().filter(b=>builds.get(b.path)?.token===build.token).map(b=>b.root))];
+    return {objects:vm.objects.filter(mine),templates,bindings,catalogRoots,roots:[...bindings.map(b=>({root:b.root,path:vm.object(b.self).blueprintAsset})),...catalogRoots.map(root=>({root}))]};};
   result.prepareLevel=async rows=>{await refreshPrefabWorld(rows,read,{validate:d=>validAsset('prefab',d)});const level=await prepareActorBindings(rows,{readAsset:read,readText,buildNative,builds,nativeBuilds});remapPrefabInstanceReferences(rows,level.bindings);if(spawnRequested(level.bindings,rows)&&!spawnCatalog.fullPrepared)await spawnCatalog.includeFiles(listAssets?await listAssets():[]);return {...level,spawnCatalog};};return result;
 }
 

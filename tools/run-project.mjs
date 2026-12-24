@@ -16,6 +16,7 @@ import {DebugDraw} from '../prototype/debug-draw.js';
 import {readProjectManifest} from './project-manifest.mjs';
 import {NativeHost} from './native-host.mjs';
 import {readNativeFiles} from './native-project.mjs';
+import {nativeDiagnosticText} from './native-diagnostics.mjs';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
 import {SpriteRigPose} from '../prototype/sprite-rig-runtime.js';
 import {validScene} from '../prototype/model.js';
@@ -30,6 +31,8 @@ import {engineOperations} from '../prototype/engine-services.js';
 import {nativeRequestWorld} from '../prototype/native-model.js';
 import {nativeWorldClient,advanceNativeFrames} from '../prototype/native-transport.js';
 import {validValue} from '../prototype/blueprint-model.js';
+import {nativeReloadPlan,applyNativeReload} from '../prototype/native-reload.js';
+import {canonicalNativeText} from '../prototype/native-model.js';
 // Native Vec3 components are float32; .01f rounds just below JS .01.
 export function validNativeTransform(state){return validValue('transform',state)&&state.scale.every(v=>v>=Math.fround(.01))&&['position','rotation','scale'].every(key=>state[key].every(v=>Math.abs(v)<=10000));}
 
@@ -38,7 +41,8 @@ function versionedMap(map){map.hbVersion=0;for(const name of ['set','delete','cl
 export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inputs=[],onFrame,nativeDefaults={},preserveInputOnTravel=true,saveDirectory,storage:storageAdapter,interactive=false,viewportSize,onLog,onWindow,onRumble,onLoading,beforeFrame,beforeWorldStop,debugBreakpoint,presentation:display,openProject=readProjectManifest,nativeHost,lazyPhysics=true,captureState=true,profile=false,developerRun=true}={}){
   if(typeof interactive!=='boolean'||!Number.isInteger(frames)||frames<0||frames>36000||!Number.isFinite(delta)||delta<=0||delta>1||!Array.isArray(inputs)||inputs.length>10000||inputs.some(input=>!Number.isInteger(input.frame)||input.frame<0||input.frame>=frames||!validInputPacket(input)))throw Error('실행 프레임·시간·입력 시나리오를 확인하세요.');
   if(typeof lazyPhysics!=='boolean'||typeof captureState!=='boolean'||typeof profile!=='boolean')throw Error('실행 메모리 옵션을 확인하세요.');
-  const {project,manifest}=await openProject(path.resolve(file)),readText=async name=>projectText(project,name),readAsset=async name=>JSON.parse(await readText(name)),nativeFiles=await readNativeFiles(project);
+  const {project,manifest}=await openProject(path.resolve(file)),readText=async name=>projectText(project,name),readAsset=async name=>JSON.parse(await readText(name));let nativeFiles;
+  const sourceRoot=developerRun?project.root||path.dirname(path.resolve(file)):undefined;
   const game=new RuntimeGame(),host=nativeHost||new NativeHost(),world=new THREE.Scene(),meshes=versionedMap(new Map()),models=new Map(),logs=[],windowRequests=[],debugDraw=new DebugDraw(),visualEvents=[],savedGames=new Map(),sceneHistory=[];let quitRequested=false,vm,services,objects,prepared,builds,currentScene=scenePath||manifest.startupScene,uniqueBuilds=[],frame=0,fallback,carriedInput,presentation,failure,allowLocalHttp=false;
   const frameProfiles=[],startupNative=profile?{calls:0,functionCalls:0,rpcCalls:0,wallMs:0}:null;let nativeFrameProfile=startupNative;
   const previousQueries=host.persistentQueries,ownedQueries=createPersistentQueries({readAsset,readSave:async slot=>saveDirectory?fs.readFile(path.join(saveDirectory,encodeURIComponent(slot)+'.json'),'utf8').catch(e=>{if(e.code==='ENOENT')return null;throw e;}):savedGames.get(slot)??null,writeSave:async(slot,text)=>{if(saveDirectory){await fs.mkdir(saveDirectory,{recursive:true});const file=path.join(saveDirectory,encodeURIComponent(slot)+'.json');await fs.writeFile(file+'.tmp',text);await fs.rename(file+'.tmp',file);}if(captureState||!saveDirectory)savedGames.set(slot,text);},deleteSave:async slot=>{savedGames.delete(slot);if(saveDirectory)await fs.unlink(path.join(saveDirectory,encodeURIComponent(slot)+'.json')).catch(e=>{if(e.code!=='ENOENT')throw e;});}});
@@ -54,9 +58,10 @@ export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inp
   const prepareVisual=object=>{const group=meshes.get(object.id);if(!group||object.poolActive===false||group.userData.hbVisualReady)return Promise.resolve();let job=pendingVisuals.get(group);if(!job){job=Promise.resolve().then(()=>buildVisual(object)).then(()=>{group.userData.hbVisualReady=true;},error=>{pendingVisuals.delete(group);throw error;});pendingVisuals.set(group,job);}return job;};
   const openWorld=async(data,scenePath,travelArguments={})=>{
     if(!validScene(data))throw Error('장면 데이터 검증 실패: '+scenePath);
+    nativeFiles=await readNativeFiles(project); // each level builds from the files as they are now
     // data is read (or cloned) for this request only, so its objects are used without another copy.
     const configPath=data.runtime?.gameConfig||manifest.gameConfig;
-    const authored=data.objects;for(const o of authored){const defaults=nativeDefaults[o.id]||nativeDefaults[o.blueprintAsset];if(defaults)o.overrides={...o.overrides,nativeProperties:{...o.overrides?.nativeProperties,...defaults}};}prepared=await preparePlayWorld(authored,{...data.runtime,gameConfig:configPath||'',...(currentScene===manifest.startupScene&&manifest.spawnOverride?{spawnOverride:manifest.spawnOverride}:{})},{game,gameInstance:manifest.gameInstance||'',travelArguments,readAsset,readText,listAssets:()=>project.files(),buildNative:(header,source,entry={})=>host.build(header,source,{files:nativeFiles,...entry})});objects=prepared.objects;builds=prepared.builds;fallback=fallbackGameCamera(data.runtime?.dimension||'3d');
+    const authored=data.objects;for(const o of authored){const defaults=nativeDefaults[o.id]||nativeDefaults[o.blueprintAsset];if(defaults)o.overrides={...o.overrides,nativeProperties:{...o.overrides?.nativeProperties,...defaults}};}prepared=await preparePlayWorld(authored,{...data.runtime,gameConfig:configPath||'',...(currentScene===manifest.startupScene&&manifest.spawnOverride?{spawnOverride:manifest.spawnOverride}:{})},{game,gameInstance:manifest.gameInstance||'',travelArguments,readAsset,readText,listAssets:()=>project.files(),buildNative:(header,source,entry={})=>host.build(header,source,{files:nativeFiles,sourceRoot,...entry})});objects=prepared.objects;builds=prepared.builds;fallback=fallbackGameCamera(data.runtime?.dimension||'3d');
     await host.trimWorlds?.(new Set([...builds.values()].map(build=>build.token)));
     clearModels();world.clear();meshes.clear();currentScene=scenePath;sceneHistory.push({scene:currentScene,frame});allowLocalHttp=developerRun&&!!configPath&&(await readAsset(configPath)).allowLocalHttp===true;presentation=await display?.({world,meshes,objects,prepared,project,manifest,readAsset,readText,data,update});
     objects.forEach(build);for(const object of objects)if(object.parent)meshes.get(object.parent)?.add(meshes.get(object.id));
@@ -74,15 +79,51 @@ export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inp
     for(const object of objects){const tilemap=enabledComponent(object,'TilemapRenderer')?.tilemap||object.tilemapAsset;if(tilemap)touchComponents(object),object.tileColliders=[...(object.tileColliders||[]).filter(c=>c.id.startsWith('worldCollider_')),...tileCollisionBoxes(await readAsset(tilemap)).map((box,index)=>({id:'tile_'+index,type:'BoxCollider2D',name:'Tile',properties:{...componentDefaults('BoxCollider2D'),center:box.center,extent:box.size.map(n=>n/2)}}))];}
     uniqueBuilds=[...new Map([...builds.values()].map(build=>[build.token,build])).values()];for(const build of uniqueBuilds)await native({command:'reset'},build);await vm.start();return native;
   };
+  // Hot reload: compile while the game runs, then swap modules between two frames. Any failure keeps the old modules.
+  let reload=null;
+  const reloadNative=()=>{
+    if(reload)throw Error('C++ 다시 적용이 이미 진행 중이에요.');
+    const current=reload={controller:new AbortController(),at:performance.now(),modules:null},done=new Promise((resolve,reject)=>Object.assign(current,{resolve,reject}));done.catch(()=>{});
+    const running=[...new Map([...builds.values()].map(build=>[build.token,build])).values()],modules=[];
+    void (async()=>{
+      if(!running.length)throw Error('실행 중인 C++ 클래스가 없어요. C++ 클래스를 쓰는 블루프린트를 장면에 놓고 플레이하세요.');
+      const files=await readNativeFiles(project,{signal:current.controller.signal});
+      for(const old of running){const header=canonicalNativeText(await readText(old.headerPath)),source=canonicalNativeText(await readText(old.sourcePath)),entry={headerPath:old.headerPath,sourcePath:old.sourcePath};modules.push({old,next:{...await host.build(header,source,{files,sourceRoot,...entry,signal:current.controller.signal}),...entry,header,source}});}
+      current.modules=modules;
+    })().catch(async error=>{for(const {next} of modules)await host.release(next.token).catch(()=>{});if(reload===current)reload=null;current.reject(error);});
+    return done;
+  };
+  const commitReload=async native=>{
+    const current=reload,{modules}=current,warnings=[];reload=null;const flushed=[];
+    try{
+      const live=new Set([...builds.values()].map(build=>build.token));if(modules.some(({old})=>!live.has(old.token)))throw Error('C++을 빌드하는 동안 장면이 바뀌었어요. C++ 다시 적용을 한 번 더 하세요.');
+      const changed=modules.filter(({old,next})=>old.cacheKey!==next.cacheKey).map(row=>{const target=prepared.nativeReloadTargets(row.old,vm);return {...row,target,changes:nativeReloadPlan(row.old.metadata,row.next.metadata,[...target.objects,...target.templates],{roots:target.roots,warnings})};});
+      for(const {old,next} of changed){
+        // Timers, stopwatches and the clock live in the module; a due callback is delivered by the new one.
+        const reply=await native({command:'frame',delta:0,saveState:true,clock:{scale:vm.core.scale,paused:vm.core.paused}},old);flushed.push({old,reply});
+        await nativeWorldClient(next,vm).call({command:'reset',objects:[],nativeState:reply.nativeState},next.metadata,packet=>host.call(next.token,packet));
+      }
+      for(const {old,next,target,changes} of changed){
+        const {classes,enums,structs,...rest}=next.metadata;applyNativeReload(vm,old.metadata,{...rest,classes,...(enums?{enums}:{}),...(structs?{structs}:{}),header:next.header,source:next.source,headerPath:next.headerPath,sourcePath:next.sourcePath},changes,target.bindings,target.catalogRoots);
+        prepared.reapplyNativeBuild(old,next);
+      }
+      for(const {old,next} of modules)await host.release(changed.some(row=>row.next===next)?old.token:next.token).catch(error=>onLog?.('이전 C++ 모듈 정리 실패: '+error.message));
+      current.resolve({applied:changed.length>0,modules:modules.map(({old,next})=>({headerPath:next.headerPath,sourcePath:next.sourcePath,changed:changed.some(row=>row.next===next),classes:next.metadata.classes.map(c=>c.name)})),actors:changed.reduce((sum,row)=>sum+row.target.objects.length,0),warnings:[...warnings,...modules.flatMap(({next})=>(next.warnings||[]).map(nativeDiagnosticText))],seconds:Math.round((performance.now()-current.at)/10)/100,privateStorage:'reset'});
+    }catch(error){
+      for(const {next} of modules)await host.release(next.token).catch(()=>{});
+      for(const {old,reply} of flushed)await vm.nativeTimers(reply,vm.bindings.filter(b=>vm.hooks.nativeBuild(b.self)?.token===old.token));
+      current.reject(error);
+    }
+  };
   try{
     let native=await openWorld(await readAsset(currentScene),currentScene);
-    for(frame=0;interactive||frame<frames;frame++){if(quitRequested)break;const control=await beforeFrame?.(frame,vm,services);if(control?.stop)break;const frameAt=profile?performance.now():0,physicsAt=profile?services.physicsTimings():null;if(profile)nativeFrameProfile={calls:0,functionCalls:0,rpcCalls:0,wallMs:0};const step=control?.delta??delta;if(!Number.isFinite(step)||step<=0||step>1)throw Error('실행 프레임 시간을 확인하세요.');if(!control?.paused){for(const packet of control?.inputs||[]){if(!validInputPacket(packet))throw Error('네이티브 입력 패킷 오류');await vm.dispatchInput(packet);}for(const input of inputs.filter(input=>input.frame===frame))await vm.dispatchInput(input);await vm.flushInput();await advanceNativeFrames(builds,vm,step,native);await vm.tick(step);}if(world)debugDraw.update(world,vm.core.time);let frameProfile;if(profile){const physicsAfter=services.physicsTimings();frameProfile={frame,scene:currentScene,runtimeMs:performance.now()-frameAt,native:{...nativeFrameProfile},physics:physicsAfter?Object.fromEntries(Object.entries(physicsAfter).map(([k,v])=>[k,v-(physicsAt?.[k]||0)])):null};if(frameProfiles.length<4096)frameProfiles.push(frameProfile);}await onFrame?.(frame,vm,{world,meshes,services,prepared,presentation,readAsset,project,manifest,fallback,profile:frameProfile});if(interactive){if(logs.length>4096)logs.splice(0,logs.length-4096);if(visualEvents.length>4096)visualEvents.splice(0,visualEvents.length-4096);if(sceneHistory.length>4096)sceneHistory.splice(0,sceneHistory.length-4096);}
+    for(frame=0;interactive||frame<frames;frame++){if(quitRequested)break;const control=await beforeFrame?.(frame,vm,services,{reloadNative});if(control?.stop)break;if(reload?.modules&&!vm.pending)await commitReload(native);const frameAt=profile?performance.now():0,physicsAt=profile?services.physicsTimings():null;if(profile)nativeFrameProfile={calls:0,functionCalls:0,rpcCalls:0,wallMs:0};const step=control?.delta??delta;if(!Number.isFinite(step)||step<=0||step>1)throw Error('실행 프레임 시간을 확인하세요.');if(!control?.paused){for(const packet of control?.inputs||[]){if(!validInputPacket(packet))throw Error('네이티브 입력 패킷 오류');await vm.dispatchInput(packet);}for(const input of inputs.filter(input=>input.frame===frame))await vm.dispatchInput(input);await vm.flushInput();await advanceNativeFrames(builds,vm,step,native);await vm.tick(step);}if(world)debugDraw.update(world,vm.core.time);let frameProfile;if(profile){const physicsAfter=services.physicsTimings();frameProfile={frame,scene:currentScene,runtimeMs:performance.now()-frameAt,native:{...nativeFrameProfile},physics:physicsAfter?Object.fromEntries(Object.entries(physicsAfter).map(([k,v])=>[k,v-(physicsAt?.[k]||0)])):null};if(frameProfiles.length<4096)frameProfiles.push(frameProfile);}await onFrame?.(frame,vm,{world,meshes,services,prepared,presentation,readAsset,project,manifest,fallback,profile:frameProfile});if(interactive){if(logs.length>4096)logs.splice(0,logs.length-4096);if(visualEvents.length>4096)visualEvents.splice(0,visualEvents.length-4096);if(sceneHistory.length>4096)sceneHistory.splice(0,sceneHistory.length-4096);}
       if(vm.sceneRequest){const request=vm.sceneRequest;carriedInput=preserveInputOnTravel?vm.inputState:null;if(request.reset){game.reset();carriedInput=undefined;vm.resetInput();}// Loading screen while the next level is built (the platform host shows it; errors never block travel).
         try{await onLoading?.(true,request.path);}catch{}
         try{await beforeWorldStop?.(services,'LevelTransition');await vm.stop('LevelTransition');services.dispose('LevelTransition');native=await openWorld(request.data,request.path,request.arguments);}finally{try{await onLoading?.(false,request.path);}catch{}}}
     }
     await beforeWorldStop?.(services,'Stop');
     const summary={version:1,mode:interactive?'native-interactive':'headless-logic',project:manifest.name,scene:currentScene,sceneHistory,frames:interactive?frame:frames,delta,time:vm.core.time,...(profile?{profile:{frames:frameProfiles,truncated:frame>frameProfiles.length,startupNative}}:{})};if(!captureState){await vm.stop();return summary;}const result={...summary,nativeFrameGroups:structuredClone(vm.nativeFrameGroups||null),objects:structuredClone(objects),animation:services.animationState(),spriteSkin:services.spriteSkinState({vertices:true}),gameplay:structuredClone(prepared.gameplay),game:game.snapshot(),localPlayers:vm.localPlayers?.snapshot()||[],widgets:objects.filter(o=>o.gameplayDebug?.ui).map(o=>({owner:o.id,instances:o.gameplayDebug.ui})),variables:vm.bindings.map(binding=>({self:binding.self,values:Object.fromEntries(binding.variables)})),logs,visualEvents,saves:Object.fromEntries([...savedGames].map(([key,value])=>[key,JSON.parse(value)]))};await vm.stop();return result;
-  }catch(error){failure=error;throw error;}finally{try{try{if(vm?.active)await vm.stop();}finally{try{services?.dispose();}finally{clearModels();try{await host.close();}finally{if(host.persistentQueries===ownedQueries)host.persistentQueries=previousQueries;}}}}catch(cleanup){if(failure)throw Error(failure.stack+'\n실행 정리 중 추가 오류: '+cleanup.stack,{cause:failure});throw cleanup;}}
+  }catch(error){failure=error;throw error;}finally{if(reload){reload.controller.abort(Error('플레이가 끝나 C++ 다시 적용을 취소했어요.'));reload.reject(Error('플레이가 끝나 C++ 다시 적용을 취소했어요.'));reload=null;}try{try{if(vm?.active)await vm.stop();}finally{try{services?.dispose();}finally{clearModels();try{await host.close();}finally{if(host.persistentQueries===ownedQueries)host.persistentQueries=previousQueries;}}}}catch(cleanup){if(failure)throw Error(failure.stack+'\n실행 정리 중 추가 오류: '+cleanup.stack,{cause:failure});throw cleanup;}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{const [file,scenario]=process.argv.slice(2);if(!file)throw Error('node tools/run-project.mjs <project.hbproject> [scenario.json]');const options=scenario?JSON.parse(await fs.readFile(scenario,'utf8')):{};console.log(JSON.stringify(await runProject(file,options),null,2));}catch(error){console.error(JSON.stringify({error:error.message}));process.exitCode=1;}}

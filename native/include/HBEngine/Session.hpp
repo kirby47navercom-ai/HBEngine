@@ -16,6 +16,26 @@ inline void bridgeResetGame(const Json& request){
     bridgeGameInitialized=keep&&bridgeGameInitialized;bridgeGameSession=id;bridgeGameActor=actor;bridgeGameState=game.value("state",Json::object());
     bridgeGameArguments=game.value("arguments",Json::object());if(auto* instance=Game::GetInstance())instance->state=bridgeGameState;
 }
+// Module state that is not a reflected value but must survive a hot reload: clocks, timers and stopwatches with their
+// handles, and whether the game instance already ran Init. Object ids and scopes in it stay valid in the new module.
+struct ReloadState {
+    static Json Save(){
+        const auto now=std::chrono::steady_clock::now();Json timers=Json::array(),watches=Json::array(),events=Json::array();
+        for(const auto& [handle,t]:Timers::timers_)timers.push_back({{"handle",handle},{"duration",t.duration},{"elapsed",t.elapsed},{"loop",t.loop},{"paused",t.paused},{"active",t.active},{"event",t.event},{"owner",t.owner},{"scope",t.scope}});
+        for(const auto& [handle,w]:Timers::watches_)watches.push_back({{"handle",handle},{"elapsed",w.running?std::chrono::duration<float>(now-w.start).count():w.elapsed},{"running",w.running},{"owner",w.owner}});
+        for(const auto& e:Timers::events_)events.push_back({{"event",e.event},{"owner",e.owner},{"scope",e.scope},{"handle",e.handle}});
+        return {{"time",Clock::seconds_},{"delta",Clock::delta_},{"scale",Clock::scale_},{"paused",Clock::paused_},{"real",std::chrono::duration<double>(now-Clock::epoch_).count()},{"nextTimer",Timers::next_},{"timers",timers},{"watches",watches},{"events",events},{"audioSerial",bridgeAudioSerial},{"gameInitialized",bridgeGameInitialized}};
+    }
+    static void Restore(const Json& state){
+        const auto now=std::chrono::steady_clock::now();const auto before=[&](double seconds){return now-std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));};
+        Clock::seconds_=state.at("time").get<float>();Clock::delta_=state.at("delta").get<float>();Clock::scale_=state.at("scale").get<float>();Clock::paused_=state.at("paused").get<bool>();Clock::epoch_=before(state.at("real").get<double>());
+        Timers::Reset();Timers::next_=state.at("nextTimer").get<std::uint64_t>();
+        for(const auto& t:state.at("timers"))Timers::timers_.emplace(t.at("handle").get<std::string>(),Timers::Timer{t.at("duration").get<float>(),t.at("elapsed").get<float>(),t.at("loop").get<bool>(),t.at("paused").get<bool>(),t.at("active").get<bool>(),t.at("event").get<std::string>(),t.at("owner").get<std::string>(),t.at("scope").get<std::string>()});
+        for(const auto& w:state.at("watches"))Timers::watches_.emplace(w.at("handle").get<std::string>(),Timers::Stopwatch{before(w.at("elapsed").get<double>()),w.at("elapsed").get<float>(),w.at("running").get<bool>(),w.at("owner").get<std::string>()});
+        for(const auto& e:state.at("events"))Timers::events_.push_back({e.at("event").get<std::string>(),e.at("owner").get<std::string>(),e.at("scope").get<std::string>(),e.at("handle").get<std::string>()});
+        bridgeAudioSerial=state.at("audioSerial").get<std::uint64_t>();bridgeGameInitialized=state.at("gameInitialized").get<bool>();
+    }
+};
 inline GameInstance* Game::GetInstance(){if(bridgeGameActor.empty())return nullptr;if(!bridgeCells.count(bridgeGameActor)&&!bridgeActors.count(bridgeGameActor))bridgeActors[bridgeGameActor]=std::make_unique<GameInstance>();auto* instance=dynamic_cast<GameInstance*>(bridgeActor(bridgeGameActor));if(!instance)throw std::runtime_error("GameInstance class mismatch");return instance;}
 inline std::string Game::GetSessionId(){return bridgeGameSession;}
 inline std::string Game::GetStateText(){auto* instance=GetInstance();return (instance?instance->state:bridgeGameState).dump();}
