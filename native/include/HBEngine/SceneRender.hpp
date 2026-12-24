@@ -63,7 +63,7 @@ struct SceneMaterial {
 struct SceneFrame {
     Matrix viewProjection=identity;
     std::array<float,4> clear{0,0,0,1},eye{0,0,10,1},ambient{.2f,.2f,.2f,1};
-    // fog.w: exponential density; fogRange: near,far,height falloff,height.
+    // fog.w: exponential density; fogRange: near, far, then set by the renderer: volumetric distance (0 off), height fog included.
     std::array<float,4> fog{},fogRange{0,0,0,0};
     std::array<float,4> heightFog{0,0,0,1};
     float exposure=1;
@@ -217,7 +217,7 @@ StructuredBuffer<float4> shots:register(t27);
 struct Skin{uint4 joints;float4 weights;};StructuredBuffer<Skin> skinVertices:register(t28);
 struct Morph{float4 position,normal,color;};StructuredBuffer<Morph> morphVertices:register(t29);
 StructuredBuffer<float4> pose:register(t30),previousPose:register(t31);StructuredBuffer<float4x4> previousInstances:register(t32);
-Texture2D<float4> bakedLightmap:register(t49);
+Texture2D<float4> bakedLightmap:register(t49);Texture3D<float4> volumetricFog:register(t53);
 Texture2D<float4> transmissionScene:register(t44);Texture2D<float> transmissionSceneDepth:register(t45);
 #define transmissionMipCount deformation.w
 struct Input{float3 position:POSITION;float3 normal:NORMAL;float2 uv:TEXCOORD;float4 color:COLOR;float2 uv1:TEXCOORD1;};
@@ -246,6 +246,18 @@ float3 hbBuiltinMappedNormal(float3 position,float3 normal,float2 uv,float3 enco
  return hbBuiltinNormalUnit(t*scale*mapped.x+bt*scale*mapped.y+normal*mapped.z,normal);
 }
 float3 hbRasterView(float3 at){return safeNormal(viewDirection.w>.5?viewDirection.xyz:eye.xyz-at);}
+float hbHeightFog(float3 at,float distance,float from){
+ float start=eye.y+(at.y-eye.y)*from/max(distance,.0001),span=heightFog.y*(at.y-start),integral=abs(span)<.001?1:(1-exp(-clamp(span,-40,40)))/span;
+ return max(fog.w*exp(clamp(-heightFog.y*(start-heightFog.z),-40,40))*(distance-from)*integral,0);
+}
+// rgb: light the fog adds in front of this point, a: what is left of the light behind it.
+float4 hbVolumetricFog(float3 at,float2 pixel){
+ float3 size;volumetricFog.GetDimensions(size.x,size.y,size.z);float depth=max(dot(eye.xyz-at,viewDirection.xyz),0),slice=sqrt(saturate(depth/fogRange.z)),thin=saturate(slice*size.z);
+ float4 fogged=volumetricFog.SampleLevel(linear2d,clamp(float3((pixel-transmissionArea.xy)/transmissionArea.zw,slice-.5/size.z),.5/size,1-.5/size),0);fogged=float4(fogged.rgb*thin,lerp(1,fogged.a,thin));
+ float distance=length(eye.xyz-at),covered=max(distance*min(1,fogRange.z/max(depth,1e-4)),fogRange.x);
+ if(fogRange.w>0&&distance>covered&&distance<fogRange.y){float rest=max(exp(-hbHeightFog(at,distance,covered)),min(1,(1-heightFog.w)/max(fogged.a,1e-4)));fogged=float4(fogged.rgb+fog.rgb*(1-rest)*fogged.a,fogged.a*rest);}
+ return fogged;
+}
 float shadowFactor(Light light,float3 position,float3 normal){
  if(light.cone.w<=0)return 1;uint index=(uint)light.cone.w-1;
  if(light.position.w>.5&&light.position.w<1.5){float3 d=position-light.position.xyz,a=abs(d);index+=a.x>=a.y&&a.x>=a.z?(d.x>0?0:1):a.z>=a.y?(d.z>0?2:3):(d.y>0?4:5);}
@@ -264,7 +276,7 @@ float3 refractedBackground(float3 at,float3 n,float3 v,float thickness,float ior
  float3 scale=float3(length(float3(world[0][0],world[1][0],world[2][0])),length(float3(world[0][1],world[1][1],world[2][1])),length(float3(world[0][2],world[1][2],world[2][2])));float3 ray=safeNormal(refract(-v,n,1/ior))*thickness*scale;float4 exit=mul(vp,float4(at+ray,1));float2 projected=exit.xy/max(exit.w,1e-6)*float2(.5,-.5)+.5;float edge=saturate(min(min(projected.x,projected.y),min(1-projected.x,1-projected.y))/.02)*step(1e-6,exit.w);float2 uv=(transmissionArea.xy+saturate(projected)*transmissionArea.zw)/volume.zw;float lod=rough*saturate(ior*2-2)*(float)transmissionMipCount;float4 entry=mul(vp,float4(at,1));float backgroundDepth=transmissionSceneDepth.Load(int3(clamp(int2(uv*volume.zw),0,int2(volume.zw)-1),0));edge*=step(entry.z/max(entry.w,1e-6)-.0001,backgroundDepth);float3 fallback=transmissionScene.SampleLevel(linear2d,(transmissionArea.xy+original*transmissionArea.zw)/volume.zw,lod).rgb;float coverage=0;float3 probe=refractedProbes(at,safeNormal(refract(-v,n,1/ior)),rough,coverage);fallback=lerp(fallback,probe,coverage);float3 light=lerp(fallback,transmissionScene.SampleLevel(linear2d,uv,lod).rgb,edge);return attenuationDistance>0?light*exp(log(max(attenuationColor,1e-6))*length(ray)/attenuationDistance):light;
 }
 float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
- if(flags.w>1.5){float3 d=safeNormal(i.at-eye.xyz);float3 sky=lerp(skyHorizon.rgb,skyTop.rgb,smoothstep(-.12,.85,d.y));sky+=sunColor.rgb*pow(max(dot(d,safeNormal(sunDirection.xyz)),0),sunDirection.w)*.55;sky+=moonColor.rgb*pow(max(dot(d,safeNormal(moonDirection.xyz)),0),sunDirection.w)*.55;return float4(((uint)flags.x&(128|2048))?sky:srgb(max(sky,0)),1);}
+ if(flags.w>1.5){float3 d=safeNormal(i.at-eye.xyz);float3 sky=lerp(skyHorizon.rgb,skyTop.rgb,smoothstep(-.12,.85,d.y));sky+=sunColor.rgb*pow(max(dot(d,safeNormal(sunDirection.xyz)),0),sunDirection.w)*.55;sky+=moonColor.rgb*pow(max(dot(d,safeNormal(moonDirection.xyz)),0),sunDirection.w)*.55;[branch]if(fogRange.z>0){float4 fogged=hbVolumetricFog(fogRange.w>0?eye.xyz+d*min(fogRange.y*.999,100000):i.at,i.position.xy);if((uint)flags.x&(128|2048))return float4(sky*fogged.a+fogged.rgb,1);return float4(srgb(max(sky,0))*fogged.a+srgb(aces(fogged.rgb/max(1-fogged.a,1e-4)*normalScale.z))*(1-fogged.a),1);}return float4(((uint)flags.x&(128|2048))?sky:srgb(max(sky,0)),1);}
  clipMask2d(i.position.xy);uint maps=(uint)flags.x;if(maps&256){front=front!=(i.orientation<0);if(((maps&65536)&&!front)||((maps&131072)&&front))discard;}float4 base=tint*(pass2d.x>0?1:i.color);if(maps&1)base*=baseMap.Sample(baseSampler,mapUv(i.uv,0));
  if(pass2d.x>0)return offscreen2d(base,i.color);
  if(probeSettings[0].faceScale.w>0||probeSettings[1].faceScale.w>0)hbAtlasChoose(i.at);
@@ -300,7 +312,8 @@ float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
   if(coat>0){coatLight+=coatIndirect;float fc=.04+.96*pow(1-saturate(dot(cn,v)),5);ambientColor=ambientColor*(1-coat*fc)+coat*coatIndirect;outColor=outColor*(1-coat*fc)+coat*coatLight;}
  }else outColor+=emit;
  if(pass2d.z>.5){hbOrigin2d=i.origin2;outColor=shade2d(i.at.xy,i.uv,n,base.rgb)+emit;}
- if(fogRange.y>0){float distance=length(eye.xyz-i.at),amount=fog.w>0?1-exp(-fog.w*fog.w*distance*distance):smoothstep(fogRange.x,fogRange.y,distance);if(heightFog.x>0){amount=0;if(distance>fogRange.x&&distance<fogRange.y&&fog.w>0){float start=eye.y+(i.at.y-eye.y)*fogRange.x/max(distance,.0001),span=heightFog.y*(i.at.y-start),integral=abs(span)<.001?1:(1-exp(-clamp(span,-40,40)))/span;float optical=fog.w*exp(clamp(-heightFog.y*(start-heightFog.z),-40,40))*(distance-fogRange.x)*integral;amount=min(heightFog.w,1-exp(-max(optical,0)));}}ambientColor*=1-saturate(amount);outColor=lerp(outColor,fog.rgb,saturate(amount));}
+ if(fogRange.y>0&&(fogRange.z<=0||fogRange.w<=0)){float distance=length(eye.xyz-i.at),amount=fog.w>0?1-exp(-fog.w*fog.w*distance*distance):smoothstep(fogRange.x,fogRange.y,distance);if(heightFog.x>0){amount=0;if(distance>fogRange.x&&distance<fogRange.y&&fog.w>0){float start=eye.y+(i.at.y-eye.y)*fogRange.x/max(distance,.0001),span=heightFog.y*(i.at.y-start),integral=abs(span)<.001?1:(1-exp(-clamp(span,-40,40)))/span;float optical=fog.w*exp(clamp(-heightFog.y*(start-heightFog.z),-40,40))*(distance-fogRange.x)*integral;amount=min(heightFog.w,1-exp(-max(optical,0)));}}ambientColor*=1-saturate(amount);outColor=lerp(outColor,fog.rgb,saturate(amount));}
+ [branch]if(fogRange.z>0){float4 fogged=hbVolumetricFog(i.at,i.position.xy);ambientColor*=fogged.a;outColor=outColor*fogged.a+fogged.rgb;}
  if(maps&(128|2048))return float4(clamp(outColor,0,65472),base.a);if(flags.z>0)outColor=aces(outColor*normalScale.z);return float4(srgb(max(outColor,0)),base.a);
 }
 void ShadowPS(Output i,bool front:SV_IsFrontFace){PS(i,front);}

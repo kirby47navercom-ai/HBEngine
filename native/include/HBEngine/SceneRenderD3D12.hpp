@@ -97,6 +97,9 @@ float3 toSrgb(float3 v){return lerp(12.92*v,1.055*pow(max(v,0),1.0/2.4)-.055,ste
 [numthreads(8,8,1)]void Down(uint3 id:SV_DispatchThreadID){if(any(id.xy>=info.xy))return;float4 c=source.SampleLevel(linearClamp,(id.xy+.5)/float2(info.xy),0);destination[id.xy]=info.z?float4(toSrgb(c.rgb),c.a):c;}
 )HLSL";
 
+}
+#include "VolumetricFog.hpp"
+namespace hb::gpu::d3d12 {
 class SceneMeshRenderer {
 public:
     struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::vector<SceneVertex> streamVertices;
@@ -364,7 +367,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     std::vector<SceneLight> lights;std::uint64_t uploaded=~std::uint64_t(0);std::map<UINT,D3D12_GPU_VIRTUAL_ADDRESS> frameBuffers;Upload lightData{};
     // Shadow array: one DSV per layer, sampled as t24 with matrices in t25.
     d3d12::Texture shadowImage;Com<ID3D12DescriptorHeap> shadowTargets;UINT dsvStride=0;D3D12_CPU_DESCRIPTOR_HANDLE shadowView{},shadowDataView{};Buffer shadowBuffer;
-    std::vector<SceneShadow> shadows;UINT shadowWidth=0,shadowHeight=0;int activeShadow=-1;SceneFrame shadowFrame;
+    VolumetricFog volumetric;ID3D12Resource* fogVolume=nullptr;std::vector<SceneShadow> shadows;UINT shadowWidth=0,shadowHeight=0;int activeShadow=-1;SceneFrame shadowFrame;
     // Light tiles: SceneLightTiles' compute shader, bits in t48, settings in b3.
     Com<ID3D12RootSignature> tileRoot;Com<ID3D12PipelineState> tilePipeline;Buffer tileBits;bool tilesActive=false;SceneLightTiles::Settings tileSettings{};
     // Probe filtering: SceneProbes' Prefilter/Integrate/Diffuse/Equirect kernels, BRDF LUT in t43.
@@ -792,7 +795,7 @@ public:
         vs=Device::shader(source,"HBSceneRender","VS","vs_5_0");shadowPs=Device::shader(source,"HBSceneRender","ShadowPS","ps_5_0");ps=basePs.get();surfacePs=surfaceCode.get();
         reflect(vs);reflect(ps);reflect(surfacePs);if(slots.empty()||samplerCount>16||!cbuffers.count(0))throw std::runtime_error("Direct3D12 scene shader layout unexpected");
         // Node programs may bind t7..t23 and any of s0..s15 (D3D11 binds 16 samplers and 53 views).
-        samplerCount=16;if(slots.size()<53)slots.resize(53);
+        samplerCount=16;if(slots.size()<54)slots.resize(54);
         std::vector<D3D12_ROOT_PARAMETER> params;for(const auto& c:cbuffers){D3D12_ROOT_PARAMETER p{};p.ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;p.Descriptor={c.first,0};p.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;params.push_back(p);}
         const D3D12_DESCRIPTOR_RANGE srvRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,UINT(slots.size()),0,0,0},samplerRange{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,samplerCount,0,0,0};
         D3D12_ROOT_PARAMETER table{};table.ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;table.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;table.DescriptorTable={1,&srvRange};srvRoot=UINT(params.size());params.push_back(table);
@@ -1174,7 +1177,7 @@ public:
         if(value.postProcess)for(const auto* row:{&value.postProcess->grade,&value.postProcess->filter,&value.postProcess->effects,&value.postProcess->vignette,&value.postProcess->vignetteColor,&value.postProcess->balance,&value.postProcess->lift,&value.postProcess->gamma,&value.postProcess->gain,&value.postProcess->lens,&value.postProcess->bokeh,&value.postProcess->focus,&value.postProcess->occlusion,&value.postProcess->lookup,&value.postProcess->camera,&value.postProcess->exposure,&value.postProcess->adapt})if(!SceneRenderer::finite(*row))throw std::runtime_error("Post-process non-finite value");
         if(value.postProcess&&value.postProcess->lookup[1]>0&&(!postLookup||value.postProcess->lookup[1]!=float(postLookup->height)))throw std::runtime_error("Post lookup size mismatch");
         if(!SceneRenderer::finite(value.viewProjection)||!SceneRenderer::finite(value.clear)||!SceneRenderer::finite(value.viewport)||!std::isfinite(value.exposure))throw std::runtime_error("Scene frame invalid");
-        frame=value;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
+        frame=value;frame.fogRange[2]=frame.fogRange[3]=0;fogVolume=nullptr;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
         gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
         gpu.list->ClearRenderTargetView(color.rtv,frame.clear.data(),0,nullptr);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);tilesActive=false;uploadFrame();
         // Overlay camera view (Unity camera stack): draws over the views composed so far instead of the clear color.
@@ -1196,6 +1199,19 @@ public:
         cullLights(frame.viewport[2]>0?frame.viewport:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)});
         if(value.viewportClear){if(!background.count)background=createMesh({{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}},{0,1,2,0,2,3});SceneMaterial fill;fill.color=*value.viewportClear;fill.unlit=true;fill.toneMapped=false;fill.depthTest=fill.depthWrite=false;const auto vp=frame.viewProjection;frame.viewProjection=identity;draw(background,identity,identity,fill);frame.viewProjection=vp;}
     }
+    // Volumetric fog of this view, after its shadow maps and before its draws; nullptr turns it off. clearSky: no sky is
+    // drawn, so the fog also goes over the clear colour.
+    void prepareVolumetricFog(const VolumetricFogSettings* settings,bool clearSky){
+        fogVolume=nullptr;frame.fogRange[2]=frame.fogRange[3]=0;if(!settings){if(volumetric.report.active||volumetric.report.reason!="off")volumetric.clear(gpu);return;}
+        record();if(uploaded!=gpu.submitted())uploadFrame();if(shadowImage.value.p)gpu.transition(shadowImage,readable);
+        const auto area=frame.viewport[2]>0&&frame.viewport[3]>0?frame.viewport:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};Matrix plane=identity;
+        fogVolume=volumetric.render(gpu,SceneRenderer::shader,activeCamera,frame,*settings,area,lights,lightData,shadowView,shadowDataView,&plane);if(!fogVolume)return;
+        frame.fogRange[2]=settings->distance;frame.fogRange[3]=settings->global?1.f:0.f;
+        if(!clearSky||cameraOverlay)return;
+        SceneMaterial fill;fill.sky=true;fill.unlit=true;fill.toneMapped=false;fill.depthTest=fill.depthWrite=false;fill.doubleSided=true;fill.skyTop=frame.clear;if(frame.viewportClear)fill.skyTop=*frame.viewportClear;else for(std::size_t i=0;i<3;i++)fill.skyTop[i]=frame.clear[i]<=.04045f?frame.clear[i]/12.92f:std::pow((frame.clear[i]+.055f)/1.055f,2.4f);
+        fill.skyHorizon=fill.skyTop;if(!background.count)background=createMesh({{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}},{0,1,2,0,2,3});draw(background,plane,identity,fill);
+    }
+    const VolumetricFog::Report& volumetricFogReport()const{return volumetric.report;}
     void draw(const Mesh& mesh,const Matrix& world,const Matrix& normal,const SceneMaterial& material={},const std::array<const Texture*,6>& maps={},const std::array<std::uint32_t,6>& sampling={},std::uint32_t first=0,std::uint32_t count=0,const Program* program=nullptr,const std::vector<const Texture*>& programMaps={},const std::vector<std::uint32_t>& programSampling={},const Instances* instances=nullptr,const Deformation* deformation=nullptr,const Bindings2D* twoD=nullptr,const std::array<ProbeBinding,2>* probeBindings=nullptr,const Matrix* previousWorld=nullptr,float motionFlag=0,const Texture* lightmap=nullptr,bool globalProbes=false){record();
         if((previousWorld&&!SceneRenderer::finite(*previousWorld))||!std::isfinite(motionFlag)||(motionFlag!=-1&&motionFlag!=0&&motionFlag!=1&&motionFlag!=2))throw std::runtime_error("Object motion input invalid");
         if(lightmap&&!mesh.uv1.value.p)throw std::runtime_error("Baked lightmap texture or UV1 invalid");
@@ -1246,6 +1262,7 @@ public:
         if(twoD){for(UINT i=0;i<8;i++)if(twoD->maps[i]){gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(31+i),twoD->maps[i]->srv,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);}}
         if(tilesActive&&activeShadow<0&&!activeProbe&&!active2D){mask|=8192u;structured(srvs,48,tileBits,4,UINT(tileBits.size/4));}
         if(activeProbe)mask|=2048u;
+        if(fogVolume&&activeShadow<0&&!activeProbe&&!active2D)gpu.device->CreateShaderResourceView(fogVolume,nullptr,srvs.cpuAt(53));
         const auto copy=[&](UINT slot,D3D12_CPU_DESCRIPTOR_HANDLE h){gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(slot),h,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);};
         for(UINT i=0;i<2;i++)if(bound[i]){copy(39+i,bound[i]->view);copy(41+i,bound[i]->irradiance);copy(43,brdfView);}
         if(sky){copy(46,skyProbe.view);copy(47,skyProbe.irradiance);copy(43,brdfView);}
