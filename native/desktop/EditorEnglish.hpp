@@ -11,6 +11,10 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
     static const std::unordered_map<std::wstring,std::wstring> words{
         // menu bar
         {L"파일",L"File"},{L"편집",L"Edit"},{L"장면",L"Scene"},{L"보기",L"View"},{L"빌드",L"Build"},{L"도움말",L"Help"},
+        // project tools window
+        {L"자동 테스트",L"Tests"},{L"플러그인",L"Plugins"},{L"편집기 스크립트",L"Editor Scripts"},{L"결과",L"Result"},{L"시간",L"Time"},{L"상태",L"State"},{L"버전",L"Version"},{L"통과",L"Passed"},{L"실패",L"Failed"},{L"오류",L"Error"},{L"실행 중",L"Running"},{L"완료",L"Done"},{L"취소함",L"Canceled"},
+        {L"사용 중",L"Active"},{L"꺼짐",L"Off"},{L"신뢰 필요",L"Needs Trust"},{L"코드 바뀜",L"Code Changed"},{L"모두 실행",L"Run All"},{L"선택 실행",L"Run Selected"},{L"중지",L"Stop"},{L"켜기",L"On"},{L"신뢰…",L"Trust…"},{L"신뢰 해제",L"Remove Trust"},{L"폴더",L"Folder"},{L"실행",L"Run"},{L"코드 신뢰",L"Trust Code"},
+        {L"이 코드는 이 PC에서 편집기와 같은 권한으로 실행돼요. 만든 사람을 믿을 때만 신뢰하세요. 신뢰할까요?",L"This code runs on this PC with the same rights as the editor. Trust it only if you trust its author. Trust this code?"},
         // help
         {L"시작하기",L"Getting Started"},{L"단축키 목록",L"Keyboard Shortcuts"},{L"단축키 지정…",L"Assign Shortcut…"},{L"지정한 단축키 모두 지우기",L"Clear Custom Shortcuts"},{L"HBEngine 정보",L"About HBEngine"},
         // file

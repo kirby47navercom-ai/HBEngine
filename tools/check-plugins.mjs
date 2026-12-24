@@ -1,5 +1,6 @@
 // Project plugins: nothing of a received project runs before the person's decision, the decision ends when code changes and
 // cannot come from an AI client; approved nodes, components, content and C++ work; broken ones are skipped with a reason.
+// --package also builds a Windows game (needs the desktop build) and runs it hidden, with a profile that approved nothing.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -17,8 +18,8 @@ try{
 appendFileSync(${JSON.stringify(ran)},'x');
 export const feature={title:'Spin tools',ai:'Spins objects.',nodes:[action('Spin.turn','Turn','돌리기','회전',[input('degrees','각도','float',30)],[pin('total','합계','float')],'Turns this object by degrees around Y.'),event('Spin.onTurned','On Turned','돌았을 때','회전',[pin('total','합계','float')],'Fires after every Turn.')],
 components:{'Spin.Spinner':{label:'Spinner',group:'회전',icon:'physics',ai:'Turns by itself, degrees per second.',properties:{enabled:enabled(),speed:field('초당 각도','number',90)}}}};`;
-  const runtime=`export const runtime={id:'Spin',create({hooks}){const totals=new Map();return {
-services:{async 'Spin.turn'({degrees},{binding,vm}){const o=vm.object(binding.self),total=(totals.get(o.id)||0)+degrees;totals.set(o.id,total);o.rotation=[o.rotation[0],o.rotation[1]+degrees,o.rotation[2]];hooks.update?.(o);await vm.emit(binding,'Spin.onTurned',{total});return {total};}},
+  const runtime=`import {appendFileSync} from 'node:fs';export const runtime={id:'Spin',create({hooks}){const totals=new Map();return {
+services:{async 'Spin.turn'({degrees},{binding,vm}){appendFileSync(${JSON.stringify(ran)},'t');const o=vm.object(binding.self),total=(totals.get(o.id)||0)+degrees;totals.set(o.id,total);o.rotation=[o.rotation[0],o.rotation[1]+degrees,o.rotation[2]];hooks.update?.(o);await vm.emit(binding,'Spin.onTurned',{total});return {total};}},
 step(vm,delta){for(const o of vm.objects){const c=o.components?.find(c=>c.type==='Spin.Spinner');if(c&&c.properties?.enabled!==false){o.position=[o.position[0]+(c.properties?.speed??90)*delta,o.position[1],o.position[2]];hooks.update?.(o);}}}};}};`;
   const {createAsset}=await import('../prototype/asset-documents.js'),level=JSON.parse(await fs.readFile(path.join(record.root,record.manifest.startupScene),'utf8'));
   await put('Spin',{'plugin.json':manifest('Spin'),'feature.js':feature,'runtime.js':runtime,'Content/M_Plug.hbmaterial.json':createAsset('material','M_Plug'),'Source/Plug.h':'#pragma once\nstruct Plug{};\n'});
@@ -65,6 +66,13 @@ step(vm,delta){for(const o of vm.objects){const c=o.components?.find(c=>c.type==
   const pack=path.join(work,'pack');for(const plugin of built.plugins)for(const [file,data] of plugin.files){const full=path.join(pack,'Plugins',plugin.name,file);await fs.mkdir(path.dirname(full),{recursive:true});await fs.writeFile(full,data);}
   const {stdout}=await promisify(execFile)(process.execPath,['--input-type=module','-e',`const {activatePlugins}=await import(${JSON.stringify(new URL('./project-plugins.mjs',import.meta.url).href)});await activatePlugins({root:${JSON.stringify(pack)},project:{},manifest:{plugins:[{name:'Spin',directory:'Plugins/Spin'}]}});const {createFeatureRuntime}=await import(${JSON.stringify(new URL('../prototype/features/runtime.js',import.meta.url).href)});console.log(createFeatureRuntime({hooks:{}}).has('Spin.turn'));`],{env:{...process.env,HB_USER_DATA_DIR:path.join(work,'none')},windowsHide:true});assert.match(stdout,/true/);
 
+  if(process.argv.includes('--package')){
+    const {buildGame}=await import('./build-game.mjs'),turns=async()=>(await fs.readFile(ran,'utf8')).split('t').length-1,count=await turns(),{defaultBuildProfile}=await import('../prototype/build-profile.js');
+    const game=await buildGame(fresh,{...defaultBuildProfile(fresh.manifest),configuration:'release',width:640,height:360,framePacing:'fixed'}),report=path.join(work,'report.json');
+    await promisify(execFile)(game.executable,['--hidden','--silent','--frames','60','--report',report],{windowsHide:true,env:{...process.env,HB_USER_DATA_DIR:path.join(work,'none'),HB_NATIVE_TEST_STATE:path.join(work,'State')},timeout:60000});
+    assert.equal(await turns(),count+1,'the packaged game ran the plugin node once');
+  }
+
   // Off, then changed code: data stays valid and unchanged, running says why, and the old approval no longer counts.
   const before=await fs.readFile(path.join(record.root,'Assets/Blueprints/BP_Spin.hbblueprint.json'),'utf8');await call('plugin.setEnabled',{name:'Spin',enabled:false});
   assert.ok(!catalog.some(n=>n.key==='Spin.turn')&&validBlueprint(JSON.parse(before)),'missing plugin keeps the graph valid');const graph=await call('ai.graphRead',{path:'Assets/Blueprints/BP_Spin.hbblueprint.json'});assert.equal(graph.connections.length,4,JSON.stringify(graph));
@@ -73,5 +81,5 @@ step(vm,delta){for(const o of vm.objects){const c=o.components?.find(c=>c.type==
   const count=await marks();await put('Spin',{'runtime.js':runtime+'\n// changed'});rows=Object.fromEntries((await call('plugin.setEnabled',{name:'Spin',enabled:true})).plugins.map(p=>[p.name,p]));assert.equal(rows.Spin.state,'changed');assert.ok(!catalog.some(n=>n.key==='Spin.turn'));assert.equal(await marks(),count);
   // A copy of the project elsewhere (someone else's project folder) starts without approval.
   await fs.cp(record.root,path.join(work,'Received'),{recursive:true});await call('project.open',{file:path.join(work,'Received','Plugged.hbproject')});assert.equal((await states()).Spin.state,'untrusted');
-  console.log(JSON.stringify({passed:true,plugins:7}));
+  console.log(JSON.stringify({passed:true,plugins:7,packagedGame:process.argv.includes('--package')}));
 }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
