@@ -5,6 +5,7 @@ import {evaluateCore,blueprintPure} from './core-preview.js';
 import {libraryByKey} from './library-spec.js';
 import {nativeMember,nativeTargetPin} from './native-model.js';
 import {cloneNativeValue} from './native-transport.js';
+import {featureNodes,watchPluginFeatures} from './features/index.js';
 
 let plans=new WeakMap(),chains=new WeakMap();const clone=cloneNativeValue;
 // A hot reload changes the C++ declarations these plans were made from.
@@ -35,6 +36,7 @@ export function nativeTickBlock(binding,plan,delta,eventArgs){
 // Ordered native chains also occur inside input/collision/custom events and BP
 // functions. Stop before any data read that can observe an earlier native write.
 const entries=new Set([...catalog.filter(s=>s.kind==='event').map(s=>s.key),'functionInput','macroInput']);
+watchPluginFeatures((added,removed)=>{for(const n of featureNodes(removed))entries.delete(n.key);for(const n of featureNodes(added))if(n.kind==='event')entries.add(n.key);});
 export function nativeChainPlan(root,g,start){
   if(!chains.has(g))chains.set(g,new Map());const cache=chains.get(g);if(cache.has(start.id))return cache.get(start.id);
   const jobs=[],visited=new Set();let node=start;

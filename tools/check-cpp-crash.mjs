@@ -1,6 +1,8 @@
 // C++ crashes name the function, file and line of the project's own source; compile errors and warnings are structured.
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';
-import {retainTestEvidence,pruneTestArtifacts} from './test-artifacts.mjs';import {parseNativeDiagnostics} from './native-diagnostics.mjs';
+import {retainTestEvidence,pruneTestArtifacts} from './test-artifacts.mjs';import {parseNativeDiagnostics,nativeSourceName} from './native-diagnostics.mjs';import {nativeLineDirective} from './native-project.mjs';
+// Plugin C++ lives in another folder than its project path: the debugger needs the real one, messages the project one.
+assert.equal(nativeLineDirective('C:/G','Source/Plugins/Spin/A.cpp'),'#line 1 "C:/G/Plugins/Spin/Source/A.cpp"\n');assert.deepEqual(nativeSourceName('C:\\G\\Plugins\\Spin\\Source\\A.cpp','C:/G'),{file:'Source/Plugins/Spin/A.cpp',project:true});
 await fs.mkdir('native/build',{recursive:true});
 const work=await fs.mkdtemp(path.resolve('native/build/cpp-crash-')),project=path.join(work,'내 게임');process.env.HB_USER_DATA_DIR=path.join(work,'user');retainTestEvidence(work);
 const {NativeHost}=await import('./native-host.mjs'),host=new NativeHost();

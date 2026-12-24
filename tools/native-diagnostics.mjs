@@ -8,7 +8,7 @@ const slash=text=>text.replaceAll('\\','/').replace(/\/{2,}/g,'/');
 // Project files come back as "Source/Door.cpp"; engine headers and generated code keep a short outside name.
 export function nativeSourceName(file,sourceRoot=''){
   const name=slash(file),root=sourceRoot&&slash(sourceRoot).replace(/\/$/,'')+'/';
-  if(root&&name.toLowerCase().startsWith(root.toLowerCase()))return {file:name.slice(root.length),project:true};
+  if(root&&name.toLowerCase().startsWith(root.toLowerCase()))return {file:name.slice(root.length).replace(/^Plugins\/([^/]+)\/Source\//,'Source/Plugins/$1/'),project:true};
   const copied=/(?:^|\/)(?:compile-[^/]+|scan-[^/]+)\/(Source\/.*)$/.exec(name);if(copied)return {file:copied[1],project:true};
   if(/^Source\//.test(name))return {file:name,project:true};
   return {file:name.replace(/^.*\/(HBEngine\/[^/]+)$/,'$1').replace(/^.*\/(compile-[^/]+)\//,''),project:false};

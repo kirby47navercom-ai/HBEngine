@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {readProjectManifest} from './project-manifest.mjs';
-import {readNativeFiles} from './native-project.mjs';
+import {readNativeFiles,nativeDiskPath} from './native-project.mjs';
+import {activatePlugins} from './project-plugins.mjs';
 import {projectText} from './project-bytes.mjs';
 import {canonicalNativeText} from '../prototype/native-model.js';
 import {playLinkDirectory,moduleSlug} from './native-play-link.mjs';
@@ -18,7 +19,7 @@ export async function cppModules(project,files){
 }
 // Same build and cache as Play, so a following Play starts at once. overlay: unsaved editor documents.
 export async function compileProjectCpp({file,overlay},{signal,host}={}){
-  const started=performance.now(),{project}=await readProjectManifest(path.resolve(file));if(overlay)(await import('./mcp-play.mjs')).overlayProject(project,overlay);
+  const started=performance.now(),opened=await readProjectManifest(path.resolve(file)),{project}=opened;await activatePlugins(opened);if(overlay)(await import('./mcp-play.mjs')).overlayProject(project,overlay);
   const files=await readNativeFiles(project),modules=await cppModules(project,files),errors=[],warnings=[],built=[];
   if(!modules.length)return {ok:true,modules:[],errors,warnings,message:files.length?'HB_CLASS가 있는 .h와 같은 이름의 .cpp가 없어 컴파일할 모듈이 없어요.':'프로젝트에 C++ 파일이 없어요.'};
   const [{NativeHost},{nativeSources}]=await Promise.all([import('./native-host.mjs'),import('./native-source.mjs')]),own=host||new NativeHost(),sourceRoot=project.root,content=name=>canonicalNativeText(files.find(row=>row.path===name).content);
@@ -43,9 +44,9 @@ export async function installedDebuggers(compiler){
 // Files belong to the engine's profile, never to the project: a person's own .vscode folder stays theirs and VS Code
 // still reads it, because the workspace opens the project folder.
 export async function writeCppDebugWorkspace({file,profile}){
-  const {project,manifest}=await readProjectManifest(path.resolve(file)),{nativeCompiler}=await import('./native-host.mjs'),{jsonInclude}=await import('./prepare-native.mjs');
-  const files=await readNativeFiles(project),modules=await cppModules(project,files),directory=playLinkDirectory(profile,file),folder=path.dirname(path.resolve(file)),debuggers=await installedDebuggers(nativeCompiler);
-  const includes=[path.join(root,'native/include'),path.resolve(root,jsonInclude),...new Set(['Source',...files.map(row=>path.posix.dirname(row.path))])].map(dir=>slash(path.isAbsolute(dir)?dir:path.join(folder,dir)));
+  const opened=await readProjectManifest(path.resolve(file)),{project,manifest}=opened,{nativeCompiler}=await import('./native-host.mjs'),{jsonInclude}=await import('./prepare-native.mjs');
+  await activatePlugins(opened);const files=await readNativeFiles(project),modules=await cppModules(project,files),directory=playLinkDirectory(profile,file),folder=path.dirname(path.resolve(file)),debuggers=await installedDebuggers(nativeCompiler);
+  const includes=[path.join(root,'native/include'),path.resolve(root,jsonInclude),...new Set(['Source',...files.map(row=>path.posix.dirname(nativeDiskPath(row.path)))])].map(dir=>slash(path.isAbsolute(dir)?dir:path.join(folder,dir)));
   const rows=modules.map(entry=>({...entry,slug:moduleSlug(entry.headerPath)})),label=row=>path.posix.basename(row.headerPath).replace(/\.[^.]+$/,''),attach=(row,suffix)=>slash(path.join(directory,'attach-'+row.slug+suffix)),task=row=>'HBEngine: '+label(row)+' 플레이 기다리기',name=row=>'HBEngine C++: '+label(row);
   const node=existsSync(path.join(root,'runtime/node.exe'))?path.join(root,'runtime/node.exe'):process.execPath,gdb=debuggers.gdb&&!debuggers.codeLLDB;
   const configurations=rows.map(row=>gdb

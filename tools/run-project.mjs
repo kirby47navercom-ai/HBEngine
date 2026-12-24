@@ -14,6 +14,7 @@ import {pathToFileURL} from 'node:url';
 import * as THREE from 'three';
 import {DebugDraw} from '../prototype/debug-draw.js';
 import {readProjectManifest} from './project-manifest.mjs';
+import {activatePlugins} from './project-plugins.mjs';
 import {NativeHost} from './native-host.mjs';
 import {readNativeFiles} from './native-project.mjs';
 import {nativeDiagnosticText} from './native-diagnostics.mjs';
@@ -41,7 +42,8 @@ function versionedMap(map){map.hbVersion=0;for(const name of ['set','delete','cl
 export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inputs=[],onFrame,nativeDefaults={},preserveInputOnTravel=true,saveDirectory,storage:storageAdapter,interactive=false,viewportSize,onLog,onWindow,onRumble,onLoading,beforeFrame,beforeWorldStop,debugBreakpoint,presentation:display,openProject=readProjectManifest,nativeHost,lazyPhysics=true,captureState=true,profile=false,developerRun=true}={}){
   if(typeof interactive!=='boolean'||!Number.isInteger(frames)||frames<0||frames>36000||!Number.isFinite(delta)||delta<=0||delta>1||!Array.isArray(inputs)||inputs.length>10000||inputs.some(input=>!Number.isInteger(input.frame)||input.frame<0||input.frame>=frames||!validInputPacket(input)))throw Error('실행 프레임·시간·입력 시나리오를 확인하세요.');
   if(typeof lazyPhysics!=='boolean'||typeof captureState!=='boolean'||typeof profile!=='boolean')throw Error('실행 메모리 옵션을 확인하세요.');
-  const {project,manifest}=await openProject(path.resolve(file)),readText=async name=>projectText(project,name),readAsset=async name=>JSON.parse(await readText(name));let nativeFiles;
+  const opened=await openProject(path.resolve(file)),{project,manifest}=opened,readText=async name=>projectText(project,name),readAsset=async name=>JSON.parse(await readText(name));let nativeFiles;
+  await activatePlugins(opened,message=>onLog?.(message));
   const sourceRoot=developerRun?project.root||path.dirname(path.resolve(file)):undefined;
   const game=new RuntimeGame(),host=nativeHost||new NativeHost(),world=new THREE.Scene(),meshes=versionedMap(new Map()),models=new Map(),logs=[],windowRequests=[],debugDraw=new DebugDraw(),visualEvents=[],savedGames=new Map(),sceneHistory=[];let quitRequested=false,vm,services,objects,prepared,builds,currentScene=scenePath||manifest.startupScene,uniqueBuilds=[],frame=0,fallback,carriedInput,presentation,failure,allowLocalHttp=false;
   const frameProfiles=[],startupNative=profile?{calls:0,functionCalls:0,rpcCalls:0,wallMs:0}:null;let nativeFrameProfile=startupNative;
