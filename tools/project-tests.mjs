@@ -21,12 +21,13 @@ export async function listTests(project){
 async function runOne(source,row,signal){
   const began=performance.now(),done=result=>({test:row.path,name:row.name,...result,durationMs:Math.round(performance.now()-began)});
   if(row.error)return done({ok:false,message:'테스트 에셋을 읽지 못했어요: '+row.error});
-  const {scene,blueprint,seconds,inputs,timeoutSeconds,passAtEnd}=row.data;let run;
-  try{run=await playTest(source,{seconds,inputs,scene:scene||undefined,timeoutSeconds,test:{blueprint},watch:[]},signal);}catch(error){if(signal?.aborted)throw error;return done({ok:false,message:error.message});}
+  const {scene,blueprint,seconds,inputs,steps,timeoutSeconds,passAtEnd}=row.data;let run;
+  try{run=await playTest(source,{seconds,inputs,steps,scene:scene||undefined,timeoutSeconds,test:{blueprint},watch:[]},signal);}catch(error){if(signal?.aborted)throw error;return done({ok:false,message:error.message});}
   const {checks=0,finished=false,failures=[],message}=run.test||{},base={seconds:run.seconds,checks,...(run.logs?.length?{logs:run.logs.slice(-50)}:{})};
   if(run.error){const {message:text,...where}=run.error;return done({ok:false,message:'실행 오류: '+text,...(where.node?{at:where}:{}),failures,...base,...(run.engineOutput?{engineOutput:run.engineOutput}:{})});}
   if(failures.length){const {message:text,seconds:at,...where}=failures[0];return done({ok:false,message:text+(failures.length>1?' (외 '+(failures.length-1)+'건)':''),...(where.node?{at:where}:{}),failures,...base});}
-  if(!finished&&!passAtEnd)return done({ok:false,message:(run.stoppedBy?'게임이 먼저 끝나':seconds+'초 안에')+' Finish Test 노드에 닿지 않았어요. 시간을 늘리거나, 오류 없이 끝까지 도는지만 볼 때는 passAtEnd를 켜세요.',...base});
+  const stuck=run.steps?.find(step=>!step.ok);if(stuck&&!finished)return done({ok:false,message:(stuck.step+1)+'번째 단계에서 멈췄어요. '+(stuck.message||''),...base});
+  if(!finished&&!passAtEnd)return done({ok:false,message:(run.stoppedBy?'게임이 먼저 끝나':steps&&!run.stepsLeft?'단계를 모두 마쳤지만':seconds+'초 안에')+' Finish Test 노드에 닿지 않았어요. 시간을 늘리거나, 오류 없이 끝까지 도는지만 볼 때는 passAtEnd를 켜세요.',...base});
   return done({ok:true,...(message?{message}:{}),...base});
 }
 // tests: names or paths; all when left out. onProgress({index,total,test}) before each, onResult(row) after each.

@@ -1918,7 +1918,9 @@ class NativeEditorShell {
             // Every other object property (material, colour, light, text, ...) stays editable like the original inspector.
             static const std::set<std::string> laidOut{"position","rotation","scale","name","visible","locked","components","kind","group","id","parent"};
             bool other=false;
-            for(std::size_t i=0;i<objectFields;++i)if(!laidOut.count(fields[i].at("key").get<std::string>())){if(!other){rows.push_back({{"kind","heading"},{"text","속성"}});other=true;}rows.push_back(single(int(i)));}
+            for(std::size_t i=0;i<objectFields;++i)if(!laidOut.count(fields[i].at("key").get<std::string>())){if(!other){rows.push_back({{"kind","heading"},{"text","속성"}});other=true;}auto row=single(int(i));
+                if(fields[i].contains("asset")){row["controls"].push_back({{"kind","button"},{"text","…"},{"i",fields.size()}});Json pick={{"key","__pickAsset"},{"label",""},{"action","pickAsset"},{"target",fields[i].at("key")},{"assetKind",fields[i].at("asset")},{"current",fields[i].at("control").value("value",std::string())},{"viaParts",Json::array()},{"control",{{"kind","button"},{"text","…"}}}};fields.push_back(std::move(pick));}
+                rows.push_back(std::move(row));}
             // Components (Unity inspector + Unreal "+ 추가"): each component inline with its properties and a remove button.
             rows.push_back({{"kind","heading"},{"text","컴포넌트"}});
             const auto action=[&](Json field,const char* text){field["control"]={{"kind","button"},{"text",text}};auto control=field.at("control");control["i"]=fields.size();fields.push_back(std::move(field));return control;};
@@ -4354,9 +4356,9 @@ class NativeEditorShell {
         case OpenProject:case NewProject:{
             std::string templateId;
             if(command==NewProject){
-                const auto choice=chooseMenu({L"2D",L"3D",L"2D 게임플레이",L"3D 게임플레이",L"2D 슈터",L"정원"});
+                const auto choice=chooseMenu({L"2D",L"3D",L"2D 게임플레이",L"3D 게임플레이",L"2D 슈터",L"정원",L"3D 예제 게임: 하늘 등대",L"2D 예제 게임: 별 토끼"});
                 if(!choice)return;
-                const std::array<std::string,6> templates={"2d","3d","gameplay2d","gameplay3d","shooter2d","garden"};
+                const std::array<std::string,8> templates={"2d","3d","gameplay2d","gameplay3d","shooter2d","garden","skylighthouse","starrabbit"};
                 templateId=templates.at(*choice);
             }
             captureSource();const auto target=pickFile(command==NewProject,L"HBEngine 프로젝트",L".hbproject",L"새 프로젝트.hbproject");

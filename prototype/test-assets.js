@@ -1,5 +1,6 @@
 // Automatic test of the user's game (.hbgametest.json, editor only: never packaged). A run opens `scene` (default: the
 // startup scene), adds one hidden object with the test `blueprint` when set, replays `inputs` and waits for Finish Test.
+// steps (optional, instead of inputs) use the steps of hbengine_play: walk to objects, press keys, wait.
 // inputs use the format of hbengine_play: {key:"D",at:0,until:1.5} or {click:[x,y],at:1} in game seconds.
 import {feature} from './features/testing.js';
 
@@ -15,6 +16,7 @@ export function testAssetError(data){
   if(typeof data.passAtEnd!=='boolean')return 'passAtEnd는 true 또는 false예요.';
   if(!Number.isFinite(data.timeoutSeconds)||data.timeoutSeconds<1||data.timeoutSeconds>600)return 'timeoutSeconds(실제 시간 제한)는 1~600초예요.';
   if(!Array.isArray(data.inputs)||data.inputs.length>500||data.inputs.some(row=>!row||typeof row!=='object'||Array.isArray(row)))return 'inputs는 500개 이하 목록이에요. 예: {"key":"D","at":0,"until":1.5}';
+  if(data.steps!==undefined&&(!Array.isArray(data.steps)||!data.steps.length||data.inputs.length))return 'steps는 할 일 목록이고 inputs와 함께 쓸 수 없어요. 예: [{"press":"Enter"},{"walk":"Coin"},{"wait":1}]';
   return '';
 }
 
