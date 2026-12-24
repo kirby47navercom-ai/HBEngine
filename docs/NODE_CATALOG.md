@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1086개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1092개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -52,9 +52,11 @@
 | 온라인|JSON | 2 | 0 |
 | 환경|안개 | 2 | 0 |
 | 렌더링|외곽선 | 2 | 0 |
+| 렌더링|레이 트레이싱 | 3 | 0 |
 | 게임플레이|로컬 플레이어 | 10 | 0 |
 | UI|메뉴 | 7 | 0 |
 | 테스트 | 6 | 0 |
+| 렌더링|업스케일 | 3 | 0 |
 | 이펙트 | 9 | 0 |
 | 영상 | 11 | 0 |
 | 환경|물 | 8 | 0 |
@@ -913,6 +915,14 @@
 | setOutline | Set Outline / 외곽선 켜기·끄기 | exec: exec, target: object, visible: bool, color: color, thickness: float, throughWalls: bool | then: exec | — | VM / 브라우저 서비스 |
 | getOutline | Get Outline / 외곽선 상태 | target: object | return: bool, color: color, thickness: float, throughWalls: bool, meshes: int | — | VM / 브라우저 서비스 |
 
+## 렌더링|레이 트레이싱
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| setRayTracing | Set Ray Tracing / 레이 트레이싱 설정 | exec: exec, reflections: bool, shadows: bool, globalIllumination: bool, maxDistance: float | then: exec | — | VM / 브라우저 서비스 |
+| resetRayTracing | Reset Ray Tracing / 레이 트레이싱 설정 되돌리기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| getRayTracing | Get Ray Tracing / 레이 트레이싱 상태 | — | supported: bool, active: bool, reason: string, reflections: bool, shadows: bool, globalIllumination: bool, milliseconds: float | — | VM / 브라우저 서비스 |
+
 ## 게임플레이|로컬 플레이어
 
 | ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
@@ -950,6 +960,14 @@
 | assertNearVector | Assert Near (Vector) / 가까운 위치인지 검사 | exec: exec, actual: vec3, expected: vec3, tolerance: float, message: string | then: exec | — | VM / 브라우저 서비스 |
 | finishTest | Finish Test / 테스트 끝내기 | exec: exec, message: string | then: exec | — | VM / 브라우저 서비스 |
 | failTest | Fail Test / 테스트 실패 | exec: exec, message: string | then: exec | — | VM / 브라우저 서비스 |
+
+## 렌더링|업스케일
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| setUpscaling | Set Upscaling / 업스케일 설정 | exec: exec, mode: string, temporal: bool | then: exec | — | VM / 브라우저 서비스 |
+| resetUpscaling | Reset Upscaling / 업스케일 설정 되돌리기 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| getUpscaling | Get Upscaling / 업스케일 상태 | — | mode: string, active: string, reason: string, renderWidth: int, renderHeight: int, outputWidth: int, outputHeight: int, milliseconds: float | — | VM / 브라우저 서비스 |
 
 ## 이펙트
 
