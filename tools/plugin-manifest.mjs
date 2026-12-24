@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {validProjectPath} from '../prototype/project-path.js';
 
+// EditorScripts is the approval name of the project's own editor scripts.
 export const pluginName=name=>typeof name==='string'&&/^[A-Za-z][A-Za-z0-9]{1,39}$/.test(name)&&name!=='EditorScripts';
 const semver=v=>typeof v==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v)?v.split('.').map(Number):null;
 // have satisfies need: same major version and not older.

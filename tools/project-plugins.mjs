@@ -18,6 +18,8 @@ import {setPluginRuntimes} from '../prototype/features/runtime.js';
 import {variableTypes} from '../prototype/blueprint-model.js';
 import {componentDefaults,validComponentProperties} from '../prototype/scene-components.js';
 
+// Editor scripts of the project (tools/editor-scripts.mjs): approved as one unit under this name.
+export const scriptsFolder='EditorScripts';
 // Tools started outside the editor use the profile of the editor (development or installed) that approved something last.
 export function trustDirectory(){
   if(process.env.HB_TRUST_DIR||process.env.HB_USER_DATA_DIR)return process.env.HB_TRUST_DIR||process.env.HB_USER_DATA_DIR;
@@ -158,8 +160,8 @@ export function pluginMethods({record}){
       return list();
     },
     'plugin.trust':async({name,hash,trusted})=>{
-      const {directory}=await find(name),{root}=record();if(trusted!==true){await writeTrust(root,name,null);return list();}
-      if((await codeSnapshot(directory,{skip:['Content']})).hash!==hash)throw Error('확인하는 동안 플러그인 코드가 바뀌었어요. 목록을 다시 보고 결정하세요.');
+      const {root}=record(),scripts=name===scriptsFolder,directory=scripts?path.join(root,scriptsFolder):(await find(name)).directory;if(trusted!==true){await writeTrust(root,name,null);return list();}
+      if((await codeSnapshot(directory,{skip:scripts?[]:['Content']})).hash!==hash)throw Error('확인하는 동안 코드가 바뀌었어요. 목록을 다시 보고 결정하세요.');
       await writeTrust(root,name,hash);return list();
     },
   };

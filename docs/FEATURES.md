@@ -38,3 +38,23 @@ Plugins/Spin/
 ### 신뢰
 
 플러그인 JavaScript는 엔진과 같은 권한으로 실행돼요. 그래서 프로젝트를 열기만 해서는 실행하지 않고, 사람이 편집기에서 플러그인마다 신뢰를 선택해야 해요. 결정은 프로젝트가 아니라 사용자 프로필(`plugin-trust.json`)에 프로젝트 위치·플러그인·코드 해시로 저장돼요. 코드(`Content` 밖의 모든 파일)가 바뀌거나 프로젝트를 다른 곳에서 열면 다시 물어요. AI 연결과 편집기 스크립트는 신뢰를 줄 수 없어요. 프로젝트의 C++(`Source/`)는 지금까지처럼 플레이·빌드를 누를 때만 컴파일하고, 플러그인의 C++는 신뢰한 뒤에만 포함해요.
+
+## 편집기 스크립트
+
+여러 에셋과 장면을 한 번에 고칠 때는 프로젝트의 `EditorScripts/*.mjs`를 써요. 첫 줄 주석이 목록에 보이는 이름이고, 플러그인의 `commands`도 같은 방식으로 실행돼요.
+
+```js
+// 모든 머테리얼 색 바꾸기
+export default async function(hb){
+  const {entries}=await hb.call('content.list',{folder:'Assets/Materials'});
+  for(const [i,file] of entries.entries()){
+    await hb.edit(file.path,data=>{data.surface.color=hb.args[0]||'#ffffff';});
+    hb.progress(i+1,entries.length,file.name);
+  }
+}
+```
+
+- `hb.call(명령,값)`은 편집기·MCP와 같은 명령이에요. `hb.read(경로)`는 저장하지 않은 편집까지 포함한 문서, `hb.edit(경로,함수)`는 문서 편집, `hb.log`와 `hb.progress`는 창에 보이는 기록과 진행이에요.
+- 한 번 실행한 편집은 문서마다 실행 취소 한 번으로 돌아가요. 편집기에서는 저장하지 않은 상태로 남고, 취소하거나 실패해도 그때까지의 편집은 실행 취소할 수 있어요.
+- 스크립트 폴더도 플러그인처럼 신뢰해야 실행되고, 폴더의 파일이 하나라도 바뀌면 다시 물어요. 프로젝트 열기·만들기와 신뢰 결정은 스크립트에서 할 수 없어요.
+- 명령줄: `node tools/run-editor-script.mjs <게임.hbproject> <이름 | 플러그인:명령> [인수 ...] [--json]`. 성공하면 저장하고 0, 스크립트 오류는 1, 시작하지 못하면 2로 끝나요.
