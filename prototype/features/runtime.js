@@ -2,7 +2,9 @@
 import {runtime as uiNavigation} from './ui-navigation-runtime.js';
 import {runtime as splitScreen} from './split-screen-runtime.js';
 import {runtime as outline} from './outline-runtime.js';
+import {runtime as http} from './http-runtime.js';
 export const runtimes=[
+  http,
   outline,
   splitScreen,
   uiNavigation,
