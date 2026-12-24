@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1092개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1147개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -48,10 +48,15 @@
 | 저장 | 8 | 3 |
 | 스플라인 | 14 | 0 |
 | 캐릭터 이동 | 6 | 0 |
+| 컨트롤 릭 | 8 | 0 |
+| 군중 | 19 | 0 |
 | 온라인|HTTP | 5 | 0 |
 | 온라인|JSON | 2 | 0 |
 | 환경|안개 | 2 | 0 |
 | 렌더링|외곽선 | 2 | 0 |
+| 물리|파괴 | 7 | 0 |
+| 물리|래그돌 | 10 | 0 |
+| 물리|부드러운 물체 | 5 | 0 |
 | 렌더링|레이 트레이싱 | 3 | 0 |
 | 게임플레이|로컬 플레이어 | 10 | 0 |
 | UI|메뉴 | 7 | 0 |
@@ -61,6 +66,7 @@
 | 영상 | 11 | 0 |
 | 환경|물 | 8 | 0 |
 | 환경|바람 | 2 | 0 |
+| 월드|파티션 | 6 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
 | 회전 | 9 | 9 |
@@ -884,6 +890,43 @@
 | isGrounded | Is On Ground / 땅에 닿음 | target: object | return: bool | — | VM / 브라우저 서비스 |
 | onLanded | On Landed / 착지 | — | then: exec, speed: float, height: float | — | VM 이벤트 진입점 |
 
+## 컨트롤 릭
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| rigSetPosition | Set Control Position / 컨트롤 위치 설정 | exec: exec, target: object, control: string, position: vec3, space: string | then: exec | — | VM / 브라우저 서비스 |
+| rigSetRotation | Set Control Rotation / 컨트롤 회전 설정 | exec: exec, target: object, control: string, rotation: vec3, space: string | then: exec | — | VM / 브라우저 서비스 |
+| rigSetNumber | Set Control Number / 컨트롤 숫자 설정 | exec: exec, target: object, control: string, value: float | then: exec | — | VM / 브라우저 서비스 |
+| rigReach | Reach Object / 오브젝트로 뻗기 | exec: exec, target: object, control: string, object: object, offset: vec3, rotate: bool, seconds: float | then: exec | — | VM / 브라우저 서비스 |
+| rigLookAt | Look At / 바라보기 | exec: exec, target: object, position: vec3, weight: float, seconds: float | then: exec | — | VM / 브라우저 서비스 |
+| rigClear | Clear Control / 컨트롤 해제 | exec: exec, target: object, control: string, seconds: float | then: exec | — | VM / 브라우저 서비스 |
+| rigGetControl | Get Control / 컨트롤 읽기 | target: object, control: string, space: string | position: vec3, rotation: vec3, value: float | — | VM / 브라우저 서비스 |
+| rigState | Get Rig State / 릭 상태 | target: object | running: bool, error: float, ms: float | — | VM / 브라우저 서비스 |
+
+## 군중
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| crowdSpawn | Spawn Crowd Members / 군중 더하기 | exec: exec, target: object, count: int, group: string, position: vec3, radius: float | then: exec, added: int | — | VM / 브라우저 서비스 |
+| crowdClear | Clear Crowd / 군중 비우기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| crowdGoal | Set Crowd Goal / 군중 목표 설정 | exec: exec, target: object, group: string, position: vec3 | then: exec | — | VM / 브라우저 서비스 |
+| crowdDanger | Add Crowd Danger / 군중 위험 추가 | exec: exec, target: object, position: vec3, radius: float, seconds: float | then: exec | — | VM / 브라우저 서비스 |
+| crowdSignal | Send Crowd Signal / 군중 신호 보내기 | exec: exec, target: object, name: string, seconds: float | then: exec | — | VM / 브라우저 서비스 |
+| crowdDamage | Damage Crowd in Radius / 군중 범위 피해 | exec: exec, target: object, position: vec3, radius: float, damage: float, push: float | then: exec, hit: int, downed: int | — | VM / 브라우저 서비스 |
+| crowdDamageMember | Damage Crowd Member / 군중 한 명 피해 | exec: exec, target: object, member: int, damage: float, push: vec3 | then: exec, downed: bool | — | VM / 브라우저 서비스 |
+| crowdPromote | Promote Crowd Member / 군중을 오브젝트로 바꾸기 | exec: exec, target: object, member: int, class: string | then: exec, actor: object | — | VM / 브라우저 서비스 |
+| crowdDemote | Return Actor to Crowd / 오브젝트를 군중으로 되돌리기 | exec: exec, target: object, actor: object | then: exec, member: int | — | VM / 브라우저 서비스 |
+| crowdRebuild | Rebuild Crowd / 군중 다시 만들기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| crowdNearest | Nearest Crowd Member / 가장 가까운 군중 | target: object, position: vec3, distance: float | found: bool, member: int, at: vec3, gap: float | — | VM / 브라우저 서비스 |
+| crowdWithin | Crowd Members in Radius / 반경 안의 군중 | target: object, position: vec3, radius: float | members: int[], count: int | — | VM / 브라우저 서비스 |
+| crowdRaycast | Crowd Raycast / 군중 광선 검사 | target: object, start: vec3, end: vec3 | hit: bool, member: int, at: vec3, normal: vec3 | — | VM / 브라우저 서비스 |
+| crowdMember | Get Crowd Member / 군중 한 명 정보 | target: object, member: int | exists: bool, position: vec3, yaw: float, speed: float, state: string, group: string, health: float, actor: object | — | VM / 브라우저 서비스 |
+| crowdState | Get Crowd State / 군중 상태 | target: object | members: int, moving: int, waiting: int, stuck: int, down: int, promoted: int, averageSpeed: float, stepMs: float, error: string | — | VM / 브라우저 서비스 |
+| onCrowdPromoted | On Crowd Member Promoted / 군중이 오브젝트가 됐을 때 | — | then: exec, member: int, actor: object | — | VM 이벤트 진입점 |
+| onCrowdDemoted | On Actor Returned to Crowd / 오브젝트가 군중이 됐을 때 | — | then: exec, member: int | — | VM 이벤트 진입점 |
+| onCrowdDown | On Crowd Member Down / 군중이 쓰러졌을 때 | — | then: exec, member: int, position: vec3 | — | VM 이벤트 진입점 |
+| onCrowdArrived | On Crowd Arrived / 군중이 도착했을 때 | — | then: exec, group: string | — | VM 이벤트 진입점 |
+
 ## 온라인|HTTP
 
 | ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
@@ -914,6 +957,43 @@
 | --- | --- | --- | --- | --- | --- |
 | setOutline | Set Outline / 외곽선 켜기·끄기 | exec: exec, target: object, visible: bool, color: color, thickness: float, throughWalls: bool | then: exec | — | VM / 브라우저 서비스 |
 | getOutline | Get Outline / 외곽선 상태 | target: object | return: bool, color: color, thickness: float, throughWalls: bool, meshes: int | — | VM / 브라우저 서비스 |
+
+## 물리|파괴
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| fractureDamage | Fracture Damage / 부수기 피해 | exec: exec, target: object, position: vec3, radius: float, damage: float, impulse: vec3 | then: exec, pieces: int | — | VM / 브라우저 서비스 |
+| fractureBreak | Break Apart / 모두 부수기 | exec: exec, target: object, position: vec3, speed: float | then: exec | — | VM / 브라우저 서비스 |
+| explosion | Explosion / 폭발 | exec: exec, position: vec3, radius: float, damage: float, speed: float | then: exec, count: int | — | VM / 브라우저 서비스 |
+| fractureReset | Repair Destructible / 파괴 되돌리기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| fractureState | Get Destruction State / 파괴 상태 | target: object | isBroken: bool, broken: float, standing: int, loose: int | — | VM / 브라우저 서비스 |
+| debrisBudget | Set Debris Budget / 파편 예산 | exec: exec, count: int | then: exec | — | VM / 브라우저 서비스 |
+| onFractured | On Fractured / 부서졌을 때 | — | then: exec, first: bool, pieces: int, broken: float, position: vec3, by: object | — | VM 이벤트 진입점 |
+
+## 물리|래그돌
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| ragdollStart | Start Ragdoll / 래그돌 시작 | exec: exec, target: object, bone: string, strength: float, balance: float | then: exec | — | VM / 브라우저 서비스 |
+| ragdollStop | Stop Ragdoll / 래그돌 끝내기 | exec: exec, target: object, getUp: bool, blendTime: float | then: exec | — | VM / 브라우저 서비스 |
+| ragdollHit | Ragdoll Hit Reaction / 래그돌 피격 반응 | exec: exec, target: object, bone: string, impulse: vec3, strength: float, duration: float | then: exec | — | VM / 브라우저 서비스 |
+| ragdollImpulse | Ragdoll Impulse / 래그돌 충격 | exec: exec, target: object, bone: string, impulse: vec3, position: vec3 | then: exec | — | VM / 브라우저 서비스 |
+| ragdollStrength | Set Ragdoll Strength / 래그돌 힘 바꾸기 | exec: exec, target: object, strength: float, balance: float | then: exec | — | VM / 브라우저 서비스 |
+| ragdollState | Get Ragdoll State / 래그돌 상태 | target: object | active: bool, state: string, settled: bool, faceUp: bool, position: vec3, speed: float | — | VM / 브라우저 서비스 |
+| ragdollBoneAt | Get Bone At Position / 위치의 뼈 | target: object, position: vec3 | return: string, kind: string | — | VM / 브라우저 서비스 |
+| ragdollBudget | Set Ragdoll Budget / 래그돌 예산 | exec: exec, count: int | then: exec | — | VM / 브라우저 서비스 |
+| onRagdollSettled | On Ragdoll Settled / 래그돌이 멈췄을 때 | — | then: exec, faceUp: bool | — | VM 이벤트 진입점 |
+| onRagdollGotUp | On Ragdoll Got Up / 래그돌에서 일어났을 때 | — | then: exec | — | VM 이벤트 진입점 |
+
+## 물리|부드러운 물체
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| softBodyPush | Push Soft Body / 부드러운 물체 밀기 | exec: exec, target: object, position: vec3, impulse: vec3, radius: float | then: exec | — | VM / 브라우저 서비스 |
+| softBodySet | Set Soft Body / 부드러운 물체 바꾸기 | exec: exec, target: object, stiffness: float, pressure: float | then: exec | — | VM / 브라우저 서비스 |
+| softBodyReset | Reset Soft Body / 부드러운 물체 되돌리기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| softBodyState | Get Soft Body State / 부드러운 물체 상태 | target: object | volume: float, size: vec3, center: vec3, sleeping: bool | — | VM / 브라우저 서비스 |
+| softBodyBudget | Set Soft Body Budget / 부드러운 물체 예산 | exec: exec, points: int | then: exec | — | VM / 브라우저 서비스 |
 
 ## 렌더링|레이 트레이싱
 
@@ -1018,6 +1098,17 @@
 | --- | --- | --- | --- | --- | --- |
 | windAt | Get Wind / 바람 | position: vec3 | return: vec3, speed: float | — | VM / 브라우저 서비스 |
 | setWind | Set Wind / 바람 바꾸기 | exec: exec, target: object, strength: float, gusts: float | then: exec | — | VM / 브라우저 서비스 |
+
+## 월드|파티션
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| onCellLoaded | On Cell Loaded / 셀을 불러왔을 때 | — | then: exec, cell: string, center: vec3, size: vec3 | — | VM 이벤트 진입점 |
+| onCellUnloaded | On Cell Unloaded / 셀을 내렸을 때 | — | then: exec, cell: string, center: vec3, size: vec3 | — | VM 이벤트 진입점 |
+| dataLayerSet | Set Data Layer / 데이터 레이어 켜기/끄기 | exec: exec, layer: string, loaded: bool | then: exec | — | VM / 브라우저 서비스 |
+| dataLayerLoaded | Data Layer Loaded / 데이터 레이어 상태 | layer: string | return: bool | — | VM / 브라우저 서비스 |
+| worldLoadedAt | World Loaded At / 이 위치를 불러왔는지 | position: vec3 | return: bool | — | VM / 브라우저 서비스 |
+| worldLoadAround | Load World Around / 이 위치 미리 불러오기 | exec: exec, position: vec3, radius: float | then: exec | — | VM / 브라우저 서비스 |
 
 ## 정수
 
