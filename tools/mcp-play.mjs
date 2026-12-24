@@ -19,6 +19,15 @@ export async function effectScene(source,path){
   return {...source,overlay:{...source.overlay,[source.startupScene]:JSON.stringify(scene)}};
 }
 
+
+// The model of a control rig several times in a row over a floor, each copy posed with its own control values.
+export async function rigScene(source,path,{model,size,center,poses}){
+  const [{createAsset},{createPlacedObject},{addSceneComponent}]=await Promise.all([import('../prototype/asset-documents.js'),import('../prototype/placement-catalog.js'),import('../prototype/scene-components.js')]);
+  const scene=createAsset('scene','Rig'),ground=createPlacedObject('plane',{id:'Ground'}),span=Math.max(size[0]*.75,size[2]*.6,size[1]*.55),wide=span*Math.max(0,poses.length-1),people=poses.map((controls,i)=>{const o=createPlacedObject('empty',{id:'Pose'+i});o.position=[i*span-wide/2,0,0];addSceneComponent(o,'MeshRenderer').properties.mesh=model;Object.assign(addSceneComponent(o,'ControlRig').properties,{rig:path,follow:false,controls});return o;});
+  ground.position=[0,-.08,0];ground.scale=[Math.max(6,wide+size[1]*4),1,Math.max(6,size[1]*4)];const sun=createPlacedObject('directionalLight',{id:'Sun'});sun.rotation=[-45,25,0];scene.objects=[...scene.objects,sun,ground,...people];const away=Math.max(size[1]*1.7,(wide+size[0]+size[2]*.5)*.55);
+  return {source:{...source,overlay:{...source.overlay,[source.startupScene]:JSON.stringify(scene)}},camera:{position:[away*(poses.length>1?.12:.35),center[1]+size[1]*.35,center[2]+away],target:[0,center[1],center[2]]}};
+}
+
 // [{key,at,until,value}] or [{click:[x,y],at}] in seconds → per-frame engine input packets.
 export function inputPackets(inputs=[],frames,size=[1280,720]){
   if(!Array.isArray(inputs)||inputs.length>500)throw Error('inputs는 500개 이하 목록이에요.');const packets=[];

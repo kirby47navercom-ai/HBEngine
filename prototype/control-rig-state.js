@@ -29,10 +29,10 @@ export class RigInstance{
   advance(state,delta){let live=false;for(const [name,row] of state.rows){if(row.weight!==row.goal){const step=row.rate*delta;row.weight=row.weight<row.goal?Math.min(row.goal,row.weight+step):Math.max(row.goal,row.weight-step);live=true;}if(row.goal===0&&row.weight===0){state.rows.delete(name);live=true;}if(row.follow||[...row.channels.values()].some(c=>c.space==='world'))live=true;}return live;}
   // rig.pose holds the incoming pose. Leaves the result there; false when nothing had to be done.
   run(delta,{follow=true,controls=null}={}){
-    const start=performance.now(),state=rigStateOf(this.object),rig=this.rig,moving=this.advance(state,delta),initial=controls&&Object.keys(controls).length?controls:null;
+    const start=performance.now(),state=rigStateOf(this.object),rig=this.rig,moving=this.advance(state,delta),initial=controls?.length?controls:null;
     this.debug.idle=follow&&this.transparent&&!state.rows.size&&!initial;if(this.debug.idle){this.debug.overrides=[];return false;}
     if(!follow&&!moving&&!this.moving&&this.solved===state.version&&this.initial===initial)return null;this.initial=initial;this.solved=state.version;
-    for(const c of rig.controls)rig.resetControl(c);if(follow)rig.invert();else rig.restPose();if(initial)for(const [name,v] of Object.entries(initial))if(rig.controlIndex.has(name))rig.set(name,v);
+    for(const c of rig.controls)rig.resetControl(c);if(follow)rig.invert();else rig.restPose();if(initial)for(const v of initial)if(rig.controlIndex.has(v?.name))rig.set(v.name,v);
     if(state.rows.size||this.moving){matrix.copy(this.world());inverse.copy(matrix).invert();rig.world=matrix;}
     this.debug.overrides=[];if(state.rows.size)for(const i of rig.order){const c=rig.controls[i],row=state.rows.get(c.name);if(!row)continue;const w=smooth(row.weight);this.debug.overrides.push(c.name);if(w<=0)continue;this.override(c,row,w);}
     rig.solve(delta);this.debug.error=rig.error;this.debug.ms+=(performance.now()-start-this.debug.ms)*.1;return true;

@@ -9,6 +9,7 @@ export const controlProperties=['position','rotation','scale','value'];
 export const controlTrack=(control,property,target='')=>({id:crypto.randomUUID(),name:control+' · '+property,type:'control',target,control,property,keys:[],clips:[]});
 export const controlTracks=(sequence,target)=>sequence.tracks.filter(t=>t.type==='control'&&(target===undefined||(t.target||'')===target));
 export function controlSequence(name,{length=1,fps=30,loop=false}={}){return {version:1,name,length,rate:1,fps,loop,restoreState:true,tracks:[]};}
+export const restValue=(rig,control,property)=>{const spec=rig.control(control).spec;return property==='value'?spec.type==='bool'?spec.value===true:Number(spec.value??0):rest[property];};
 const rest={position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]},near=(a,b,e)=>Array.isArray(a)?a.every((v,i)=>Math.abs(v-b[i])<=e):Math.abs(Number(a)-Number(b))<=e;
 // Poses rig from the sequence at a time. Controls without a track stay at rest.
 export class RigPlayback{
@@ -16,10 +17,10 @@ export class RigPlayback{
   apply(rig,time){for(const c of rig.controls)rig.resetControl(c);for(const track of this.tracks){if(!rig.controlIndex.has(track.control))continue;const value=this.sampler.sample(track,time,{discrete:typeof track.keys[0]?.value==='boolean'});if(value!==undefined)rig.set(track.control,{[track.property]:value});}return rig;}
 }
 export function poseRigAt(rig,playback,time,delta=0){rig.restPose();playback.apply(rig,time);return rig.solve(delta);}
-// Writes values at a time: {control:{position,rotation,scale,value}}. A new track also gets the rest value at 0 when
-// hold is on, so a control keyed late does not drag its value back to the start.
-export function keyControls(sequence,time,values,{interpolation='clampedAuto',target='',hold=false}={}){
-  const count=new Set();for(const [control,row] of Object.entries(values))for(const [property,value] of Object.entries(row)){if(!controlProperties.includes(property)||value===undefined)continue;let track=sequence.tracks.find(t=>t.type==='control'&&t.control===control&&t.property===property&&(t.target||'')===target);if(!track){track=controlTrack(control,property,target);sequence.tracks.push(track);if(hold&&time>1e-6&&rest[property])track.keys.push({time:0,value:[...rest[property]],interpolation});}
+// Writes values at a time: {control:{position,rotation,scale,value}}. A new track also gets a key at 0 with what
+// start(control,property) gives (the rest value), so a control keyed late does not hold that value from the beginning.
+export function keyControls(sequence,time,values,{interpolation='clampedAuto',target='',start}={}){
+  const count=new Set();for(const [control,row] of Object.entries(values))for(const [property,value] of Object.entries(row)){if(!controlProperties.includes(property)||value===undefined)continue;let track=sequence.tracks.find(t=>t.type==='control'&&t.control===control&&t.property===property&&(t.target||'')===target);if(!track){track=controlTrack(control,property,target);sequence.tracks.push(track);const from=time>1e-6?start?.(control,property):undefined;if(from!==undefined)track.keys.push({time:0,value:structuredClone(from),interpolation:typeof from==='boolean'?'step':interpolation});}
     const at=track.keys.findIndex(k=>Math.abs(k.time-time)<.5/(sequence.fps*2)),before=[...track.keys].reverse().find(k=>k.time<time-1e-6),v=property==='rotation'&&before?closestEuler(value,before.value):Array.isArray(value)?[...value]:value,key={time:at<0?time:track.keys[at].time,value:v,interpolation:typeof v==='boolean'?'step':interpolation};if(at<0)track.keys.push(key);else track.keys[at]={...track.keys[at],value:v};track.keys.sort((a,b)=>a.time-b.time);count.add(control);}
   return [...count];
 }
