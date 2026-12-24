@@ -17,9 +17,11 @@ import {feature as water} from './water.js';
 import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
 import {feature as vfx} from './vfx.js';
+import {feature as controlRig} from './control-rig.js';
 export const features=[
   spline,
   characterMovement,
+  controlRig,
   http,
   localFog,
   outline,
