@@ -12,7 +12,7 @@ export class WorldStandIns{
     for(const [key,row] of Object.entries(index.cells))this.cells.set(key,add(row,{name:key,block:null}));
     for(const [key,row] of Object.entries(index.blocks)){const block=add(row,{name:'block '+key,parts:row.cells.map(k=>this.cells.get(k)).filter(Boolean)});for(const c of block.parts)c.block=block;}
     this.tiles.sort((a,b)=>(b.parts?1:0)-(a.parts?1:0));// a block covers 16 cells: read those first
-    this.reach=range+index.cellSize*1.5;
+    this.reach=range+index.cellSize*.5;// how near a block is replaced by its cells: each cell shown costs draw work
   }
   // The stand-in of a cell is fully there (or does not exist): the real content may go.
   covers(key){const t=this.cells.get(key);return !t||t.failed||t.alpha>=1||!!t.block&&t.block.alpha>=1;}
@@ -36,7 +36,8 @@ export class WorldStandIns{
   async fetch(t){try{const data=await this.load(t.key);if(this.disposed)return;t.data=data;if(this.instant){this.make(t);t.alpha=t.wanted;this.show(t);}}
     catch(error){t.failed=true;this.error('먼 셀 메시를 읽지 못했어요: '+t.name+' · '+error.message);}}
   make(t){const d=t.data;t.data=null;const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(d.positions,3));g.setAttribute('normal',new BufferAttribute(d.normals,3));g.setAttribute('color',new BufferAttribute(d.colors,3));g.setIndex(new BufferAttribute(d.indices,1));
-      const mesh=t.mesh=new Mesh(g,this.material);mesh.name='HLOD '+t.name;mesh.position.fromArray(d.center);mesh.receiveShadow=true;mesh.castShadow=false;mesh.visible=false;this.world.add(mesh);}
+      const mesh=t.mesh=new Mesh(g,this.material);mesh.name='HLOD '+t.name;mesh.userData.hbStandIn=true;// dense and only roughly in place: never hides other objects
+    mesh.position.fromArray(d.center);mesh.updateMatrix();mesh.matrixAutoUpdate=false;mesh.receiveShadow=true;mesh.castShadow=false;mesh.visible=false;this.world.add(mesh);}
   show(t){const {mesh}=t;mesh.visible=t.alpha>0;const own=mesh.material!==this.material;if(t.alpha>0&&t.alpha<1){if(!own){mesh.material=this.material.clone();mesh.material.transparent=true;mesh.material.depthWrite=false;}mesh.material.opacity=t.alpha;}else if(own){mesh.material.dispose();mesh.material=this.material;}}
   release(t){t.mesh.removeFromParent();t.mesh.geometry.dispose();if(t.mesh.material!==this.material)t.mesh.material.dispose();t.mesh=null;t.alpha=0;}
   inspect(){const shown=this.tiles.filter(t=>t.alpha>0);return {cells:shown.filter(t=>!t.parts).length,blocks:shown.filter(t=>t.parts).length,fading:shown.filter(t=>t.alpha<1).length,triangles:shown.reduce((n,t)=>n+t.triangles,0),inMemory:this.tiles.filter(t=>t.mesh).length};}

@@ -15,7 +15,7 @@ export class SoftwareOcclusion {
   }
   // Candidate occluders: visible opaque, static-shaped, indexed meshes with few triangles (refreshed every refreshFrames).
   static candidate(node){
-    if(!node.isMesh||node.isSkinnedMesh||node.isInstancedMesh||node.morphTargetInfluences?.length||!node.visible||!node.frustumCulled)return false;
+    if(!node.isMesh||node.isSkinnedMesh||node.isInstancedMesh||node.morphTargetInfluences?.length||!node.visible||!node.frustumCulled||node.userData.hbStandIn)return false;
     const m=node.material;if(Array.isArray(m)||!m||m.transparent||m.alphaTest>0||m.opacity<1||m.side===THREE.BackSide||m.isShaderMaterial||m.isPointsMaterial||m.isLineBasicMaterial)return false;
     const g=node.geometry,position=g?.attributes?.position;if(!position||g.isInstancedBufferGeometry)return false;
     const triangles=(g.index?g.index.count:position.count)/3;return triangles>=2;
