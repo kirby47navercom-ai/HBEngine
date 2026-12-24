@@ -31,7 +31,9 @@ export const runtime={id:'ragdoll',create(host){
   function enforce(){const live=[...rows.values()].filter(r=>r.ragdoll?.full&&!r.ragdoll.frozen&&!r.ragdoll.pending&&!r.ragdoll.balance);if(live.length<=budget)return;
     // A body that just started falling is never stopped in mid-air: it gets two seconds first.
     const over=live.length-budget,ready=live.filter(r=>r.ragdoll.settled||r.ragdoll.age>2);ready.sort((a,b)=>(b.ragdoll.settled-a.ragdoll.settled)||a.order-b.order);for(const r of ready.slice(0,over))r.ragdoll.freeze();}
-  return {start,services:{
+  // For the network: undefined without a ragdoll, null while standing, settings while it lies or falls.
+  const fallen=o=>{const r=rows.get(o.id);return r?.object!==o||!r.ragdoll?null:r.ragdoll.full&&r.ragdoll.active?{strength:r.ragdoll.strength||0,balance:r.ragdoll.balance||0}:null;};
+  return {start,fallen:o=>o.components?.some(c=>c.type==='Ragdoll')?fallen(o):undefined,services:{
     async ragdollStart(a,{binding,vm}){const o=host.target(a,binding,vm);await start(vm,o,{bone:a.bone||'',strength:share(a.strength,'힘')||enabledComponent(o,'Ragdoll')?.strength||0,balance:share(a.balance,'균형')});},
     ragdollStop(a,{binding,vm}){const o=host.target(a,binding,vm);if(!Number.isFinite(a.blendTime)||a.blendTime<0||a.blendTime>10)throw Error('전환 시간은 0–10초로 적어 주세요.');rows.get(o.id)?.ragdoll?.stop({getUp:a.getUp!==false,blend:a.blendTime});},
     async ragdollHit(a,{binding,vm}){const o=host.target(a,binding,vm);if(!Number.isFinite(a.duration)||a.duration<=0||a.duration>60)throw Error('피격 반응 시간은 0초보다 길고 60초 이하로 적어 주세요.');const value=newtons(a.impulse),current=rows.get(o.id)?.ragdoll;if(current?.full&&!current.balance){current.impulse({bone:a.bone,value});return;}
@@ -49,7 +51,7 @@ export const runtime={id:'ragdoll',create(host){
       if(row?.object!==o){rows.set(o.id,row={object:o,ragdoll:null});const p=enabledComponent(o,'Ragdoll');if(!p)continue;
         // Bodies are made ready at the start, so a broken asset or a model without bones is known before the first fall.
         try{const ragdoll=await prepare(vm,o);publish(o,ragdoll.snapshot());if(p.startOnPlay)await start(vm,o,{strength:p.strength});}catch(error){publish(o,{state:'off',error:error.message});console.error('래그돌: '+error.message);}}
-      const dead=!!healthOf(o)&&!!o.healthState?.dead;if(dead&&!row.dead&&row.ragdoll&&enabledComponent(o,'Ragdoll')?.startOnDeath)await start(vm,o,{strength:0});if(!dead&&row.dead&&row.ragdoll?.full)row.ragdoll.stop({getUp:true});row.dead=dead;
+      const dead=!!healthOf(o)&&!!o.healthState?.dead;if(dead&&!row.dead&&row.ragdoll&&!row.ragdoll.active&&enabledComponent(o,'Ragdoll')?.startOnDeath)await start(vm,o,{strength:0});if(!dead&&row.dead&&row.ragdoll?.full)row.ragdoll.stop({getUp:true});row.dead=dead;
       row.ragdoll?.restore();}
   },
   async pose(vm,delta){for(const row of rows.values())if(row.ragdoll?.active)row.ragdoll.prepare(delta);enforce();},

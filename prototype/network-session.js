@@ -48,7 +48,7 @@ export class NetworkSession{
       if(this.generation!==generation)return;this.count(message,false);
       try{
         if(!bytes.take(message.length)||reliable&&!talk.take())return refuse('flood');
-        if(!reliable||message[0]===MESSAGE.command){if(!player||message[0]!==MESSAGE.command)throw Error('kind');if(commands.take()&&this.world){const reader=new ByteReader(message);reader.u8();this.world.command(player,reader);}return;}
+        if(!reliable||message[0]===MESSAGE.command){if(message[0]!==MESSAGE.command)throw Error('kind');/* datagrams can overtake the hello */if(player&&commands.take()&&this.world){const reader=new ByteReader(message);reader.u8();this.world.command(player,reader);}return;}
         if(message[0]!==MESSAGE.control||message.length>32768)throw Error('kind');const packet=JSON.parse(decoder.decode(message.subarray(1)));
         if(!player){if(packet.type!=='hello')throw Error('hello');const result=this.greet(connection,packet);if(typeof result==='string')return refuse(result);player=result;clearTimeout(timer);return;}
         this.hear(player,packet);

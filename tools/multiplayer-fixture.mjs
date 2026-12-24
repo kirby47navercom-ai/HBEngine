@@ -7,9 +7,9 @@ import {createProject} from './project-manifest.mjs';
 const c=(id,type,properties={})=>({id,name:type,type,properties:{enabled:true,...properties}}),o=(id,position,scale,components,extra={})=>({id,name:id,kind:'cube',group:'WORLD',visible:true,position,rotation:[0,0,0],scale,components,...extra});
 export async function multiplayerProject(work,{extraObjects=[],pawnComponents=[],replica={},rules={},edit}={}){
   const record=await createProject('NetArena',work,'3d'),dir=path.dirname(record.file),read=async file=>JSON.parse(await fs.readFile(path.join(dir,file),'utf8')),write=(file,data)=>fs.writeFile(path.join(dir,file),JSON.stringify(data));
-  const blueprint=record.manifest.startupBlueprint,graph=await read(blueprint);graph.nodes=[];graph.edges=[];graph.variables=[{id:'score',name:'Score',type:'int',value:0}];
+  const blueprint=record.manifest.startupBlueprint,graph=await read(blueprint);graph.nodes=[];graph.edges=[];graph.variables=[{id:'score',name:'Score',type:'float',container:'single',value:0}];
   const node=(key,values={},options)=>{const n=makeNode(key);n.inputValues={...n.inputValues,...values};if(options)n.options={...n.options,...options};graph.nodes.push(n);return n;},wire=(a,ap,b,bp)=>{const r=connect(graph,{node:a.id,pin:ap},{node:b.id,pin:bp});if(!r.ok)throw Error(a.key+'.'+ap+' -> '+b.key+'.'+bp+': '+r.reason);};
-  await edit?.({graph,node,wire});
+  await edit?.({graph,node,wire});await write(blueprint,graph);
   const prefab='Assets/Player.hbprefab.json';await fs.mkdir(path.join(dir,'Assets'),{recursive:true});
   await write(prefab,{version:1,name:'Player',root:'root',objects:[o('root',[0,0,0],[1,1,1],[c('col','CapsuleCollider',{height:2,radius:.4}),c('move','CharacterMovement',{speed:5,acceleration:30,jumpSpeed:6}),c('hp','Health',{maxHealth:100}),c('net','NetworkReplica',{rpcEvents:'Fire',rpcHandler:'OnNetworkRPC',replicatedVariables:'Score',...replica}),...pawnComponents],{name:'Player',kind:'character',blueprintAsset:blueprint})]});
   const sceneFile=record.manifest.startupScene,scene=await read(sceneFile);

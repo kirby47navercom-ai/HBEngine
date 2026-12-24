@@ -245,7 +245,7 @@ export class ClientWorld extends NetworkWorldBase{
       // Whatever a client changed by itself in values the server decides is put back within half a second.
       if((this.frames+entry.index)%30===0){entry.pending.add('flags');entry.pending.add('health');}if(entry.pending.size)await this.applyFields(vm,o,entry,p,own);
     }
-    if(!pawnEntry)this.pawn=null;if(this.pawn&&this.own&&!this.pawn.netProxy){this.reconcile(vm,this.pawn);}
+    if(!pawnEntry)this.pawn=null;if(this.pawn&&this.own&&!this.pawn.netProxy&&!this.session.systems.holds(this,this.pawn,pawnEntry)){this.reconcile(vm,this.pawn);}
   }
   place(o,entry){
     const rows=entry.samples,at=this.view;while(rows.length>2&&rows[1].tick<=at)rows.shift();const a=rows[0];if(!a?.position)return;const b=rows[1]&&at>a.tick?rows[1]:a,t=b.tick>a.tick?Math.min(1,(at-a.tick)/(b.tick-a.tick)):1,jump=a.parent!==b.parent||distance(a.position,b.position)>Math.max(3,(b.tick-a.tick)*this.step*60);
@@ -262,11 +262,11 @@ export class ClientWorld extends NetworkWorldBase{
         const crouched=!!(value&2);if(!own&&this.physics.crouch&&(entry.crouched||false)!==crouched&&(enabledComponent(o,'CharacterMovement')||enabledComponent(o,'CharacterMovement2D'))){entry.crouched=crouched;try{this.physics.crouch(o,crouched);}catch{o.crouched=crouched;}say.push(['crouched',crouched]);}
         if(!own)o.grounded=!!(value&4);const h=healthOf(o);if(h&&p.replicateState){const s=healthState(o,h),dead=!!(value&16);if(s.dead!==dead){s.dead=dead;say.push(['dead',dead]);}}
       }else if(key==='health'){const h=healthOf(o);if(h){const s=healthState(o,h);if(s.current!==value){s.current=value;say.push(['health',value]);}}
-      }else if(key==='velocity'){if(!own)entry.velocity=value;
+      }else if(key==='velocity'){if(!own)o.velocity=[...value]; // for animation and sound; a proxy is placed, not pushed
       }else if(key==='owner'){say.push(['owner',value]);
       }else if(key==='properties'){if(this.network.applyProperties(o,value,vm))say.push(['properties',value]);
       }else if(key==='variables'){for(const b of this.bindingsOf(vm,o.id))for(const row of b.root.variables||[])if(Object.hasOwn(value,row.name)&&variableNames(p).includes(row.name)&&this.network.validVariable(row,value[row.name])){const next=structuredClone(value[row.name]);if(JSON.stringify(b.variables.get(row.id))!==JSON.stringify(next)){b.variables.set(row.id,next);say.push([row.name,next]);}}
-      }else if(!TRANSFORM.has(FIELD[key]))try{if(await this.session.systems.apply(this,o,key,value,own))say.push([key,value]);}catch(error){this.session.warn((o.name||o.id)+': '+error.message);}
+      }else if(!TRANSFORM.has(FIELD[key]))try{if(await this.session.systems.apply(this,o,entry,key,value,own))say.push([key,value]);}catch(error){this.session.warn((o.name||o.id)+': '+error.message);}
     }
     for(const [name,value] of say)for(const b of this.bindingsOf(vm,o.id))await vm.emit(b,'onReplicated',{name,json:JSON.stringify(value)});
   }

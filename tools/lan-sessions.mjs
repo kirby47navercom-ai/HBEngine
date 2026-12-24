@@ -116,7 +116,7 @@ export function createLanSessions({bind=process.env.HB_NET_BIND||'0.0.0.0',port}
         async close(reason='closed'){if(closed)return;closed=true;open.delete(session);for(const connection of [...mine.values()])connection.close(reason);await Promise.all([new Promise(resolve=>{server.close(resolve);setTimeout(resolve,700);}),new Promise(resolve=>{try{udp.close(resolve);}catch{resolve();}})]);}};
       open.add(session);return session;
     },
-    async list({timeout=1000,address}={}){return (await ask(address?await lookup(address):everywhere(),timeout)).map(strip);},
+    async list({timeout=1000,address}={}){return (await ask(address?await lookup(address):everywhere(),timeout)).filter(row=>row.visibility==='public').map(strip);},
     async connect(target,{timeout=8000,signal}={}){
       const code=target?.code&&splitCode(target.code);if(target?.code&&!code)throw Error('참가 코드는 "ABCD-EFGH-JKMN"처럼 12글자예요.');if(!target?.code&&!target?.id&&!target?.address)throw Error('참가할 세션·코드·주소 중 하나를 정해 주세요.');
       const match=row=>code?row.locator===code.locator:target.id?row.id===target.id:true,rows=(await ask(target.address?await lookup(target.address):everywhere(),Math.min(timeout,2500),all=>all.some(match))).filter(match),row=rows[0];

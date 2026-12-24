@@ -76,7 +76,7 @@ export class AnimationGraphPlayer {
   rootMask(mask){const indices=[...this.rootMaskKeys].map(k=>this.slotKeys.get(k)).filter(i=>i!==undefined);return indices.length?Math.max(...indices.map(i=>mask[i]??1)):0;}
   getCurve(name){if(!this.curveSlots.has(name))throw Error('애니메이션 커브가 없어요: '+name);return this.curveValues[name]??0;}
   parameterType(name){return this.data.parameters.find(p=>p.name===name)?.type;}
-  setParameter(name,value,type){const parameter=this.data.parameters.find(p=>p.name===name);if(!parameter||type&&parameter.type!==type||!validAnimationParameterValue(parameter,value))throw Error('애니메이션 파라미터 자료형 오류: '+name);this.parameters.set(name,value);}
+  setParameter(name,value,type){const parameter=this.data.parameters.find(p=>p.name===name);if(!parameter||type&&parameter.type!==type||!validAnimationParameterValue(parameter,value))throw Error('애니메이션 파라미터 자료형 오류: '+name);if(parameter.type==='trigger'&&value)(this.fired??={})[name]=(this.fired[name]||0)+1;this.parameters.set(name,value);}
   getParameter(name){if(!this.parameters.has(name))throw Error('애니메이션 파라미터가 없어요: '+name);return this.parameters.get(name);}
   allocatePose(){const size=this.rest.reduce((sum,v)=>sum+v.byteLength,0);this.poseBytes+=size;if(this.poseBytes>animationStateLimits.poseBytes)throw Error('애니메이션 포즈 메모리 제한64MiB');const pose=this.rest.map(v=>new Float64Array(v));this.poseBuffers.add(pose);return pose;}
   maskWeight(filters,slot){let weight=0;for(const f of filters){let distance=0,target=slot.target;if(f.bone){while(target&&target!==f.bone){distance++;target=target.parent;}if(!target)continue;}const amount=f.depth===0?1:Math.min(1,(distance+1)/Math.abs(f.depth));weight=clamp(weight+(f.depth<0?-amount:amount));}return weight;}
