@@ -319,7 +319,7 @@ export function authoringMethods(access){
     'ai.status':async()=>{const open=[...documents().values()].map(d=>({path:d.path,kind:d.kind,unsaved:!!d.dirty}));let rec;try{rec=record();}catch{}
       if(!rec)return {project:null,next:'No project is open. Ask the person to open one in the editor.'};const files=await project().files(),counts={};for(const f of files)if(f.kind!=='folder'){const kind=assetKind(f.path);counts[kind]=(counts[kind]||0)+1;}
       return {project:rec.manifest.name,startupScene:rec.manifest.startupScene,gameConfig:rec.manifest.gameConfig||null,openDocuments:open,assets:counts};},
-    'ai.graphRead':async({path:file,view})=>{const t=await target(file,'blueprint'),doc=await load(t.file);return editGraph(doc,root=>({path:doc.path,...describeBlueprint(root,view)}),{apply:false});},
+    'ai.graphRead':async({path:file,view,compare})=>{const t=await target(file,'blueprint'),doc=await load(t.file);if(compare!==undefined)return access.compare({path:doc.path,against:compare});return editGraph(doc,root=>({path:doc.path,...describeBlueprint(root,view)}),{apply:false});},
     'ai.graphWrite':async({path:file,create=false,parent='Actor',...edit})=>{
       const t=await target(file,'blueprint',create);if(!t.exists){
         if(!own(blueprintClasses,parent)&&!String(parent).endsWith(assetSuffix.blueprint))throw Error('parent는 '+Object.keys(blueprintClasses).join(', ')+' 또는 블루프린트 경로예요.');

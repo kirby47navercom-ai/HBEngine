@@ -255,7 +255,8 @@ class NativeEditorShell {
     static constexpr Command ToggleFps=static_cast<Command>(950),CameraSpeedFirst=static_cast<Command>(1110),CameraSpeedLast=static_cast<Command>(1129),ConsoleInput=static_cast<Command>(960),GameViewToggle=static_cast<Command>(961),GridToggle=static_cast<Command>(962),ViewLit=static_cast<Command>(963),ViewUnlit=static_cast<Command>(964),ViewWireframe=static_cast<Command>(965),QuadToggle=static_cast<Command>(966),SpaceToggle=static_cast<Command>(967),SurfaceSnapToggle=static_cast<Command>(968),DropToFloor=static_cast<Command>(969),PilotToggle=static_cast<Command>(970),ShowHistory=static_cast<Command>(971),ShowProfiler=static_cast<Command>(977),ProjectSettings=static_cast<Command>(974),PivotToggle=static_cast<Command>(975),CommandPalette=static_cast<Command>(976),BakeLighting=static_cast<Command>(978),NavigationToggle=static_cast<Command>(979),BakeNavMesh=static_cast<Command>(980),SaveNamedLayout=static_cast<Command>(981),ShowSource=static_cast<Command>(983),RebindShortcut=static_cast<Command>(984),ResetShortcuts=static_cast<Command>(985),CollisionToggle=static_cast<Command>(986),SelectAllActors=static_cast<Command>(991),SaveAllDocuments=static_cast<Command>(994),ResetPosition=static_cast<Command>(996),DetailsSearch=static_cast<Command>(1001),DuplicateAsset=static_cast<Command>(1002),HideSelected=static_cast<Command>(1003),ShowAllHidden=static_cast<Command>(1004),IsolateSelected=static_cast<Command>(1005),BusyCancel=static_cast<Command>(1006),CollisionLayers=static_cast<Command>(1007),PlayFromHere=static_cast<Command>(1008),FrameAll=static_cast<Command>(1009),CopyTransform=static_cast<Command>(1011),PasteTransform=static_cast<Command>(1012),ShowReferences=static_cast<Command>(1013),OpenLastToggle=static_cast<Command>(1014),CloseOtherTabs=static_cast<Command>(1015),CloseTabsRight=static_cast<Command>(1016),CloseAllTabs=static_cast<Command>(1017),ReopenClosedTab=static_cast<Command>(1018),MaximizeViewport=static_cast<Command>(1027),ViewportScreenshot=static_cast<Command>(1028),ShowAbout=static_cast<Command>(1029),LightThemeToggle=static_cast<Command>(1030),LanguageKorean=static_cast<Command>(1031),LanguageEnglish=static_cast<Command>(1032),ShowTabList=static_cast<Command>(1061),CollapseToFunction=static_cast<Command>(1062),SimulateScene=static_cast<Command>(1068),Autosave30=static_cast<Command>(1069),Autosave60=static_cast<Command>(1070),Autosave300=static_cast<Command>(1071),AutosaveOff=static_cast<Command>(1072),SnapScaleFirst=static_cast<Command>(1073),SnapScaleLast=static_cast<Command>(1076),ShowPanelFirst=static_cast<Command>(1077),ShowPanelLast=static_cast<Command>(1083),CutActor=static_cast<Command>(1085),ClearRecent=static_cast<Command>(1086),OpenDocsFirst=static_cast<Command>(1087),OpenDocsLast=static_cast<Command>(1089),ExitEditor=static_cast<Command>(1090),PreviewShapeFirst=static_cast<Command>(1091),PreviewShapeLast=static_cast<Command>(1095),NewScene=static_cast<Command>(1096),SelectChildren=static_cast<Command>(1097),FindReferences=static_cast<Command>(1098),ShowBoundsToggle=static_cast<Command>(1099),ContentDrawer=static_cast<Command>(1101),CameraTransform=static_cast<Command>(1100),CollapseToMacro=static_cast<Command>(1063),AlignNodesLeft=static_cast<Command>(1064),AlignNodesTop=static_cast<Command>(1065),DistributeNodesH=static_cast<Command>(1066),DistributeNodesV=static_cast<Command>(1067),MoveToFolder=static_cast<Command>(1033),RemoveFromFolder=static_cast<Command>(1034),ExpandAllOutliner=static_cast<Command>(1035),CollapseAllOutliner=static_cast<Command>(1036),SelectSimilar=static_cast<Command>(1037),SnapSelectionToGrid=static_cast<Command>(1038),BatchRename=static_cast<Command>(1039),FavoriteToggle=static_cast<Command>(1040),ReplaceWithAsset=static_cast<Command>(1041),FindInBlueprints=static_cast<Command>(1042),PlaySize720=static_cast<Command>(1043),PlaySize1080=static_cast<Command>(1044),PlaySize540=static_cast<Command>(1045),PlaySize360=static_cast<Command>(1046),MeasureSelection=static_cast<Command>(1047),NextTab=static_cast<Command>(1048),PreviousTab=static_cast<Command>(1049),BrowseToAsset=static_cast<Command>(1050),EditActorAsset=static_cast<Command>(1051),EditorFullscreen=static_cast<Command>(1052),FocusSearch=static_cast<Command>(1053),RefreshContent=static_cast<Command>(1054),GridSmaller=static_cast<Command>(1055),GridLarger=static_cast<Command>(1056),ViewPerspective=static_cast<Command>(1057),ViewFront=static_cast<Command>(1058),ViewTop=static_cast<Command>(1059),ViewSide=static_cast<Command>(1060),SortByName=static_cast<Command>(1019),SortByKind=static_cast<Command>(1020),SortByModified=static_cast<Command>(1021),SortBySize=static_cast<Command>(1022),TileSmall=static_cast<Command>(1023),TileMedium=static_cast<Command>(1024),TileLarge=static_cast<Command>(1025),TileHuge=static_cast<Command>(1026),GroupSelection=static_cast<Command>(1010),ResetRotation=static_cast<Command>(997),ResetScale=static_cast<Command>(998),SaveDocumentAs=static_cast<Command>(995),DeselectActors=static_cast<Command>(992),InvertSelection=static_cast<Command>(993),GenerateLods=static_cast<Command>(987),StreamingToggle=static_cast<Command>(988),ParticlePlayToggle=static_cast<Command>(989),ParticleRestart=static_cast<Command>(990),LoadNamedLayout=static_cast<Command>(982),PauseGame=static_cast<Command>(972),StepGameFrame=static_cast<Command>(973);
     HWND busyBar=nullptr,busyCancel=nullptr;Command busyCommand=Command(0);int busyJobs=0;
     // Blueprint authoring and debugging: 1130-1145.
-    static constexpr Command AddLocalVariable=static_cast<Command>(1130),EditVariables=static_cast<Command>(1131),StepOverPlay=static_cast<Command>(1132),StepOutPlay=static_cast<Command>(1133),DebugObject=static_cast<Command>(1134);
+    static constexpr Command AddLocalVariable=static_cast<Command>(1130),EditVariables=static_cast<Command>(1131),StepOverPlay=static_cast<Command>(1132),StepOutPlay=static_cast<Command>(1133),DebugObject=static_cast<Command>(1134),CompareGraph=static_cast<Command>(1135),NextGraphChange=static_cast<Command>(1136);
+    Json diffRows=Json::array(),diffRevision;std::string diffPath;std::size_t diffAt=0;
     static constexpr Command MeshAtlasStart=static_cast<Command>(149),MeshAtlasCancel=static_cast<Command>(148);
     static constexpr UINT redockMessage=WM_APP+41;
     HMENU recentMenu=nullptr;
@@ -630,6 +631,8 @@ class NativeEditorShell {
         AppendMenuW(edit,MF_STRING,AddVariable,L"블루프린트 변수 추가");
         AppendMenuW(edit,MF_STRING,AddLocalVariable,L"함수 로컬 변수 추가");
         AppendMenuW(edit,MF_STRING,EditVariables,L"블루프린트 변수 편집");
+        AppendMenuW(edit,MF_STRING,CompareGraph,L"블루프린트 변경 비교");
+        AppendMenuW(edit,MF_STRING,NextGraphChange,L"다음 변경으로 이동");
         {HMENU prefs=CreatePopupMenu(),autosave=CreatePopupMenu();AppendMenuW(autosave,MF_STRING,Autosave30,L"30초");AppendMenuW(autosave,MF_STRING,Autosave60,L"1분");AppendMenuW(autosave,MF_STRING,Autosave300,L"5분");AppendMenuW(autosave,MF_STRING,AutosaveOff,L"끄기");
             AppendMenuW(prefs,MF_POPUP,UINT_PTR(autosave),L"자동 저장 간격");AppendMenuW(prefs,MF_STRING,LightThemeToggle,L"밝은 테마 (다시 시작하면 적용)");AppendMenuW(prefs,MF_STRING,OpenLastToggle,L"시작할 때 마지막 프로젝트 열기");AppendMenuW(prefs,MF_STRING,RebindShortcut,L"단축키 지정…");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);AppendMenuW(edit,MF_POPUP,UINT_PTR(prefs),L"편집기 환경 설정");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);}
         AppendMenuW(edit,MF_STRING,AddFunction,L"블루프린트 함수 추가");AppendMenuW(edit,MF_STRING,CollapseToFunction,L"선택 노드를 함수로 접기");AppendMenuW(edit,MF_STRING,CollapseToMacro,L"선택 노드를 매크로로 접기");
@@ -1379,7 +1382,7 @@ class NativeEditorShell {
                 view="event";graphSelection.clear();selectedTransition.clear();graph.resetView();model=request("graph.read",{{"view",view}});
             }
         }else model=updated;
-        graph.update(model);
+        graph.update(model);markChanges();
         const auto previous=SendMessageW(palette,CB_GETCURSEL,0,0);
         SendMessageW(palette,CB_RESETCONTENT,0,0);
         for(const auto& entry:model.at("palette"))SendMessageW(palette,CB_ADDSTRING,0,LPARAM(wide(entry.at("title")).c_str()));
@@ -2946,6 +2949,34 @@ class NativeEditorShell {
         if(rows.empty())throw std::runtime_error("변수가 없어요. 편집 메뉴에서 변수를 추가하세요.");
         showSearch(input,window);
         return input.result?std::optional<Json>(rows.at(*input.result)):std::nullopt;
+    }
+    // Changes against the saved file or the last commit: coloured nodes, a searchable list and a jump to each row.
+    bool diffShown()const{return !diffRows.empty()&&diffPath==document.value("path",std::string())&&diffRevision==document.value("revision",Json());}
+    void markChanges(){
+        std::map<std::string,UINT32> marks;
+        if(diffShown())for(const auto& row:diffRows)if(row.value("view",std::string())==view&&row.value("focus",std::string())!=""){
+            const bool node=row.at("kind")=="node";if(!node&&marks.count(row.at("focus")))continue;
+            marks[row.at("focus")]=node&&row.at("change")=="added"?0x5fae6b:0xd9b83f;
+        }
+        graph.markNodes(std::move(marks));
+    }
+    void showChange(std::size_t index){
+        diffAt=index;const auto row=diffRows.at(index);const auto target=row.value("view",std::string());
+        if(!target.empty()&&target!=view&&std::any_of(model.at("views").begin(),model.at("views").end(),[&](const Json& v){return v.at(0)==target;})){view=target;graph.resetView();graphSelection.clear();refreshGraph();layout();}
+        if(row.contains("focus")&&view==target)graph.focusNode(row.at("focus"));
+        statusText((std::to_wstring(index+1)+L"/"+std::to_wstring(diffRows.size())+L" · "+changeLabel(row)).c_str());
+    }
+    static std::wstring changeLabel(const Json& row){
+        static const std::map<std::string,std::wstring> changes{{"added",L"추가됨"},{"removed",L"삭제됨"},{"changed",L"변경됨"},{"moved",L"이동됨"}},kinds{{"node",L"노드"},{"connection",L"연결"},{"graph",L"그래프"},{"variable",L"변수"},{"localVariable",L"로컬 변수"},{"component",L"컴포넌트"},{"dispatcher",L"디스패처"},{"interface",L"인터페이스"}};
+        const auto word=[](const auto& words,const std::string& key){const auto found=words.find(key);return hb::editor_english::translate(found==words.end()?wide(key):found->second);};
+        const auto place=row.contains("graph")?wide(row.at("graph"))+L" · ":std::wstring();
+        return word(changes,row.at("change"))+L" · "+word(kinds,row.at("kind"))+L" · "+place+wide(row.at("title"));
+    }
+    void compareGraph(const std::string& against,const std::wstring& probe={}){
+        const auto diff=request("graph.diff",{{"against",against}});diffRows=diff.at("rows");diffPath=document.at("path");diffRevision=document.at("revision");markChanges();
+        if(diffRows.empty()){statusText(L"바뀐 곳이 없어요.");return;}
+        SearchDialog input{L"블루프린트 변경",instance,{},{},probe};for(const auto& row:diffRows){input.labels.push_back(changeLabel(row));input.keys.push_back(wide(row.at("id")));}
+        showSearch(input,window);if(input.result)showChange(*input.result);
     }
     void editVariables(){
         if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
@@ -4573,6 +4604,8 @@ class NativeEditorShell {
             return;
         }
         case EditVariables:editVariables();return;
+        case CompareGraph:{if(document.value("kind",std::string())!="blueprint"||sourceMode)return;const auto against=chooseMenu({L"저장된 파일과 비교",L"마지막 커밋과 비교"});if(against)compareGraph(*against?"commit":"saved");return;}
+        case NextGraphChange:if(diffShown())showChange((diffAt+1)%diffRows.size());else statusText(L"편집 메뉴에서 블루프린트 변경을 먼저 비교하세요.");return;
         case AddVariable:case AddLocalVariable:case AddFunction:case AddMacro:case AddDispatcher:case AddInterface:{
             if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
             const auto members=request("blueprint.members");

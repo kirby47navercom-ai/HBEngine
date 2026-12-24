@@ -39,6 +39,7 @@ class EditorGraphPanel final : public EditorPanelBase {
             if(x>=at.x&&x<=at.x+w&&y>=at.y&&y<=at.y+24*zoom)return c.value("id",std::string());}
         return std::nullopt;
     }
+    std::map<std::string,UINT32> marks; // changed nodes of the last comparison
     std::string debugNode;std::vector<std::wstring> debugLines; // paused node (orange) and its values in the top-left box
     int hoverEdge=-1; // wire under the mouse (drawn thicker; right-click deletes it)
     // Index of the wire whose curve passes within 6 px of (x, y), sampling the same Bezier the wire is drawn with.
@@ -128,6 +129,7 @@ class EditorGraphPanel final : public EditorPanelBase {
             if(at.x+w<0||at.y+h<0||at.x>bounds[2]||at.y>bounds[3])continue;
             box(at.x,at.y,w,h,theme.field,chosen(node.id)?theme.accent:theme.line);
             fill(at.x+1,at.y+1,w-2,header*zoom,theme.raised);
+            if(const auto mark=marks.find(node.id);mark!=marks.end()){brush->SetColor(D2D1::ColorF(mark->second));canvas->DrawRectangle(D2D1::RectF(at.x-2,at.y-2,at.x+w+2,at.y+h+2),brush,2.f);}
             if(node.id==debugNode){brush->SetColor(D2D1::ColorF(0xf2a33a));canvas->DrawRectangle(D2D1::RectF(at.x-3,at.y-3,at.x+w+3,at.y+h+3),brush,3.f);}
             if(node.breakpoint){brush->SetColor(D2D1::ColorF(0xef6368));canvas->FillEllipse(D2D1::Ellipse({at.x+w-13*zoom,at.y+header*zoom*.5f},5*zoom,5*zoom),brush);}
             label(node.title,bold,at.x+8,at.y,w-16,header*zoom,theme.text);
@@ -325,6 +327,8 @@ public:
         return info;
     }
     Json spawnPosition()const{return {{"x",(bounds[2]*.35f-pan.x)/zoom},{"y",(bounds[3]*.25f-pan.y)/zoom}};}
+    void markNodes(std::map<std::string,UINT32> next){marks=std::move(next);if(window)InvalidateRect(window,nullptr,FALSE);}
+    std::size_t marked()const{return marks.size();}
     void debugAt(std::string id,std::vector<std::wstring> lines){debugNode=std::move(id);debugLines=std::move(lines);if(window)InvalidateRect(window,nullptr,FALSE);}
     std::pair<std::string,std::size_t> debugShown()const{return {debugNode,debugLines.size()};}
     void probePaint(){InvalidateRect(window,nullptr,FALSE);SendMessageW(window,WM_PAINT,0,0);}

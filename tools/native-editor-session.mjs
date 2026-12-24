@@ -2044,6 +2044,12 @@ export function nativeEditorSession(bridge) {
       change(doc,{...structuredClone(doc.data),runtime},'edit:runtime:'+key+':'+Date.now());return response(doc);
     },
     // Find References: nodes in every graph of this blueprint that use the same variable, function, macro or custom event.
+    // against: 'saved' (file as last opened or saved) or 'commit' (last Git commit). Rows jump with view + focus.
+    'graph.diff': async ({path,against='saved'})=>{
+      const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');if(!['saved','commit'].includes(against))throw Error('비교 대상은 saved 또는 commit이에요.');
+      const text=against==='saved'?doc.saved:(await (await import('./source-control.mjs')).sourceControlBase(project().root,doc.path).catch(error=>{throw /HEAD/.test(error.message)?Error('이 블루프린트는 아직 커밋하지 않았어요. 소스 제어에서 커밋한 뒤 비교하세요.'):error;})).text;
+      return {path:doc.path,against,...(await import('../prototype/blueprint-diff.js')).blueprintDiff(JSON.parse(text.replace(/^\uFEFF/,'')),doc.data)};
+    },
     'graph.references': async ({path,view='event',id})=>{
       const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');const data=structuredClone(doc.data),node=graphFor(doc,data,view).nodes.find(n=>n.id===id);if(!node)throw Error('노드를 선택하세요.');
       const symbol=n=>n.variableId?'v:'+n.variableId:n.definitionId?'d:'+n.definitionId:n.symbolId?'s:'+n.symbolId:['customEvent','callCustomEvent'].includes(n.key)?'e:'+(n.options?.eventName||n.title||''):n.key&&!['print','branch','sequence','reroute'].includes(n.key)?'k:'+n.key:null;
@@ -2315,7 +2321,7 @@ export function nativeEditorSession(bridge) {
     const result=edit(next);if(!apply)return result;
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
-  Object.assign(methods,authoringMethods({project,record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);
     if(file!==undefined||expected!==undefined)await check(doc,expected);
