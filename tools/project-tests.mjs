@@ -57,7 +57,7 @@ export function testMethods({project,source}){
     'performance.run':(params={})=>{
       if(perf?.status==='running')throw Error('성능을 이미 재고 있어요.');
       const controller=new AbortController(),mine=perf={status:'running',run:0,runs:0,controller},src=source();
-      (async()=>{const {test,...over}=params;let spec={};if(!over.scene){const rows=(await listTests(project())).filter(r=>r.data?.performance&&!r.error&&(!test||r.name===test||r.path===test));if(test&&!rows.length)throw Error('성능 테스트가 없어요: '+test);if(rows.length){const {scene,seconds,inputs,performance:goal}=rows[0].data;spec={scene,seconds,inputs,...goal};mine.test=rows[0].name;}}
+      (async()=>{const {test,...over}=params;let spec={};if(!over.scene){const rows=(await listTests((await openSource(src)).project)).filter(r=>r.data?.performance&&!r.error&&(!test||r.name===test||r.path===test));if(test&&!rows.length)throw Error('성능 테스트가 없어요: '+test);if(rows.length){const {scene,seconds,inputs,performance:goal}=rows[0].data;spec={scene,seconds,inputs,...goal};mine.test=rows[0].name;}}
         if(over.camera==='recorded')over.camera=(await recordedPath(project())).camera;return performanceTest(src,{...spec,...over},controller.signal,p=>Object.assign(mine,p));})()
         .then(result=>Object.assign(mine,{status:'done',result,table:performanceTable(result),details:performanceText(result)}),error=>Object.assign(mine,{status:controller.signal.aborted?'canceled':'failed',error:error.message}));
       return {status:'running'};
@@ -66,7 +66,7 @@ export function testMethods({project,source}){
     'performance.cancel':()=>{perf?.controller.abort();return {canceled:perf?.status==='running'};},
     // The camera path of the last play from the editor, for performance.camera of a test.
     'performance.recordedPath':()=>recordedPath(project()),
-    'test.list':async()=>({tests:(await listTests(project())).map(({data,...row})=>row)}),
+    'test.list':async()=>({tests:(await listTests((await openSource(source())).project)).map(({data,...row})=>row)}),
     'test.run':({tests}={})=>{
       if(job?.status==='running')throw Error('테스트가 이미 실행 중이에요.');
       const controller=new AbortController(),mine=job={status:'running',index:0,total:0,test:'',results:[],controller};
