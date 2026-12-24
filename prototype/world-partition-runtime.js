@@ -47,7 +47,7 @@ export class RuntimePartition{
     for(const r of this.records.values()){let near=Infinity,inside=false;for(const p of points){const d=cellDistance(r.cell,p.position,axes);if(d===0&&!p.ahead)inside=true;near=Math.min(near,d-p.extra);}
       r.distance=near;r.inside=inside;const on=this.layerLoaded(r.cell.layer);r.wanted=on&&(near<=range||r.status==='loaded'&&near<=range+cellSize*.25);}
   }
-  next(){let load=null,unload=null;for(const r of this.records.values()){if(r.wanted&&r.status==='unloaded'&&(!load||r.distance<load.distance))load=r;else if(!r.wanted&&r.status==='loaded'&&(!unload||r.distance>unload.distance))unload=r;}
+  next(){let load=null,unload=null;for(const r of this.records.values()){if(r.wanted&&r.status==='unloaded'&&(!load||r.distance<load.distance))load=r;else if(!r.wanted&&r.status==='loaded'&&(!unload||r.distance>unload.distance)&&(!this.standIns||this.standIns.covers(r.cell.key)))unload=r;}
     // Every third piece of work may be an unload, so memory goes down while the player keeps moving.
     if(unload&&(!load||this.stats.unloads*2<this.stats.loads&&!load.inside))return this.unload(unload);return load&&this.load(load);}
   async work(job){const at=performance.now();this.working=true;let result;try{result=await job.next();}finally{this.working=false;}this.stats.steps++;this.stats.slowestStepMs=Math.max(this.stats.slowestStepMs,performance.now()-at);return result;}
@@ -56,6 +56,8 @@ export class RuntimePartition{
   async tick(delta,vm){
     if(this.disposed||!this.vm)return;this.elapsed+=delta;if(this.area&&(this.area.time-=delta)<0)this.area=null;
     if(!this.settled){this.settled=true;for(const r of this.records.values())if(r.keep)for(const id of r.objects){const o=vm.object(id);if(o)this.remember(r,o,vm.bindings);}}const at=performance.now();
+    // Far cells drawn as one mesh each (world-stand-ins.js), when the platform draws.
+    const standing=this.standIns?.update(this.records,this.last||[],delta,name=>this.layerLoaded(name));if(this.deterministic)await standing;
     if(this.elapsed>=SELECT_EVERY){this.select(vm,this.elapsed);this.elapsed=0;
       // Ground under a source is never missing: when loading was not fast enough, this frame waits for it.
       const missing=()=>[...this.records.values()].some(r=>(r.inside||this.deterministic==='all')&&r.wanted&&r.status!=='loaded');
@@ -76,7 +78,7 @@ export class RuntimePartition{
   async *load(record){
     const {vm,hooks}=this;record.status='loading';const rows=this.rows(record);record.objects.clear();record.keep=new Map();yield;
     // Procedural content belongs to its cell and is the same each time.
-    if(hooks.generate)for await(const made of hooks.generate(record.cell)){rows.push(...made.filter(o=>!this.gone.has(o.id)&&!this.exiled?.has(o.id)&&!vm.object(o.id)));yield;}
+    if(this.source.generate)for await(const made of this.source.generate(record.cell)){rows.push(...made.filter(o=>!this.gone.has(o.id)&&!this.exiled?.has(o.id)&&!vm.object(o.id)));yield;}
     const started=[];let chunk=[],size=0;const list=trees(rows);
     const place=async function*(part){
       const objects=part.flatMap(t=>t.rows);
@@ -147,9 +149,9 @@ export class RuntimePartition{
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>4096)throw Error('셀 조회 페이지를 확인하세요. limit은 1~4096이에요.');
     const {axes}=this.settings,all=[...this.records.values()],count=s=>all.filter(r=>r.status===s).length,rows=all.filter(r=>(!status||r.status===status)&&(!near||cellDistance(r.cell,near,axes)===0)).sort((a,b)=>a.distance-b.distance||(a.cell.key<b.cell.key?-1:1));
     return {enabled:true,cellSize:this.settings.cellSize,range:this.settings.range,budgetMs:this.settings.budgetMs,cells:all.length,loaded:count('loaded'),loading:count('loading'),unloading:count('unloading'),objects:{total:this.source.total,alwaysLoaded:this.source.persistentCount,inLoadedCells:all.reduce((n,r)=>n+r.objects.size,0),world:this.vm?.objects.length||0},changedObjects:this.saved.size,destroyedObjects:this.gone.size,
-      sources:(this.last||[]).map(s=>({object:s.id,position:s.position.map(v=>Math.round(v*100)/100)})),dataLayers:this.layerNames().map(name=>({name,loaded:this.layerLoaded(name)})),stats:{...this.stats,slowestStepMs:Math.round(this.stats.slowestStepMs*100)/100,slowestFrameMs:Math.round(this.stats.slowestFrameMs*100)/100},
+      ...(this.standIns?{standIns:this.standIns.inspect()}:{}),sources:(this.last||[]).map(s=>({object:s.id,position:s.position.map(v=>Math.round(v*100)/100)})),dataLayers:this.layerNames().map(name=>({name,loaded:this.layerLoaded(name)})),stats:{...this.stats,slowestStepMs:Math.round(this.stats.slowestStepMs*100)/100,slowestFrameMs:Math.round(this.stats.slowestFrameMs*100)/100},
       offset,total:rows.length,nextOffset:offset+limit<rows.length?offset+limit:null,items:rows.slice(offset,offset+limit).map(r=>({cell:r.cell.key,status:r.status,distance:Number.isFinite(r.distance)?Math.round(Math.max(0,r.distance)*10)/10:null,objects:r.status==='loaded'?r.objects.size:r.cell.objects.length,min:r.cell.min,max:r.cell.max,...(r.cell.layer?{layer:r.cell.layer}:{})}))};
   }
   toJSON(){return this.inspect({limit:4096});}
-  dispose(){this.disposed=true;this.job=null;this.watchers.clear();}
+  dispose(){this.standIns?.dispose();this.disposed=true;this.job=null;this.watchers.clear();}
 }

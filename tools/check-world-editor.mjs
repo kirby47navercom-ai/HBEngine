@@ -10,6 +10,7 @@ try{
   scene.objects=[...level.objects,place('camera',{id:'cam',position:[600,20,600]})];scene.runtime={...scene.runtime,...level.runtime};await fs.writeFile(file,JSON.stringify(scene));
   const session=nativeEditorSession(null);await session('project.open',{file:record.file});const at=record.manifest.startupScene;await session('document.open',{path:at});
   const opened=await session('world.map',{path:at});assert.equal(opened.enabled,true);assert.deepEqual(opened.region,[344,344,856,856]);assert(opened.inViewport<1200&&opened.inViewport>50,'only the surroundings of the start: '+opened.inViewport);assert(opened.cells.length===opened.cellCount&&opened.loadedCells<opened.cellCount/2);assert(opened.alwaysLoaded.objects>=1);
+  const far=await session('world.map',{path:at,standIns:true,cells:false});assert.equal(far.standIns.state,'ready',JSON.stringify(far.standIns));assert(far.standIns.cells>100&&far.standIns.blocks>=9);
   const near=await session('world.map',{path:at,region:[-100,-100,100,100],cells:false});assert(near.inViewport<600&&!near.cells);
   const all=await session('world.map',{path:at,region:'all'});assert.equal(all.inViewport,all.objects);assert.equal(all.loadedCells,all.cellCount);
   const one=await session('world.map',{path:at,object:'block7'});assert(one.inViewport<all.objects/2);

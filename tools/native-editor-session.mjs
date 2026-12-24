@@ -146,7 +146,7 @@ export function nativeEditorSession(bridge) {
   };
   const conditionOps=type=>type==='trigger'?['true']:type==='bool'?['true','false']:type==='enum'?['eq','ne']:['eq','ne','gt','ge','lt','le'];
   const revision = doc => documentRevision(doc.data);
-  const worldParts=worldEditor({project,documents:()=>documents.items,text:file=>projectText(project(),file),source:doc=>assetDocumentSource(doc)});
+  const worldParts=worldEditor({project,documents:()=>documents.items,text:file=>projectText(project(),file),source:doc=>assetDocumentSource(doc),projectFile:()=>record?.file});
   const response = async doc => ({...summary(doc), revision:await revision(doc), tabs:tabs(), text:doc.kind === 'text' ? doc.data : JSON.stringify(doc.data, null, 2), graph:graphKind(doc), form:doc.kind !== 'text' && !graphKind(doc)});
   const check = async (doc, expected) => {
     if (await revision(doc) !== expected) throw Object.assign(Error('문서가 변경됐어요. 다시 읽으세요.'), {code:'REVISION_CONFLICT'});
@@ -1271,13 +1271,13 @@ export function nativeEditorSession(bridge) {
       await check(doc,expectedRevision);
       await documents.save(doc,(file,text,expected) => project().checkedWrite(file,text,expected));
       await dropAutosave(doc.path);
-      if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();
+      if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();worldParts.saved(doc);
       return response(doc);
     },
     // Save All (Unreal Ctrl+Shift+S): every changed open document.
     'document.saveAll': async () => {
       let saved=0;
-      for(const tab of tabs().filter(d=>d.dirty)){const doc=targetDocument(tab.path);await documents.save(doc,(file,text,expected)=>project().checkedWrite(file,text,expected));await dropAutosave(doc.path);saved++;if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();}
+      for(const tab of tabs().filter(d=>d.dirty)){const doc=targetDocument(tab.path);await documents.save(doc,(file,text,expected)=>project().checkedWrite(file,text,expected));await dropAutosave(doc.path);saved++;if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();worldParts.saved(doc);}
       const open=(()=>{try{return current();}catch{return null;}})();return {...(open?await response(open):{}),saved};
     },
     // Save As: the open document (unsaved edits included) as a new file next to it, which then opens; the original stays as it was.
@@ -1588,10 +1588,10 @@ export function nativeEditorSession(bridge) {
         if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
         let view=sceneViews.get(params.surface);
         if(!view){view=nativeEditorViewport(bridge,params.surface);sceneViews.set(params.surface,view);}
-        return view.draw(await worldParts.view(doc),project(),params);
+        return view.draw(await worldParts.view(doc),project(),{...params,farCells:await worldParts.far(doc)});
       }
       viewport??=nativeEditorViewport(bridge);
-      return viewport.draw(await worldParts.view(scene()),project(),params);
+      return viewport.draw(await worldParts.view(scene()),project(),{...params,farCells:await worldParts.far(scene())});
     },
     // data: the PNG as base64 (AI clients) instead of a file in Saved/Screenshots.
     'scene.screenshot': async ({data=false}={})=>{

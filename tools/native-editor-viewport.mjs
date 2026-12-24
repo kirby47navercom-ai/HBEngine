@@ -78,7 +78,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   // Focus (F / outliner double-click) flies the camera over a short ease-out instead of jumping, like Unreal.
   let flyTo=null;const FLY_MS=350;
   // Z/C field-of-view zoom while flying (reset when the right button is released), Shift-follow drag base, ortho measuring line, bounds lines.
-  let flightFov=1,followStart=null,measureLine=null,boundsLines=null,boundsMaterial=null;
+  let flightFov=1,followStart=null,measureLine=null,boundsLines=null,boundsMaterial=null,farShown=null,farGroup=null;
   // Hover / selection outlines (Unreal): the mesh edges of the selection (orange) and of the object under the cursor (light blue), drawn on top.
   let hoveredId='',dragPose=null;const outlines=new Map(),edgeCache=new WeakMap();
   const outlineMaterials={selected:new THREE.LineBasicMaterial({color:0xffa31a,depthTest:false,depthWrite:false,toneMapped:false,transparent:true}),hover:new THREE.LineBasicMaterial({color:0x9fd3ff,depthTest:false,depthWrite:false,toneMapped:false,transparent:true,opacity:.85})};
@@ -196,6 +196,13 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   // HB_VIEWPORT_CPUPROFILE=<file>: profile frames 10..110 of this viewport (in-process inspector) for performance work.
   let profileFrames=0,profiler=null;
   async function profileStep(){const file=process.env.HB_VIEWPORT_CPUPROFILE;if(!file)return;profileFrames++;if(profileFrames===10){const {Session}=await import('node:inspector/promises');profiler=new Session();profiler.connect();await profiler.post('Profiler.enable');await profiler.post('Profiler.start');}if(profileFrames===110&&profiler){const {profile}=await profiler.post('Profiler.stop');(await import('node:fs')).writeFileSync(file,JSON.stringify(profile));profiler.disconnect();profiler=null;}}
+  // The cells of a large level that are not loaded here, as their far stand-ins; they are only looked at.
+  async function showFar(far){
+    if(farShown===far)return;farShown=far;if(farGroup){farGroup.removeFromParent();farGroup.traverse(m=>m.geometry?.dispose());farGroup.userData.material.dispose();farGroup=null;}if(!far)return;
+    const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0}),group=farGroup=new THREE.Group();group.userData.material=material;group.userData.editorHelper=true;group.raycast=()=>{};
+    for(const tile of far.tiles)try{const d=await far.load(tile.key),g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(d.positions,3));g.setAttribute('normal',new THREE.BufferAttribute(d.normals,3));g.setAttribute('color',new THREE.BufferAttribute(d.colors,3));g.setIndex(new THREE.BufferAttribute(d.indices,1));const m=new THREE.Mesh(g,material);m.position.fromArray(d.center);m.userData.editorHelper=true;m.raycast=()=>{};group.add(m);}catch{}// a file that is being rebuilt shows after the next change
+    world.add(group);
+  }
   async function draw(data,nextProject,{width,height,command='',dx=0,dy=0,x=0,y=0,id='',selected='',cameraId='',cameraOutputs=false,capture=false,flight,smooth=false,snap,direction='',tool='translate',axis=-1,tangent,points,brushSpacing,faces,instances,meshVertices,meshEdges,...extra}) {
     const assets=installNativeAssets({url:name=>'hbasset:'+encodeURIComponent(name),manifest:{width,height},readBytes:(name,opts)=>projectBytes(nextProject,name,opts)});
     await profileStep();
@@ -213,7 +220,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     let box=Array.isArray(extra.box)&&extra.box.length===4&&extra.box.every(Number.isFinite)?extra.box.slice():null;
     canvas.clientWidth=width;canvas.clientHeight=height;
     if(previewTransform){transform(previewTransform.actor,previewTransform.group);previewTransform=null;}
-    await open(data,nextProject,assets);timing.open=performance.now();
+    await open(data,nextProject,assets);await showFar(extra.farCells||null);timing.open=performance.now();
     selection=selected;
     // Quad view: commands act in the pane under the cursor (or the last used pane); each ortho pane keeps its own target and zoom.
     const fullWidth=width,fullHeight=height,savedTarget=target.clone(),savedOrtho=orthoCamera;let pane=null;
