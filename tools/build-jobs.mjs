@@ -51,8 +51,9 @@ export class BuildJobs{
       const args=action==='run'?[item.webServer.url]:[path.dirname(file)];
       await new Promise((resolve,reject)=>{const child=spawn(path.join(process.env.SystemRoot,'explorer.exe'),args,{stdio:'ignore',detached:true,windowsHide:true});child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});});return {ok:true,action,url:item.webServer?.url};
     }
+    if(job.result.artifactType==='unix-game'&&action==='run')throw Error('이 게임은 Linux나 Mac에서 실행하세요: '+job.result.artifact);
     if(action==='run'&&!job.result.executable)throw Error('모바일 앱은 휴대폰에 설치하거나 Mac의 Xcode에서 실행하세요.');
-    const exe=job.result.executable?await checkedGameExecutable(record,job.result):await fs.realpath(job.result.artifact),base=await fs.realpath(path.join(record.root,'Builds')),root=await fs.realpath(record.root);if(!base.toLowerCase().startsWith((root+path.sep).toLowerCase())||!exe.toLowerCase().startsWith((base+path.sep).toLowerCase())||!(job.result.executable?true:['Game.apk','Game.aab','HBGame.xcodeproj'].includes(path.basename(exe))))throw Error('빌드 경로 오류');
+    const exe=job.result.executable?await checkedGameExecutable(record,job.result):await fs.realpath(job.result.artifact),base=await fs.realpath(path.join(record.root,'Builds')),root=await fs.realpath(record.root);if(!base.toLowerCase().startsWith((root+path.sep).toLowerCase())||!exe.toLowerCase().startsWith((base+path.sep).toLowerCase())||!(job.result.executable||job.result.artifactType==='unix-game'?true:['Game.apk','Game.aab','HBGame.xcodeproj'].includes(path.basename(exe))))throw Error('빌드 경로 오류');
     const env={...process.env};for(const key of ['PORT','HB_USER_DATA_DIR','HB_PROJECT_FILE','HB_PROJECT_DIR','HB_READY_FILE','HB_PLAYER_SMOKE'])delete env[key];
     const program=action==='run'?exe:path.join(process.env.SystemRoot,'explorer.exe'),args=action==='run'?[]:[path.dirname(exe)];
     await new Promise((resolve,reject)=>{const child=spawn(program,args,{cwd:path.dirname(exe),env,shell:false,detached:true,stdio:'ignore',windowsHide:false});child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});});return {ok:true,action};

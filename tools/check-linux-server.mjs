@@ -1,0 +1,16 @@
+// The Linux dedicated server package: built on Windows from a project, unpacked by the system tar, started by its own shell script.
+// The program that runs it here is this PC's Node; the packed Linux program is a stand-in, so nothing is proven about Linux itself.
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';import {spawn,execFile} from 'node:child_process';import {promisify} from 'node:util';
+import {defaultBuildProfile} from '../prototype/build-profile.js';import {createProject} from './project-manifest.mjs';import {buildGame} from './build-game.mjs';import {writeTarGz,readTarGz} from './build-unix.mjs';
+const root=path.resolve(import.meta.dirname,'..'),exec=promisify(execFile);await fs.mkdir(path.join(root,'native/build'),{recursive:true});const work=await fs.mkdtemp(path.join(root,'native/build/linux-server-'));process.env.HB_USER_DATA_DIR=path.join(work,'UserData');delete process.env.HB_NODE_RUNTIMES;
+const shell=process.env.HB_SH||'C:/Program Files/Git/usr/bin/sh.exe';let child;
+try{
+  const record=await createProject('Arena Server',work,'3d'),profile={...defaultBuildProfile(record.manifest),id:'server',target:'linux-server'};
+  const dry=await buildGame(record,profile,{dryRun:true});assert.ok(dry.warnings.some(w=>w.includes('nodejs.org')&&w.includes('Node 24')));
+  const runtimes=path.join(record.root,'Runtimes');await fs.mkdir(runtimes);const elf=Buffer.alloc(200);elf.writeUInt32BE(0x7f454c46,0);elf[4]=2;elf.writeUInt16LE(62,18);await writeTarGz(path.join(runtimes,'node-v24.1.0-linux-x64.tar.gz'),[{name:'node-v24.1.0-linux-x64/bin/node',mode:0o755,data:elf},{name:'node-v24.1.0-linux-x64/LICENSE',data:Buffer.from('MIT')}]);
+  const built=await buildGame(record,profile),files=await readTarGz(built.artifact),modes=Object.fromEntries(files.map(f=>[f.name.split('/').slice(1).join('/'),f.mode]));assert.equal(modes['start-server.sh'],0o755);assert.equal(modes['runtime/node'],0o755);assert.ok(!modes['runtime/node.exe']&&!modes['start-server.cmd']);assert.equal(built.testedOnTarget,false);
+  await exec(path.join(process.env.SystemRoot||'C:/Windows','System32/tar.exe'),['-xzf',built.artifact,'-C',work],{windowsHide:true});const folder=path.join(work,files[0].name.split('/')[0]);await fs.rm(path.join(folder,'runtime/node'));
+  const env={...process.env,PATH:path.dirname(shell)+path.delimiter+path.dirname(process.execPath)+path.delimiter+process.env.PATH};child=spawn(shell,[path.join(folder,'start-server.sh'),'--bind','127.0.0.1','--port','0','--private','--json','--data',path.join(work,'Data')],{env,windowsHide:true,stdio:['pipe','pipe','pipe']});
+  let out='',err='';child.stdout.on('data',d=>{out+=d;if(d.includes('"ready"'))child.stdin.write('quit\n');});child.stderr.on('data',d=>err+=d);const timer=setTimeout(()=>child.kill(),60000),code=await new Promise(resolve=>child.on('close',resolve));clearTimeout(timer);assert.equal(code,0,err+out);assert.match(out,/"event":"ready"/);assert.match(out,/"event":"stopped"/);
+  console.log('PASS linux server: '+files.length+' files, '+(built.totalBytes/1e6).toFixed(1)+' MB, start-server.sh started it and it closed cleanly; not run on Linux');
+}finally{child?.kill();await fs.rm(work,{recursive:true,force:true,maxRetries:10,retryDelay:300}).catch(()=>{});}

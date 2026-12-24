@@ -24,6 +24,7 @@ import {runtime as destruction} from './destruction-runtime.js';
 import {runtime as controlRig} from './control-rig-runtime.js';
 import {runtime as worldPartition} from './world-partition-runtime.js';
 import {runtime as proceduralPlacement} from './procedural-placement-runtime.js';
+import {runtime as vr} from './vr-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 import {costOf} from '../frame-cost.js';
 export const runtimes=[
@@ -49,6 +50,7 @@ export const runtimes=[
   upscaling,
   vfx,
   video,
+  vr,
   water,
   wind,
   worldPartition,

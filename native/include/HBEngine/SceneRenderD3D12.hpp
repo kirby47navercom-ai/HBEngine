@@ -103,6 +103,12 @@ float3 toSrgb(float3 v){return lerp(12.92*v,1.055*pow(max(v,0),1.0/2.4)-.055,ste
 }
 #include "VolumetricFog.hpp"
 namespace hb::gpu::d3d12 {
+// A headset (native/desktop/VRSession.hpp). eye: a finished camera view, true when it is one of the two eyes; ui is the game
+// UI image. compose: both eyes are in image. mirror: draws the picture for the desktop window. submitted: work is on the queue.
+struct StereoTarget {
+    virtual ~StereoTarget()=default;virtual bool eye(Device&,const std::string& view,Texture& image,Texture& depth,Texture* ui)=0;
+    virtual void compose(Device&,Texture& image)=0;virtual void mirror(Device&,Texture& image,Texture& target,UINT width,UINT height)=0;virtual void submitted()=0;
+};
 class SceneMeshRenderer {
 public:
     struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::uint64_t serial=0,revision=0;std::vector<SceneVertex> streamVertices;std::shared_ptr<DenseClusters> dense;
@@ -1411,12 +1417,13 @@ public:
     }
     // The picture the player sees: upscaled, with the UI on top, when the scene renders at another size than the output.
     std::vector<std::uint8_t> readPixels(){
-        finish();++captures_;if(!scaledOutput())return gpu.read(color);
+        finish();++captures_;if(!scaledOutput()&&!stereoShown)return gpu.read(color);const UINT outputWidth=captureWidth(),outputHeight=captureHeight();
         if(captureImage.width!=outputWidth||captureImage.height!=outputHeight){if(captureImage.value.p)gpu.release(captureImage);captureImage=gpu.renderTarget(outputWidth,outputHeight,DXGI_FORMAT_R8G8B8A8_UNORM);}
-        record();if(upscaled)displayPass(upscaler->output(),outputWidth,outputHeight,captureImage,outputWidth,outputHeight,{0,1,1,0});else displayPass(color,surfaceWidth,surfaceHeight,captureImage,outputWidth,outputHeight,{upscaleSharpness,1,1,0});drawOverlay(captureImage,outputWidth,outputHeight);
+        record();if(stereoShown)stereo->mirror(gpu,color,captureImage,outputWidth,outputHeight);else if(upscaled)displayPass(upscaler->output(),outputWidth,outputHeight,captureImage,outputWidth,outputHeight,{0,1,1,0});else displayPass(color,surfaceWidth,surfaceHeight,captureImage,outputWidth,outputHeight,{upscaleSharpness,1,1,0});if(!stereoShown)drawOverlay(captureImage,outputWidth,outputHeight);
         gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);return gpu.read(captureImage);
     }
     std::uint32_t captureWidth()const{return scaledOutput()?outputWidth:surfaceWidth;}std::uint32_t captureHeight()const{return scaledOutput()?outputHeight:surfaceHeight;}
+    StereoTarget* stereo=nullptr;bool stereoView=false,stereoShown=false;
     // Temporal instead of spatial upscaling whenever the scene is smaller than the output.
     void setTemporalUpscaling(bool on){if(on==(upscaler!=nullptr))return;if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();begun=false;if(on)upscaler=std::make_unique<TemporalUpscaler>(gpu);else upscaler.reset();upscaled=false;}
     double upscaleMilliseconds()const{return upscaler?upscaler->milliseconds():0;}bool temporalUpscaled()const{return upscaled;}
@@ -1481,7 +1488,7 @@ public:
     // Copies the final image to the window back buffer, submits the frame and presents. Without a window it only submits.
     // With camera views, every view but the last only submits; the last shows the composite.
     bool present(std::uint32_t interval=0,bool allowTearing=false){
-        finish();if(!cameraSequence.empty()){
+        finish();if(!cameraSequence.empty()){if(stereo&&stereo->eye(gpu,activeCamera,color,depth,overlay.value.p?&overlay:nullptr))stereoView=true;
             if(!cameraPolygon.empty())cameraMaskCopy();else{gpu.transition(color,D3D12_RESOURCE_STATE_COPY_SOURCE);gpu.transition(cameraComposite,D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION to{},from{};to.pResource=cameraComposite.get();from.pResource=color.get();to.Type=from.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;const D3D12_BOX box{cameraRect[0],cameraRect[1],0,cameraRect[2],cameraRect[3],1};
             gpu.list->CopyTextureRegion(&to,cameraRect[0],cameraRect[1],0,&from,&box);}++cameraIndex;
@@ -1490,6 +1497,12 @@ public:
             cameraSequence.clear();cameraIndex=0;
         }
         if(ldrAA>0)ldrFxaa();
+        stereoShown=stereoView;stereoView=false;
+        if(stereoShown){
+            const UINT ow=outputWidth?outputWidth:surfaceWidth,oh=outputHeight?outputHeight:surfaceHeight;
+            stereo->compose(gpu,color);if(swapchain){auto& back=swapchain->acquire();stereo->mirror(gpu,color,back,ow,oh);swapchain->finish(back);}
+            gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);upscaled=upscaleReady=false;closeTiming();gpu.end();begun=false;stereo->submitted();if(swapchain)swapchain->present(0,allowTearing);++presents_;return true;
+        }
         fracturePass();
         const UINT ow=outputWidth?outputWidth:surfaceWidth,oh=outputHeight?outputHeight:surfaceHeight;d3d12::Texture* shown=&color;UINT shownWidth=surfaceWidth,shownHeight=surfaceHeight;upscaled=upscaler&&upscaleReady&&scaledOutput()&&!fracturePhase&&!activeCamera.size()&&surfaceMotion.texture.value.p;
         if(upscaled){upscaler->apply(color,depth,surfaceMotion.texture,upscaleInverse,upscalePrevious,upscaleJitter,upscaleHistory,upscaleOrthographic,upscaleSharpness,ow,oh);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);shown=&upscaler->output();shownWidth=ow;shownHeight=oh;++upscales_;}

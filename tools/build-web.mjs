@@ -44,7 +44,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* HB_invoke(int module,const char* tex
   }finally{const checked=await fs.realpath(work),base=await fs.realpath(path.join(root,'native/build'));if(!checked.toLowerCase().startsWith((base+path.sep).toLowerCase()))throw Error('웹 빌드 임시 경로 오류');await fs.rm(checked,{recursive:true,force:true});}
 }
 
-export async function buildWeb(record,profile,{content,natives,report},{dryRun=false,signal,onProgress=()=>{}}={}){
+export async function buildWeb(record,profile,{content,natives,report},{dryRun=false,signal,onProgress=()=>{},saveFolder=''}={}){
   const capability=natives.size?await webCapability():{ready:true,required:false};
   if(dryRun)return {...report,capability};if(!capability.ready)throw Error(capability.error);
   signal?.throwIfAborted();const id=new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8),out=await record.project.resolve('Builds/'+profile.id+'/'+id,true,false);
@@ -71,7 +71,7 @@ export async function buildWeb(record,profile,{content,natives,report},{dryRun=f
     html=html.replace('<head>','<head><link rel="icon" href="data:,">');
     html=html.replaceAll('"/prototype/','"./prototype/').replaceAll('"/node_modules/','"./node_modules/').replace('<script type="module" src="./prototype/player.js"></script>','<script type="module">import {startWebPlayer} from "./prototype/web-player.js";startWebPlayer().catch(startupFailure);</script>');
     await write('index.html',Buffer.from(html));await write('.nojekyll',Buffer.alloc(0));
-    const manifest={version:1,id:record.manifest.id,name:profile.productName,target:'web',renderBackend:report.renderBackend,configuration:profile.configuration,...frameSettings(profile),width:profile.width,height:profile.height,gameInstance:report.gameInstance||'',startupScene:report.startupScene,startupBlueprint:record.manifest.startupBlueprint,distanceFields:report.distanceFields?.manifest||'',entries:[...content.keys()].map(p=>({path:p,name:path.basename(p),kind:assetKind(p)})),nativeModules,redirects,files};
+    const manifest={version:1,id:record.manifest.id,name:profile.productName,target:'web',...(saveFolder?{saveFolder}:{}),renderBackend:report.renderBackend,configuration:profile.configuration,...frameSettings(profile),width:profile.width,height:profile.height,gameInstance:report.gameInstance||'',startupScene:report.startupScene,startupBlueprint:record.manifest.startupBlueprint,distanceFields:report.distanceFields?.manifest||'',entries:[...content.keys()].map(p=>({path:p,name:path.basename(p),kind:assetKind(p)})),nativeModules,redirects,files};
     await packWebResources(out,manifest,{signal});await fs.writeFile(path.join(out,'game.hbpack.json'),json(manifest),{flag:'wx'});
     const result={...report,id,output:out,artifact:path.join(out,'index.html'),artifactType:'web',totalFiles:manifest.files.length,totalBytes:manifest.files.reduce((n,f)=>n+f.bytes,0)};
     await fs.writeFile(path.join(out,'build-report.json'),json(result),{flag:'wx'});onProgress('완료');return result;

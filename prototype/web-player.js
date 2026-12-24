@@ -39,11 +39,19 @@ export function webStorage(storage,key){
   };
 }
 
+// Started by tools/game-launcher.mjs (Linux, macOS): it owns the save file, and ends when this page is gone.
+function launcherHost(host,request,base){
+  const at=name=>new URL('hb/'+name,base);new host.EventSource(at('alive'));
+  const chrome=host.chrome??={};if(!chrome.webview)chrome.webview={postMessage:message=>{if(message==='hbengine.close'){void request(at('quit'),{method:'POST'});host.close();}}};
+  host.addEventListener('error',event=>void request(at('error'),{method:'POST',body:JSON.stringify({error:String(event.error?.stack||event.message)})}));
+  return async(operation,items)=>{const answer=await request(at('save'),operation==='storageRead'?{}:{method:'PUT',body:JSON.stringify(items)});if(!answer.ok)throw Error('게임을 저장하지 못했어요. 저장 폴더를 쓸 수 있는지 확인하세요.');return answer.json();};
+}
+
 export async function startWebPlayer(host=window){
   const base=new URL('../',import.meta.url),original=host.fetch.bind(host);let resources={assets:new Map(),urls:new Map()};
   const read=name=>resources.assets.has(name)?Promise.resolve(new Response(resources.assets.get(name))):original(new URL(name.split('/').map(encodeURIComponent).join('/'),base));
   const response=await read('game.hbpack.json');if(!response.ok)throw Error('웹 게임 패키지를 열 수 없어요.');const manifest=await response.json();
-  const stored=webStorage(host.localStorage,'hbengine.web.'+base.pathname+'.'+manifest.id);let native;
+  const stored=manifest.saveFolder?launcherHost(host,original,base):webStorage(host.localStorage,'hbengine.web.'+base.pathname+'.'+manifest.id);let native;
   resources=await loadWebResources(manifest.webResources,read,base,host);
   if(manifest.nativeModules.length){
     const {default:create}=await import(new URL('Binaries/game.mjs',base));

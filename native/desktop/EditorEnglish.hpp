@@ -109,6 +109,18 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"곱할 색",L"Color"},{L"곱할 크기",L"Size"},{L"텍스처 (비우면 모양)",L"Texture"},{L"섞기",L"Blend"},{L"방향",L"Facing"},{L"시트 가로 칸",L"Columns"},{L"시트 세로 칸",L"Rows"},{L"수명 동안 재생 횟수",L"Cycles"},
         {L"프레임 섞기",L"Blend frames"},{L"부드러운 가장자리 (m)",L"Softness"},{L"속도만큼 늘이기 (초)",L"Stretch"},{L"가로 비율",L"Aspect"},{L"밝기",L"Brightness"},{L"가리는 정도",L"Occlusion"},{L"빛 받기",L"Lit"},{L"먼 것부터 그리기",L"Sort"},
         {L"텍스처",L"Texture"},{L"폭 배율",L"Width"},{L"텍스처 반복",L"Tiling"},{L"메시 (비우면 기본 모양)",L"Mesh"},{L"기본 모양",L"Primitive"},{L"닿는 거리 (m)",L"Range"},{L"최대 개수",L"Max lights"},{L"값",L"Value"},
+        {L"실행 방식",L"Run Mode"},{L"앉기·서기",L"Sitting or Standing"},{L"앉은 눈높이 (m)",L"Seated Eye Height (m)"},{L"머리 카메라",L"Head Camera"},{L"이동",L"Movement"},{L"이동 스틱",L"Move Stick"},
+        {L"이동 방향",L"Move Direction"},{L"이동 속도 (m/s)",L"Move Speed (m/s)"},{L"순간 이동 거리 (m)",L"Teleport Distance (m)"},{L"회전 각도",L"Turn Angle"},{L"회전 속도 (도/초)",L"Turn Speed (deg/s)"},{L"이동 중 시야 좁히기",L"Tunnel While Moving"},
+        {L"잡는 거리 (m)",L"Grab Distance (m)"},{L"원격 잡기 거리 (m, 0은 끔)",L"Pull Distance (m, 0 = off)"},{L"UI 가리키기",L"Point at UI"},{L"가리키는 거리 (m)",L"Pointer Length (m)"},{L"기본 손 표시",L"Show Default Hands"},{L"화면 UI 거리 (m)",L"Screen UI Distance (m)"},
+        {L"화면 UI 너비 (m)",L"Screen UI Width (m)"},{L"모니터 화면",L"Desktop Picture"},{L"헤드셋 해상도 배율",L"Headset Resolution Scale"},{L"따라갈 곳",L"Follows"},{L"위치 보정 (m)",L"Position Offset (m)"},{L"회전 보정",L"Rotation Offset"},
+        {L"잡는 손",L"Hand"},{L"잡는 자세",L"Grip Pose"},{L"손에서 위치 (m)",L"Position in Hand (m)"},{L"손에서 회전",L"Rotation in Hand"},{L"든 채로 충돌",L"Collide While Held"},{L"던지는 힘 배율",L"Throw Strength"},
+        {L"헤드셋, 없으면 시뮬레이터",L"Headset, else Simulator"},{L"헤드셋만",L"Headset Only"},{L"시뮬레이터",L"Simulator"},{L"서서 (바닥 기준)",L"Standing (floor)"},{L"앉아서 (눈높이 고정)",L"Seated (fixed eye height)"},{L"스틱 이동 + 순간 이동",L"Stick and Teleport"},
+        {L"스틱 이동",L"Stick"},{L"순간 이동",L"Teleport"},{L"왼손",L"Left Hand"},{L"오른손",L"Right Hand"},{L"보는 방향",L"Where You Look"},{L"손 방향",L"Where the Hand Points"},
+        {L"끊어서 회전",L"Snap Turn"},{L"부드러운 회전",L"Smooth Turn"},{L"왼쪽 눈",L"Left Eye"},{L"오른쪽 눈",L"Right Eye"},{L"두 눈",L"Both Eyes"},{L"머리",L"Head"},
+        {L"양손 다",L"Either Hand"},{L"잡은 그대로",L"As Grabbed"},{L"정한 자세로",L"Set Pose"},{L"손",L"Hands"},{L"화면",L"Display"},{L"VR에서 향하는 쪽",L"Faces in VR"},
+        {L"플레이어",L"Player"},{L"오브젝트 방향",L"Object Direction"},
+        {L"빌드 보고서",L"Build Report"},{L"HBEngine - 빌드 보고서",L"HBEngine - Build Report"},{L"웹",L"Web"},{L"Linux 전용 서버",L"Linux Dedicated Server"},{L"대상 플랫폼",L"Target Platform"},{L"HBEngine 도움말 - 시작하기",L"HBEngine Help - Getting Started"},
+        {L"HBEngine 도움말 - 단축키 목록",L"HBEngine Help - Keyboard Shortcuts"},
         {L"최소",L"Min"},{L"최대",L"Max"},{L"입력",L"X"},{L"점",L"Keys"},{L"색점",L"Keys"},{L"촘촘함",L"Frequency"},{L"지수",L"Exponent"},
     };
     return words;
