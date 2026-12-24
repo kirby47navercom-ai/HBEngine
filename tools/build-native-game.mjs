@@ -6,9 +6,10 @@ import {NativeHost} from './native-host.mjs';
 import {windowsGameIdentity} from './windows-game-identity.mjs';
 import {writeBuildContent} from './build-content.mjs';
 import {packagedRuntimeContent} from './packaged-runtime.mjs';
-import {moduleClosure} from './build-game.mjs';
+import {moduleClosure,digest} from './build-game.mjs';
 import {frameSettings,nativeGraphicsAPI} from '../prototype/build-profile.js';
 import {assetKind} from './project-service.mjs';
+import {steamLibraryPath} from '../prototype/distribution-settings.js';
 import {portableWindowsRuntime} from './windows-portable-runtime.mjs';
 import {windowsSigningSettings,finalizeWindowsPackage} from './windows-package-signing.mjs';
 const root=path.resolve(import.meta.dirname,'..'),json=v=>JSON.stringify(v,null,2)+'\n';
@@ -51,6 +52,8 @@ export async function buildNativeGame(record,profile,{content,natives,plugins=[]
  try{
   const nativeModules=[];onProgress('C++ 빌드');for(const[signature,item]of natives){const built=await host.build(item.header,item.source,{configuration:profile.configuration,signal,files:item.files,headerPath:item.headerPath,sourcePath:item.sourcePath}),binary='Binaries/'+signature+'.exe';await copy(host.sessions.get(built.token).binary,binary);nativeModules.push({signature,binary,metadata:built.metadata,headerPath:item.headerPath,sourcePath:item.sourcePath});}
   onProgress('네이티브 콘텐츠 구성');const contentArchive=await writeGameResources(out,content,{signal});artifacts.push({path:contentArchive.path,bytes:contentArchive.bytes,sha256:contentArchive.sha256});for(const file of await nativeRuntimeFiles())await copy(file,path.relative(root,file).split(path.sep).join('/'));await write('package.json',Buffer.from('{"type":"module"}\n'));
+  // The developer's own copy of Valve's library, when this game uses Steam. Without it the game runs on the local platform.
+  if(report.distribution?.platform.provider==='steam'){const library=path.join(record.root,...steamLibraryPath.split('/'));if(await fs.stat(library).then(s=>s.isFile(),()=>false))await copy(library,'steam_api64.dll');else report.warnings.push('Steam을 골랐지만 '+steamLibraryPath+'이 없어요. Steamworks SDK의 redistributable_bin/win64에서 그 자리에 복사해 주세요. 지금 빌드는 로컬 플랫폼으로 실행돼요.');}
   for(const plugin of plugins)for(const [name,bytes] of plugin.files)await write('Plugins/'+plugin.name+'/'+name,Buffer.from(bytes));
   for(const entry of await fs.readdir(path.join(desktop,'Shaders'),{withFileTypes:true}))if(entry.isFile()&&entry.name!=='.hb-shader-cache-lock')await copy(path.join(desktop,'Shaders',entry.name),'Shaders/'+entry.name);
   const windowsApplication=windowsGameIdentity(record.manifest.id),scriptRuntime='runtime/HBScript_'+record.manifest.id.replaceAll('-','')+'.exe';await copy(player,windowsApplication.executable);await copy(path.join(desktop,'runtime/node.exe'),scriptRuntime);
@@ -58,7 +61,10 @@ export async function buildNativeGame(record,profile,{content,natives,plugins=[]
   const vc=await portableWindowsRuntime(desktop);for(const target of vc.targets)await write(target,vc.bytes);
   // Splash image (shown until the first game frame) and Windows icon / version from the build profile.
   if(profile.splash)await write('splash'+path.extname(profile.splash).toLowerCase(),await fs.readFile((await record.project.read(profile.splash)).file));
-  const signing=await finalizeWindowsPackage({player,out,productName:profile.productName,version:profile.windowsVersion||'0.1.0',icon:profile.windowsIcon?(await record.project.read(profile.windowsIcon)).file:'',executables:[windowsApplication.executable,...nativeModules.map(row=>row.binary)],artifacts,settings:signingSettings,signal});
+  const icon=profile.windowsIcon?(await record.project.read(profile.windowsIcon)).file:'',executables=[windowsApplication.executable,...nativeModules.map(row=>row.binary)];
+  // What each program is made of besides its version number: updates leave a program alone when only that number changed.
+  const look=digest(Buffer.concat([Buffer.from(profile.productName+'\0'+signingSettings.thumbprint+'\0'),icon?await fs.readFile(icon):Buffer.alloc(0)])),programs=Object.fromEntries(executables.map(name=>[name,digest(artifacts.find(row=>row.path===name).sha256+look)]));
+  const signing=await finalizeWindowsPackage({player,out,productName:profile.productName,version:profile.windowsVersion||'0.1.0',icon,executables,artifacts,settings:signingSettings,signal});
   // Retain exact runtime dependency notices, including Skia and Rust audio notices.
   const licenses=async relative=>{for(const entry of await fs.readdir(path.join(desktop,relative),{withFileTypes:true})){if(entry.name.includes('WebView'))continue;if(entry.isSymbolicLink())throw Error('라이선스 심볼릭 링크');if(entry.isDirectory())await licenses(relative+'/'+entry.name);else await copy(path.join(desktop,relative,entry.name),relative+'/'+entry.name);}};await licenses('licenses');
   let redirects={};try{redirects=JSON.parse(await fs.readFile(await record.project.resolve('.hbredirects.json',true,false),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -67,7 +73,7 @@ export async function buildNativeGame(record,profile,{content,natives,plugins=[]
   const readJson=async name=>JSON.parse((await fs.readFile((await record.project.read(name)).file,'utf8')).replace(/^\uFEFF/,''));
   const startup=report.startupScene?await readJson(report.startupScene):null,gameWindow=startup?.runtime?.gameConfig?(await readJson(startup.runtime.gameConfig)).window:null;
   const windowSettings=gameWindow?{width:gameWindow.width,height:gameWindow.height,fullscreen:gameWindow.fullscreen===true,...(profile.framePacing===undefined?{framePacing:gameWindow.vsync===false?'fixed':'display'}:{})}:{};
-  const manifest={version:1,id:record.manifest.id,name:profile.productName,...(profile.splash?{splash:'splash'+path.extname(profile.splash).toLowerCase()}:{}),...(profile.windowsVersion?{gameVersion:profile.windowsVersion}:{}),configuration:profile.configuration,windowsRuntime:'native',nativeGraphicsAPI:nativeGraphicsAPI(profile),kiosk:profile.kiosk||{},windowsApplication,scriptRuntime,signing,runtimeDependencies,width:profile.width,height:profile.height,...frameSettings(profile),...windowSettings,startupScene:report.startupScene,startupBlueprint:record.manifest.startupBlueprint,gameInstance:report.gameInstance||'',distanceFields:report.distanceFields?.manifest||'',entries:[...content.keys()].map(p=>({path:p,name:path.basename(p),kind:assetKind(p)})),nativeModules,...(plugins.some(p=>p.files.length)?{plugins:plugins.filter(p=>p.files.length).map(p=>({name:p.name,version:p.version,directory:'Plugins/'+p.name}))}:{}),redirects,contentArchive,files:artifacts};
+  const manifest={version:1,id:record.manifest.id,name:profile.productName,...(report.distribution?{distributionSettings:report.distribution,programs}:{}),...(profile.splash?{splash:'splash'+path.extname(profile.splash).toLowerCase()}:{}),...(profile.windowsVersion?{gameVersion:profile.windowsVersion}:{}),configuration:profile.configuration,windowsRuntime:'native',nativeGraphicsAPI:nativeGraphicsAPI(profile),kiosk:profile.kiosk||{},windowsApplication,scriptRuntime,signing,runtimeDependencies,width:profile.width,height:profile.height,...frameSettings(profile),...windowSettings,startupScene:report.startupScene,startupBlueprint:record.manifest.startupBlueprint,gameInstance:report.gameInstance||'',distanceFields:report.distanceFields?.manifest||'',entries:[...content.keys()].map(p=>({path:p,name:path.basename(p),kind:assetKind(p)})),nativeModules,...(plugins.some(p=>p.files.length)?{plugins:plugins.filter(p=>p.files.length).map(p=>({name:p.name,version:p.version,directory:'Plugins/'+p.name}))}:{}),redirects,contentArchive,files:artifacts};
   const result={...report,id,output:out,executable:path.join(out,windowsApplication.executable),windowsApplication,signing,runtimeDependencies,totalFiles:artifacts.length,totalBytes:artifacts.reduce((n,f)=>n+f.bytes,0),windowsRuntime:'native',browserProcesses:0};await fs.writeFile(path.join(out,'game.hbpack.json'),json(manifest),{flag:'wx'});await fs.writeFile(path.join(out,'build-report.json'),json(result),{flag:'wx'});onProgress('완료');return result;
  }catch(error){await fs.writeFile(path.join(out,'build-failed.json'),json({error:error.message}));throw error;}finally{host.close();}
 }

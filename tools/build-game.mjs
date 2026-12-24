@@ -27,6 +27,8 @@ import {promisify} from 'node:util';
 import {windowsGameIdentity} from './windows-game-identity.mjs';
 import {windowsSigningSettings,finalizeWindowsPackage} from './windows-package-signing.mjs';
 import {readProjectManifest} from './project-manifest.mjs';
+import {readDistribution} from './distribution.mjs';
+import {runtimeDistribution} from '../prototype/distribution-settings.js';
 import {packagedPlugins,pluginNamesIn} from './project-plugins.mjs';
 import {missingPluginMessage} from '../prototype/features/index.js';
 import {assetKind,assetReferences} from './project-service.mjs';
@@ -58,6 +60,7 @@ export async function saveBuildProfiles(record,data,expected,checkOwner=()=>{}){
 export async function inspectBuild(record,profile,{signal}={}){
   if(!validBuildProfile(profile))throw Error('빌드 프로필을 확인하세요.');
   const plugins=await packagedPlugins(record),files=await record.project.files({signal}),enabled=new Set();for(const scene of profile.scenes.filter(s=>s.enabled))enabled.add(record.project.relativeName(await record.project.resolve(scene.path)));
+  
   for(const name of enabled)if(!files.some(f=>f.path===name&&f.kind==='scene'))throw Error('빌드 장면이 없어요: '+name);
   const content=new Map(),natives=new Map(),warnings=[],nativeFiles=await readNativeFiles(record.project,{files,signal});
   // Include all Assets for dynamic lookups; also follow actual project-file references outside Assets.
@@ -107,7 +110,7 @@ export async function inspectBuild(record,profile,{signal}={}){
   const cooked=await cookContent(record.project,content,profileTarget(profile),{signal});content.clear();for(const [name,bytes] of cooked.content)content.set(name,bytes);
   const nativeDesktop=profileTarget(profile)==='windows-x64';if(nativeDesktop)(await import('./build-native-game.mjs')).validateNativeContent(content,profile);
   const renderBackend=nativeDesktop?nativeGraphicsAPI(profile):JSON.parse(content.get([...enabled][0])).runtime?.renderBackend||'webgl2',renderer=nativeDesktop?nativeRendererLabels[nativeGraphicsAPI(profile)]:buildTargets[profileTarget(profile)].renderer.replace(/WebGL2$/,renderBackend==='webgpu'?'WebGPU':'WebGL2');
-  return {content,natives,plugins,report:{...(worldHlod?{worldHlod}:{}),...(plugins.length?{plugins:plugins.map(({name,version})=>({name,version}))}:{}),distanceFields,...(denseMeshes.files?{denseMeshes}:{}),cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
+  return {content,natives,plugins,report:{...(record.manifest.distribution?{distribution:runtimeDistribution(await readDistribution(record))}:{}),...(worldHlod?{worldHlod}:{}),...(plugins.length?{plugins:plugins.map(({name,version})=>({name,version}))}:{}),distanceFields,...(denseMeshes.files?{denseMeshes}:{}),cook:cooked.report,target:profileTarget(profile),renderer,renderBackend,profile:structuredClone(profile),startupScene:[...enabled][0],gameInstance:gameInstanceAsset,...(projectGameConfig?{gameConfig:projectGameConfig}:{}),streaming:{chunkBytes:buildChunkBytes,fileBackedFiles:[...content.values()].filter(isFileContent).length,fileBackedBytes:[...content.values()].filter(isFileContent).reduce((n,b)=>n+b.length,0),bufferedBytes:[...content.values()].filter(b=>!isFileContent(b)).reduce((n,b)=>n+b.length,0)},files:content.size,bytes:[...content.values()].reduce((sum,b)=>sum+b.length,0),nativeModules:natives.size,warnings}};
 }
 export async function moduleClosure(entry,seen=new Set(),options={}){
   const full=path.resolve(root,entry);if(options.exclude?.has(path.relative(root,full).split(path.sep).join('/')))throw Error('별도 소유 소스 제외: '+entry);if(seen.has(full))return seen;seen.add(full);const source=(await packagedRuntimeBytes(full)).toString('utf8');
