@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {skyRadianceParameters} from './sky-radiance.js';
 import {objectsWhere,objectMapOf} from './object-revision.js';
 import {localFogVolumes} from './fog-volumes.js';
+import {prepareNature} from './scene-nature.js';
 import {componentDefaults,defaultsForObject,makeSceneComponent,validComponentProperties} from './scene-components.js';
 export const skyPresets={
   day:{top:0x548baf,horizon:0xc2d4cc,ground:0x536f70,cloud:0xe4eee8,ambient:1.1,exposure:.83,light:3.2,elevation:50},
@@ -141,7 +142,7 @@ export function applySceneEnvironment({scene,environment,surface,runtimeSettings
   mainRenderer?.hbSetQuality?.(runtimeSettings?.quality??'epic');
   mainRenderer?.hbSetDisplay?.({gamma:runtimeSettings?.displayGamma??1,brightness:runtimeSettings?.displayBrightness??1,hdr:runtimeSettings?.hdrOutput===true});
   mainRenderer?.hbSetResolution?.({scale:(runtimeSettings?.renderScale??100)/100,dynamic:runtimeSettings?.dynamicResolution===true,min:(runtimeSettings?.minRenderScale??50)/100,targetMs:1000/(runtimeSettings?.targetFrameRate||60)});
-  const resolved=resolveSceneEnvironment(environment,surface,objects);resolved.fogVolumes=localFogVolumes(objects);if(!scene)return resolved;const p=resolved.preset,sky=resolved.sky,uniforms=heightFogState(scene);
+  const resolved=resolveSceneEnvironment(environment,surface,objects);resolved.fogVolumes=localFogVolumes(objects);if(scene)prepareNature(scene,objects);if(!scene)return resolved;const p=resolved.preset,sky=resolved.sky,uniforms=heightFogState(scene);
   scene.background??=new THREE.Color();if(scene.background.isColor)scene.background.copy(sky?color(sky.groundColor):new THREE.Color(0x272f34));
   scene.environmentIntensity=resolved.ambient.indirectIntensity;if(ambientLight){ambientLight.intensity=resolved.ambient.intensity;ambientLight.color.copy(color(resolved.ambient.color));ambientLight.groundColor?.copy(color(resolved.ambient.groundColor));}if(mainRenderer)mainRenderer.toneMappingExposure=sky?.exposure??1;
   if(groundFloor){groundFloor.material.color.copy(sky?color(sky.groundColor):new THREE.Color(p.ground));if(!groundFloor.userData.editorHelper)groundFloor.visible=runtimeSettings?.dimension!=='2d';}

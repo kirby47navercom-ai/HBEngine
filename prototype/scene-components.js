@@ -157,6 +157,7 @@ const plainCopy=v=>{if(v===null||typeof v!=='object')return v;if(Array.isArray(v
 export function componentDefaults(type){return plainCopy(componentDefaultValues(type));}
 export function componentPropertyVisible(type,key,p){
  if(type==='Cloth'){if(['particles','start','end','renderWidth','renderSides','endCaps'].includes(key))return p.topology==='rope';if(['width','height','columns','rows'].includes(key))return p.topology!=='rope';}
+ if(type==='WaterBody'&&(key==='length'&&p.shape!=='lake'||key==='width'&&p.shape==='ocean'))return false;
  if(type==='ExponentialHeightFog'&&['volumetricDistance','lightScattering','anisotropy'].includes(key))return p.volumetric;
  if(type==='ReflectionProxyVolume'){if(key==='size')return p.volumeShape==='box';if(key==='volumeRadius')return p.volumeShape==='sphere';if(key==='offset')return p.volumeShape!=='infinite';}
  if(type==='ReflectionProbe'){const advanced=p.volumeShape!=='sphere'&&p.advancedBlend;if(key==='advancedBlend')return p.volumeShape!=='sphere';if(['blendPositive','blendNegative','fadePositive','fadeNegative','blendNormalPositive','blendNormalNegative'].includes(key))return advanced;if(['blendDistance','blendNormalDistance'].includes(key))return !advanced;if(key==='useInfluenceVolumeAsProxy')return p.boxProjection;if(['proxyVolume','proxyComponent'].includes(key))return p.boxProjection&&p.useInfluenceVolumeAsProxy===false&&(key!=='proxyComponent'||!!p.proxyVolume);}

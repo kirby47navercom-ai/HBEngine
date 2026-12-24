@@ -1,6 +1,7 @@
 import {frameVisualNodes,markFrameVisual} from './frame-visuals.js';
 import {revisionSerialNow} from './object-revision.js';
 import {touchMaterial,touchTransform,touchComponents} from './object-revision.js';
+import {buildWater} from './scene-nature.js';
 import {CameraViewRendering} from './camera-view-rendering.js';
 import {beginSpriteTextureClone,registerSpriteTextureClone} from './sprite-texture-source.js';
 import {particleRenderGroup,registerParticleVisual,particleVisualStates,publishParticleDebug} from './particle-component-state.js';
@@ -284,6 +285,7 @@ export function sceneRendering({read,fileUrl,loadModel,current,all=()=>[],editor
       if(component.type==='ReflectionProxyVolume'){group.userData.reflectionProxyVolumes.push({id:component.id,name:component.name,properties:p});if(editor&&p.volumeShape!=='infinite')reflectionProbeHelper(group,p,own).material.color.setHex(0xc89a66);}
       if(component.type==='ReflectionProbe'){(group.userData.reflectionProbes??=[]).push({id:component.id,properties:p});if(editor)reflectionProbeHelper(group,p,own);}
       if(component.type==='RaycastVehicle')buildVehicleWheels(group,p,own);
+      if(component.type==='WaterBody')buildWater(object,group,own);
       if(component.type==='Cloth')buildCloth(group,p,own);
       if(component.type==='Rope2D')buildRope2D(group,p,own);
       if(component.type==='Renderer2D')group.userData.renderer2d=p;

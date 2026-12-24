@@ -11,6 +11,7 @@ import {componentDefaultValues,objectComponents,enabledComponent,validComponentP
 import {sceneWorldMatrix,sceneWorldPosition,setSceneWorldPosition} from './scene-runtime.js';
 import {geometryColliderTypes,geometryDescriptor,colliderGeometryRadius,geometryContract} from './collision-geometry.js';
 import {sameRuntimeData,runtimeDataMatcher} from './runtime-data-equal.js';
+import {swimVelocity} from './swimming.js';
 // Compiled field-by-field comparisons for cached static colliders (one per component schema).
 const staticMatchers=new Map(),matchStatic=(match,snapshot,current)=>match?match.test(snapshot,current):sameRuntimeData(snapshot,current);
 
@@ -133,7 +134,7 @@ export function createRigidPhysics(objects,options={}){
   }
   // Landing: a walking character that was off the ground for at least 3 steps (steps over seams and bumps do not count).
   function trackLandings(){
-    for(const o of movementObjects){const move=characterOf(o);if(!move||move.movementMode==='flying'){airborne.delete(o);continue;}
+    for(const o of movementObjects){const move=characterOf(o);if(!move||move.movementMode==='flying'||o.swimming){airborne.delete(o);continue;}
       const y=o.position[1],air=airborne.get(o);
       if(!o.grounded){if(air){air.steps++;air.top=Math.max(air.top,y);air.speed=Math.max(0,-(o.velocity?.[1]??0));}else airborne.set(o,{steps:1,top:y,speed:0});}
       else if(air){airborne.delete(o);if(air.steps>=3)landings.push({object:o,speed:air.speed,height:Math.max(0,air.top-y)});if(landings.length>1000)landings.shift();}}
@@ -192,7 +193,7 @@ export function createRigidPhysics(objects,options={}){
         r.configRev=componentRev;r.configMovement=p?.movement;
         if(configuration!==r.configuration){
           r.body.setLinearDamping(p?.drag??0);r.body.setAngularDamping(p?.angularDrag??.05);
-          r.body.setGravityScale(p?.movement?.movementMode==='flying'?0:p?.useGravity?(p.gravityScale??1)*(p.movement&&gravity[1]?p.movement.gravity/Math.abs(gravity[1]):1):0,true);r.body.enableCcd(p?.collisionDetection==='continuous');
+          r.body.setGravityScale(p?.movement?.movementMode==='flying'||p?.movement&&o.swimming?0:p?.useGravity?(p.gravityScale??1)*(p.movement&&gravity[1]?p.movement.gravity/Math.abs(gravity[1]):1):0,true);r.body.enableCcd(p?.collisionDetection==='continuous');
           const freeze=p?.freezePosition??[0,0,0];if(dim===2)r.body.setEnabledTranslations(!freeze[0],!freeze[1],true);else r.body.setEnabledTranslations(...freeze.map(v=>!v),true);
           const rotations=p?.movement?[1,1,1]:p?.freezeRotation??[0,0,0];if(dim===2)r.body.lockRotations(!!rotations[2],true);else r.body.setEnabledRotations(...rotations.map(v=>!v),true);
           r.configuration=configuration;r.massDirty=true;r.ccdValue=undefined;
@@ -367,7 +368,7 @@ export function createRigidPhysics(objects,options={}){
         const velocity=array(r.body.linvel());for(const i of axes)velocity[i]=amount[i]/step;
         if(r.body.isDynamic())r.body.setLinvel(xyz(constrained(r,velocity)),true);
         else if(r.body.isKinematic()){
-          const space=spaces.get(r.dim);let translation=amount;if(r.p.useGravity&&!top&&character?.movementMode!=='flying')translation[1]+=(array(r.body.linvel())[1]+gravity[1]*(r.p.gravityScale??1)*(character&&gravity[1]?character.gravity/Math.abs(gravity[1]):1)*step)*step;translation=constrained(r,translation);
+          const space=spaces.get(r.dim);let translation=amount;if(r.p.useGravity&&!top&&character?.movementMode!=='flying'&&!o.swimming)translation[1]+=(array(r.body.linvel())[1]+gravity[1]*(r.p.gravityScale??1)*(character&&gravity[1]?character.gravity/Math.abs(gravity[1]):1)*step)*step;translation=constrained(r,translation);
           const solid=[...r.colliders.values()].filter(c=>!c.collider.isSensor());
           if(solid.length){space.rootController??=space.world.createCharacterController(.001);space.world.propagateModifiedBodyPositionsToColliders();for(const c of solid){space.rootController.computeColliderMovement(c.collider,xyz(translation),undefined,undefined,other=>{const hit=space.colliders.get(other.handle);return !!hit&&!hit.p.trigger&&hit.p.collisionMode!=='query'&&pairAllowed(space,c.collider.handle,other.handle);});translation=array(space.rootController.computedMovement());}}
           r.body.setNextKinematicTranslation(xyz(array(r.body.translation()).map((v,i)=>v+translation[i])));
@@ -391,10 +392,11 @@ export function createRigidPhysics(objects,options={}){
     // Movement owners come from the sync that runs right before movement (objects without these components never move here).
     for(const o of movementObjects){if(o.poolActive===false||rootDriven.has(o))continue;const move=enabledComponent(o,'TopDownMovement2D')||enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement')||enabledComponent(o,'PawnMovement');if(!move)continue;
       const r=record(o,2)?.p?record(o,2):record(o,3),top=!!enabledComponent(o,'TopDownMovement2D'),controller=objectMapOf(objects).get(state.gameplay?.controller),control=controller&&enabledComponent(controller,'PlayerController'),allow=!control||control.inputEnabled,controlled=state.gameplay?.pawn===o.id||move.autoPossess;
-      const stick=key=>{const v=keys.get(key)||0;return Math.abs(v)<.2?0:v;},keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0)+stick('gamepad_leftx'),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0)+stick('gamepad_lefty'):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)-stick('gamepad_lefty')]:[0,0,0],direction=o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),length=Math.hypot(...direction),maxSpeed=o.crouched&&move.crouchSpeed!==undefined?Math.min(o.navigationControl?.speed??Infinity,move.crouchSpeed):o.navigationControl?.speed??move.speed,target=direction.map(v=>v/Math.max(1,length)*maxSpeed),velocity=r?.p?array(r.body.linvel()):o.velocity??[0,0,0],blend=(o.navigationControl?.instant?1:Math.min(1,move.acceleration*step))*(launched.has(o)?launched.get(o)===0||!length?0:move.launchControl??1:1);
+      const stick=key=>{const v=keys.get(key)||0;return Math.abs(v)<.2?0:v;},keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0)+stick('gamepad_leftx'),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0)+stick('gamepad_lefty'):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)-stick('gamepad_lefty')]:[0,0,0],direction=o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),length=Math.hypot(...direction),maxSpeed=o.swimming?Math.min(o.navigationControl?.speed??Infinity,o.swimming.speed):o.crouched&&move.crouchSpeed!==undefined?Math.min(o.navigationControl?.speed??Infinity,move.crouchSpeed):o.navigationControl?.speed??move.speed,target=direction.map(v=>v/Math.max(1,length)*maxSpeed),velocity=r?.p?array(r.body.linvel()):o.velocity??[0,0,0],blend=(o.navigationControl?.instant?1:Math.min(1,move.acceleration*step))*(launched.has(o)?launched.get(o)===0||!length?0:move.launchControl??1:1);
       const ride=!top&&r?.body.isDynamic()?rideVelocity(o,step):null;
       for(const i of top||o.navigationControl&&r?.dim===2?[0,1]:r?.dim===2?[0]:[0,2]){const own=velocity[i]-(ride?.before[i]??0);velocity[i]=own+(target[i]-own)*blend+(ride?.velocity[i]??0);}if(ride?.velocity[1]<0&&!launched.has(o))velocity[1]=Math.min(velocity[1],ride.velocity[1]);
       if(jumps.has(o.id)&&move.jumpSpeed!==undefined&&o.grounded&&!o.crouched)velocity[1]=move.jumpSpeed;
+      if(r&&!!o.swimming!==!!r.swam){r.swam=!!o.swimming;r.configuration=undefined;}if(o.swimming&&!top)velocity[1]=swimVelocity(o.swimming,velocity[1],sceneWorldPosition(o,objects)[1],controlled&&allow?keys:null,jumps.has(o.id),step);
       if(r?.body.isDynamic())r.body.setLinvel(xyz(constrained(r,velocity)),true);else if(!r?.p){setSceneWorldPosition(o,sceneWorldPosition(o,objects).map((v,i)=>v+velocity[i]*step),objects);o.velocity=velocity;options.update?.(o);changedPose=true;}
     }
     return changedPose;
@@ -429,6 +431,9 @@ export function createRigidPhysics(objects,options={}){
     return output({hit:true,position:new Vector3(...array(h.witness1)).applyQuaternion(rotationQ).add(new Vector3(...array(c.collider.translation()))).toArray(),normal:new Vector3(...array(h.normal1)).applyQuaternion(rotationQ).toArray(),actor:c.object.id},h.time_of_impact);
   }
   const state={backend:'rapier',objects,gameplay:options.gameplay||null,
+    // Called before every fixed step with (step seconds, physics clock): forces that must not depend on the frame rate.
+    stepForces:new Set(),get elapsed(){return elapsed;},
+    bodyState(o){const r=dynamic(o);return {dimension:r.dim,mass:r.body.mass(),gravity:Math.hypot(...gravity)*Math.abs(r.p.gravityScale??1),center:array(r.body.worldCom()),rotation:r.dim===2?new Quaternion().setFromAxisAngle(new Vector3(0,0,1),r.body.rotation()):new Quaternion().copy(r.body.rotation()),velocity:array(r.body.linvel()),angularVelocity:r.dim===2?[0,0,r.body.angvel()]:array(r.body.angvel())};},
     // Only consecutive synchronous velocity/force/sleep writes share a sync.
     // Scene edits and queries remain outside this scope and synchronize normally.
     writeBatch(callback){alive();if(writingBatch)throw Error('물리 쓰기 묶음 중첩');sync();writingBatch=true;try{return callback();}finally{writingBatch=false;}},
@@ -477,7 +482,7 @@ export function createRigidPhysics(objects,options={}){
     inspect(){alive();sync();return {backend:'rapier',fixedStep:dt,elapsed,dimensions:[...spaces].map(([dimension,s])=>({dimension,breakCandidates:s.joints.breakableCount,bodies:[...s.bodies.values()].map(r=>({id:r.object.id,bodyType:typeOf(r.p),position:array(r.body.translation()),velocity:array(r.body.linvel()),angularVelocity:dimension===2?[0,0,r.body.angvel()]:array(r.body.angvel()),mass:r.body.mass(),sleeping:r.body.isSleeping(),colliders:r.colliders.size})),joints:[...s.joints.values()].map(j=>({owner:j.object.id,component:j.component.id,type:j.component.properties.jointType,connectedBody:j.component.properties.connectedBody||null}))}))};},
     timings(){return {...timing};},
     step(delta,limit=maxSubsteps){alive();if(!prepared)throw Error('물리 월드를 먼저 준비하세요.');if(!Number.isFinite(delta)||delta<0)throw Error('물리 시간을 확인하세요.');const at=options.profile?performance.now():0;accumulator=Math.min(accumulator+delta,dt*maxSubsteps);let count=0;
-      while(accumulator+1e-9>=dt&&count<limit){sync();if(movement(dt))sync();for(const o of forceObjects)for(const c of objectComponents(o).filter(c=>['ConstantForce','ConstantForce2D'].includes(c.type)&&c.properties?.enabled!==false)){const p={...componentDefaultValues(c.type),...c.properties},r=record(o,c.type.endsWith('2D')?2:3);if(!r?.body.isDynamic())continue;r.body.addForce(xyz(p.force),p.force.some(v=>v!==0));r.body.addTorque(r.dim===2?p.torque[2]:xyz(p.torque),p.torque.some(v=>v!==0));}
+      while(accumulator+1e-9>=dt&&count<limit){sync();if(movement(dt))sync();if(state.stepForces.size)state.writeBatch(()=>{for(const f of state.stepForces)f(dt,elapsed);});for(const o of forceObjects)for(const c of objectComponents(o).filter(c=>['ConstantForce','ConstantForce2D'].includes(c.type)&&c.properties?.enabled!==false)){const p={...componentDefaultValues(c.type),...c.properties},r=record(o,c.type.endsWith('2D')?2:3);if(!r?.body.isDynamic())continue;r.body.addForce(xyz(p.force),p.force.some(v=>v!==0));r.body.addTorque(r.dim===2?p.torque[2]:xyz(p.torque),p.torque.some(v=>v!==0));}
         for(const[dimension,s]of spaces){wakeMotorJoints(s);checkJointBreaks(s,dimension);s.vehicles?.step(dt);s.deformables?.step(dt);const solverAt=options.profile?performance.now():0;stepWorld(s.world,s.eventQueue,s.hooks);if(options.profile)timing.solverMs+=performance.now()-solverAt;s.deformables?.postStep(dt);checkJointBreaks(s,dimension,elapsed+dt);}updateObjects();for(const s of spaces.values()){s.vehicles?.publish();s.deformables?.publish();}collectContacts();trackLandings();elapsed+=dt;accumulator=Math.max(0,accumulator-dt);count++;jumps.clear();
         inputs.clear();for(const s of spaces.values())for(const r of s.pRecords??[])if(r.p){r.body.resetForces(false);r.body.resetTorques(false);}
       }
