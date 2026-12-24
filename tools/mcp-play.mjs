@@ -1,0 +1,117 @@
+// Bounded play tests for AI clients. playTest runs the game logic of a project in a child process without a window (unsaved
+// editor documents included) and returns logs, the failing blueprint node, and the final state. renderFrame runs the
+// hidden native player for the same frames and returns its last picture. The editor queue is never held while they run.
+import fs from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFile,spawn} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+
+const self=fileURLToPath(import.meta.url),root=path.resolve(import.meta.dirname,'..');
+const fps=60,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+// [{key,at,until,value}] or [{click:[x,y],at}] in seconds → per-frame engine input packets.
+export function inputPackets(inputs=[],frames,size=[1280,720]){
+  if(!Array.isArray(inputs)||inputs.length>500)throw Error('inputs는 500개 이하 목록이에요.');const packets=[];
+  const frame=(seconds,where)=>{if(!Number.isFinite(seconds)||seconds<0)throw Error(where+': 0 이상의 초로 적으세요.');return Math.round(seconds*fps);};
+  const add=(at,packet)=>{if(at<frames)packets.push({frame:at,...packet});};
+  for(const [i,row] of inputs.entries()){
+    const where='inputs['+i+']',at=frame(row?.at??0,where+'.at');
+    if(at>=frames)throw Error(where+': 실행 시간('+(frames/fps)+'초) 안에서 시작해야 해요.');
+    const point=row.click||row.move;
+    if(point){if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))throw Error(where+': [x,y] 화면 좌표('+size.join('x')+')로 적으세요.');add(at,{device:'mouse',pointer:{position:point,size},...(row.click?{key:'LeftMouseButton',value:1}:{})});if(row.click)add(at+Math.max(1,frame(row.until??row.at??0,where)-at),{device:'mouse',key:'LeftMouseButton',value:0});continue;}
+    if(typeof row.key!=='string'||!row.key||row.key.length>80)throw Error(where+': key(예: "D", "Space", "ArrowLeft") 또는 click:[x,y]를 적으세요.');
+    const value=row.value??1;if(!Number.isFinite(value)||Math.abs(value)>1)throw Error(where+'.value는 -1~1이에요.');
+    const device=/^gamepad/i.test(row.key)?'gamepad':/mouse/i.test(row.key)?'mouse':'keyboard';
+    add(at,{device,key:row.key,value});if(row.until!==undefined){const end=frame(row.until,where+'.until');if(end<=at)throw Error(where+': until은 at보다 커야 해요.');add(end,{device,key:row.key,value:0});}
+  }
+  return packets.sort((a,b)=>a.frame-b.frame);
+}
+const secondsToFrames=seconds=>{if(!Number.isFinite(seconds)||seconds<=0||seconds>120)throw Error('seconds는 0보다 크고 120 이하로 정하세요.');return Math.max(1,Math.round(seconds*fps));};
+
+// Child process: killed as a tree at the deadline or on cancel, so a stuck game or compiler never outlives the test.
+function bounded(command,args,{env,input,seconds,signal}){
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted)return reject(Error('실행을 취소했어요.'));
+    const child=spawn(command,args,{env:{...process.env,...env},windowsHide:true,stdio:['pipe','pipe','pipe']}),out=[];let errors='',reason='';
+    const stop=why=>{if(reason)return;reason=why;if(process.platform==='win32')execFile('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true},()=>child.kill());else child.kill('SIGKILL');};
+    const timer=setTimeout(()=>stop('timeout'),seconds*1000),cancel=()=>stop('cancel');signal?.addEventListener('abort',cancel,{once:true});
+    child.stdout.on('data',d=>out.push(d));child.stderr.on('data',d=>{errors=(errors+d).slice(-20000);});child.stdin.on('error',()=>{});
+    const end=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);};
+    child.once('error',error=>{end();reject(error);});
+    child.once('close',code=>{end();if(reason==='cancel')return reject(Error('실행을 취소했어요.'));resolve({code,out:Buffer.concat(out).toString('utf8'),errors,timedOut:reason==='timeout'});});
+    child.stdin.end(input??'');
+  });
+}
+export async function playTest(source,{seconds=2,inputs,scene,watch,sampleEvery,timeoutSeconds=60},signal){
+  const frames=secondsToFrames(seconds);if(!Number.isFinite(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>600)throw Error('timeoutSeconds는 1~600으로 정하세요.');
+  if(watch!==undefined&&(!Array.isArray(watch)||watch.some(w=>typeof w!=='string')))throw Error('watch는 오브젝트 이름이나 id 목록이에요.');
+  if(sampleEvery!==undefined&&!(sampleEvery>0))throw Error('sampleEvery는 0보다 큰 초예요.');
+  const job={...source,frames,inputs:inputPackets(inputs,frames),scene,watch,sampleEvery,deadlineMs:timeoutSeconds*1000};
+  const run=await bounded(process.execPath,[self,'--play-child'],{input:JSON.stringify(job),seconds:timeoutSeconds+5,signal});
+  if(run.timedOut)return {ok:false,error:{message:'실행이 '+timeoutSeconds+'초 안에 끝나지 않아 멈췄어요. 끝나지 않는 반복이 있는지 보고, C++ 첫 컴파일이면 timeoutSeconds를 늘리세요.'},engineOutput:run.errors.slice(-1500)};
+  const line=run.out.split('\n').find(l=>l.startsWith('HB_PLAY\t'));
+  if(!line)return {ok:false,error:{message:'실행 프로세스가 결과 없이 끝났어요(코드 '+run.code+').'},engineOutput:run.errors.slice(-3000)};
+  return JSON.parse(line.slice(8));
+}
+
+// ---- picture ----
+export function playerExecutable(){return [process.env.HB_NATIVE_PLAYER,path.join(root,'HBNativePlayer.exe'),path.join(root,'dist/HBEngineNative/HBNativePlayer.exe')].find(file=>file&&existsSync(file));}
+export async function renderFrame(source,{seconds,inputs,scene,camera,width=960,height=540,timeoutSeconds=90},signal){
+  const player=playerExecutable();if(!player)throw Error('네이티브 실행 파일(HBNativePlayer.exe)을 찾지 못해 화면을 그릴 수 없어요. 엔진을 빌드하거나 설치본의 tools/hb-mcp.mjs를 등록하세요.');
+  if(![width,height].every(Number.isInteger)||width<320||width>1920||height<180||height>1080)throw Error('화면 크기는 320x180~1920x1080으로 정하세요.');
+  const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+  if(camera&&(!vector(camera.position)||!vector(camera.target)))throw Error('camera는 {position:[x,y,z],target:[x,y,z]}예요.');
+  const frames=seconds?secondsToFrames(seconds):4,work=await fs.mkdtemp(path.join(os.tmpdir(),'hb-mcp-render-')),report=path.join(work,'report.json'),job=path.join(work,'playtest.json');
+  try{
+    await fs.mkdir(path.join(work,'Profile'));await fs.writeFile(job,JSON.stringify({overlay:source.overlay,frames,inputs:inputPackets(inputs,frames)}));
+    const run=await bounded(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',path.dirname(player),'--editor-project',source.file,'--editor-profile',path.join(work,'Profile'),'--editor-size',width+'x'+height,...(scene?['--editor-scene',scene]:[]),...(camera?['--editor-simulate',[...camera.position,...camera.target].join(',')]:[])],
+      {env:{HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/fps),HB_USER_DATA_DIR:path.join(work,'UserData')},seconds:timeoutSeconds,signal});
+    const pixels=await fs.readFile(report+'.rgba').catch(()=>null);
+    if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}
+    const stats=JSON.parse(await fs.readFile(report,'utf8')),[w,h]=stats.canvas||[width,height],{encodePng}=await import('./png-encode.mjs');
+    return {width:w,height:h,png:encodePng(w,h,pixels).toString('base64')};
+  }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}
+}
+
+// ---- inside the running game ----
+// Unsaved editor documents answer project.read, so every reader (scenes, blueprints, C++ sources) sees them.
+export function overlayProject(project,overlay={}){
+  const files=new Map(Object.entries(overlay).map(([name,text])=>[name,Buffer.from(text)])),read=project.read.bind(project);
+  if(files.size)project.read=async name=>{const bytes=files.get(name);return bytes?{file:(await read(name)).file,size:bytes.length,bytes}:read(name);};return project;
+}
+// Errors thrown while a node runs carry that node: innermost node wins, inherited nodes point at the blueprint that owns them.
+export async function traceNodeErrors(){
+  const [{BlueprintRuntime},{blueprintGraphView,nodeTitle}]=await Promise.all([import('../prototype/blueprint-runtime.js'),import('../prototype/blueprint-model.js')]);
+  let last=null,frozen=false;
+  const describe=(vm,node,f)=>{const {b,g}=f,inherited=b.root.inheritance?.nodeOrigins?.[node.id],actor=vm.object(b.self);let view='event',title=node.key;try{view=inherited?.view||blueprintGraphView(b.root,g);title=nodeTitle(node,g);}catch{}
+    return {blueprint:inherited?.path||actor?.blueprintAsset||b.root.inheritance?.path||b.root.name,view:(b.root.functions||[]).find(d=>d.id===view)?.name||view,node:inherited?.node||node.id,key:node.key,title,object:{id:b.self,name:actor?.name},...(f.stack?.length?{calls:f.stack.slice(-8)}:{})};};
+  const mark=(error,vm,node,f)=>{if(error&&typeof error==='object'&&!error.hbNode)try{error.hbNode=describe(vm,node,f);}catch{}throw error;};
+  for(const name of ['execute','evaluate']){const original=BlueprintRuntime.prototype[name];BlueprintRuntime.prototype[name]=async function(node,f,...rest){if(!frozen)last=[this,node,f];try{return await original.call(this,node,f,...rest);}catch(error){mark(error,this,node,f);}};}
+  const stop=BlueprintRuntime.prototype.stop;BlueprintRuntime.prototype.stop=function(...args){frozen=true;return stop.apply(this,args);};
+  const start=BlueprintRuntime.prototype.start;BlueprintRuntime.prototype.start=function(...args){frozen=false;return start.apply(this,args);};
+  return {of:error=>error?.hbNode||(last?describe(...last):null)};
+}
+const round=v=>typeof v==='number'?Math.round(v*1000)/1000:Array.isArray(v)?v.map(round):v;
+async function playChild(){
+  let text='';for await(const chunk of process.stdin)text+=chunk;const job=JSON.parse(text),began=Date.now();
+  console.log=(...values)=>console.error(...values);
+  const trace=await traceNodeErrors(),{runProject}=await import('./run-project.mjs'),{readProjectManifest}=await import('./project-manifest.mjs');
+  const logs=[],samples=[];let vm,frame=0,stopped,failure,time=0,logCount=0,initial=new Map();
+  const everyFrames=job.sampleEvery?Math.max(1,Math.round(job.sampleEvery*fps)):0;
+  const pick=()=>{const objects=vm?.objects||[];if(job.watch)return job.watch.map(ref=>objects.find(o=>o.id===ref)||objects.find(o=>o.name===ref)||{missing:ref});
+    return objects.filter(o=>{const before=initial.get(o.id);return !before||before!==JSON.stringify(o.position)||vm.bindings.some(b=>b.self===o.id);}).slice(0,20);};
+  const brief=o=>o.missing?{missing:o.missing,message:'실행이 끝났을 때 이 오브젝트가 없어요(파괴됐거나 이름이 달라요).'}:{id:o.id,...(o.name!==o.id?{name:o.name}:{}),position:round(o.position),...(o.rotation?.some(Boolean)?{rotation:round(o.rotation)}:{}),...(o.scale?.some(v=>v!==1)?{scale:round(o.scale)}:{}),...(o.visible===false?{visible:false}:{}),...(vars=>Object.keys(vars).length?{variables:vars}:{})(Object.fromEntries(vm.bindings.filter(b=>b.self===o.id).flatMap(b=>(b.root.variables||[]).map(v=>[v.name,round(b.variables.get(v.id))]))))};
+  try{
+    await runProject(job.file,{scene:job.scene,frames:job.frames,inputs:job.inputs,captureState:false,openProject:async file=>{const record=await readProjectManifest(file);overlayProject(record.project,job.overlay);return record;},
+      onLog:message=>{logCount++;if(logs.length<200)logs.push({frame,message:String(message?.text??message).slice(0,2000)});},
+      beforeFrame:(at,state)=>{if(vm!==state){vm=state;initial=new Map(vm.objects.map(o=>[o.id,JSON.stringify(o.position)]));}frame=at;if(Date.now()-began>job.deadlineMs){stopped='timeout';return {stop:true};}},
+      onFrame:(at,state)=>{time=state.core.time;frame=at+1;if(everyFrames&&frame%everyFrames===0&&samples.length<100)samples.push({seconds:round(frame/fps),objects:pick().filter(o=>!o.missing).map(o=>({id:o.id,position:round(o.position)}))});}});
+  }catch(error){failure=error;}
+  const node=failure&&trace.of(failure),quit=!failure&&!stopped&&frame<job.frames;
+  const result={ok:!failure&&!stopped,seconds:round(time),frames:frame,...(quit?{stoppedBy:'Quit Game node'}:{}),...(failure?{error:{message:String(failure.message).split('\n')[0],...(node||{})}}:stopped?{error:{message:'제한 시간에 닿아 '+frame+'프레임에서 멈췄어요. timeoutSeconds를 늘리거나 seconds를 줄이세요.'}}:{}),
+    logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(vm?{objects:pick().map(brief),objectCount:vm.objects.length}:{}),...(samples.length?{samples}:{})};
+  await new Promise(done=>process.stdout.write('HB_PLAY\t'+JSON.stringify(result)+'\n',done));process.exit(0);
+}
+if(process.argv[2]==='--play-child'&&process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await playChild();
