@@ -80,6 +80,14 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"초기화",L"Reset"},{L"제거",L"Remove"},{L"활성화",L"Enabled"},{L"밉 자동 상주",L"Auto Mip Residency"},{L"텍스처 우선순위",L"Texture Priority"},{L"메시",L"Mesh"},{L"머테리얼",L"Material"},{L"라이트맵",L"Lightmap"},
         {L"간접광 강도",L"Indirect Intensity"},{L"반사·라이트맵 혼합",L"Reflection / Lightmap Blend"},{L"베이크 기여",L"Contributes to Bake"},{L"표시",L"Visible"},{L"그림자 생성",L"Cast Shadows"},{L"그림자 받기",L"Receive Shadows"},
         {L"부모",L"Parent"},{L"태그",L"Tags"},{L"레이어",L"Layer"},{L"잠금",L"Locked"},{L"블루프린트",L"Blueprint"},{L"색",L"Color"},{L"강도",L"Intensity"},{L"범위",L"Range"},{L"시야각",L"Field of View"},{L"근거리",L"Near Clip"},{L"원거리",L"Far Clip"},
+        // control rig editor (node field names follow; first entry of a word wins)
+        {L"컨트롤 릭",L"Control Rig"},{L"릭",L"Rig"},{L"자동 릭 만들기",L"Create Automatic Rig"},{L"자동 릭 다시 만들기",L"Rebuild Automatic Rig"},{L"컨트롤 자리 편집",L"Edit Control Placement"},{L"컨트롤 추가",L"Add Control"},{L"컨트롤 삭제",L"Delete Control"},{L"노드 그래프",L"Node Graph"},{L"3D 보기",L"3D View"},
+        {L"시퀀스",L"Sequence"},{L"시간 (초)",L"Time (s)"},{L"이 시간의 키 삭제",L"Delete Keys at This Time"},{L"자동 키",L"Auto Key"},{L"클립에서 가져오기",L"Import from Clip"},{L"키 넣기",L"Set Key"},{L"모두 키 넣기",L"Key All"},{L"클립으로 굽기",L"Bake to Clip"},
+        {L"자세",L"Pose"},{L"좌우 바꾸기",L"Mirror Pose"},{L"반대쪽에 복사",L"Copy to Other Side"},{L"모두 초기화",L"Reset All"},{L"IK·FK 맞추기",L"Match IK and FK"},{L"보기",L"View"},{L"이동 경로",L"Motion Path"},{L"앞뒤 자세 겹쳐 보기",L"Onion Skin"},
+        {L"뼈 위치 사용",L"Rest on Bone"},{L"위치 제한",L"Position Limit"},{L"회전 제한",L"Rotation Limit"},{L"값 제한",L"Value Limit"},{L"반대쪽",L"Mirror Control"},
+        {L"뼈",L"Bone"},{L"기준",L"From"},{L"영향",L"Weight"},{L"영향을 정할 컨트롤",L"Weight Control"},{L"부모들",L"Parents"},{L"바라보는 축",L"Aim Axis"},{L"위쪽 유지",L"Keep Up"},{L"최대 각도",L"Max Angle"},{L"끝 뼈",L"Tip Bone"},{L"시작 뼈",L"Root Bone"},{L"팔꿈치·무릎 방향",L"Pole"},{L"끝 뼈 회전",L"Tip Rotation"},
+        {L"늘이기",L"Stretch"},{L"최대 늘이기",L"Max Stretch"},{L"허용 오차 (m)",L"Precision (m)"},{L"지나갈 점",L"Points"},{L"목표들",L"Goals"},{L"루트 움직임",L"Root Behavior"},{L"원본 뼈",L"Source Bone"},{L"입력 최소",L"From Min"},{L"입력 최대",L"From Max"},{L"출력 최소",L"To Min"},{L"출력 최대",L"To Max"},{L"범위 안으로",L"Clamp"},{L"빠르기 (Hz)",L"Frequency (Hz)"},
+        {L"멈춤",L"Stop"},{L"재생",L"Play"},{L"종류",L"Type"},{L"크기",L"Size"},{L"모델",L"Model"},{L"새로 만들기",L"New"},{L"계산",L"Operation"},{L"목표",L"Goal"},{L"감쇠",L"Damping"},{L"없음",L"None"},
         // visual effect graph
         {L"파티클",L"Particles"},{L"견본으로 바꾸기",L"Replace with Template"},{L"고르기",L"Choose"},{L"바꾸기",L"Replace"},{L"길이 (초)",L"Duration (s)"},{L"반복",L"Loop"},{L"미리 돌려 두기 (초)",L"Prewarm (s)"},{L"매개변수",L"Parameter"},
         {L"매개변수 추가",L"Add Parameter"},{L"숫자",L"Number"},{L"벡터",L"Vector"},{L"사용",L"Enabled"},{L"공간",L"Space"},{L"최대 개수 (0 자동)",L"Capacity (0 = Auto)"},{L"무작위 번호",L"Seed"},{L"이미터",L"Emitter"},

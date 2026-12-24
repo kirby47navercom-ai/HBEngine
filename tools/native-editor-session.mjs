@@ -68,6 +68,9 @@ import {testMethods} from './project-tests.mjs';
 import {scriptMethods} from './editor-scripts.mjs';
 import {readOnly} from './ai-bridge.mjs';
 import {vfxGraphModel,vfxGraphInputs,editVfxGraph} from '../prototype/vfx-editing.js';
+import {rigGraphModel,editRigGraph} from '../prototype/control-rig-editing.js';
+import {rigEditor} from './native-editor-rig.mjs';
+import {rigWorkspace} from './control-rig-authoring.mjs';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
@@ -76,6 +79,7 @@ const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
 const graphKind = doc => doc.kind === 'blueprint' || materialKinds.has(doc.kind) || gameplayGraphs.has(doc.kind)||vfxGraph(doc);
 const previewKind = doc => vfxGraph(doc)||doc.kind==='blueprint'||doc.kind==='materialinstance'||doc.kind==='modelimport'||Object.hasOwn(worldAssetTypes,doc.kind)||materialKinds.has(doc.kind);
 const timelineKind = doc => ['curve','animation','sequenceasset','montage'].includes(doc.kind);
+import {controlRigError} from '../prototype/control-rig-assets.js';
 const sequenceTracks=['position','rotation','scale','visible','camera','timeScale','event','animation','audio'];
 const sampleSequenceTrack=(sampler,track,time)=>['audio','animation'].includes(track.type)
   ?sampler.clip(track,time)?.clip
@@ -144,7 +148,7 @@ export function nativeEditorSession(bridge) {
   };
   const conditionOps=type=>type==='trigger'?['true']:type==='bool'?['true','false']:type==='enum'?['eq','ne']:['eq','ne','gt','ge','lt','le'];
   const revision = doc => documentRevision(doc.data);
-  const response = async doc => ({...summary(doc), revision:await revision(doc), tabs:tabs(), text:doc.kind === 'text' ? doc.data : JSON.stringify(doc.data, null, 2), graph:graphKind(doc), form:doc.kind !== 'text' && !graphKind(doc)});
+  const response = async doc => ({...summary(doc), revision:await revision(doc), tabs:tabs(), text:doc.kind === 'text' ? doc.data : JSON.stringify(doc.data, null, 2), graph:graphKind(doc)||rigs.graphMode(doc), form:doc.kind !== 'text' && !graphKind(doc) && !rigs.graphMode(doc),...(rigs.is(doc)?{rig:!rigs.graphMode(doc)}:{})});
   const check = async (doc, expected) => {
     if (await revision(doc) !== expected) throw Object.assign(Error('문서가 변경됐어요. 다시 읽으세요.'), {code:'REVISION_CONFLICT'});
   };
@@ -309,6 +313,10 @@ export function nativeEditorSession(bridge) {
       Object.assign(addSceneComponent(object,'LevelStreaming').properties,{scene:asset,mode:'always'});
     }else if(kind==='vfx'){
       object=make('empty');addSceneComponent(object,'VisualEffect').properties.effect=asset;
+    }else if(kind==='controlrig'){
+      // Onto a selected character, otherwise the rig's own model comes with it.
+      const own=actor&&!actor.locked&&objectComponents(actor).some(c=>c.type==='MeshRenderer'&&c.properties.mesh);if(own){(objectComponents(actor).find(c=>c.type==='ControlRig')||addSceneComponent(actor,'ControlRig')).properties.rig=asset;return actor.id;}
+      if(!data.model)throw Error('릭에 모델을 먼저 골라 주세요.');object=make('empty');addSceneComponent(object,'MeshRenderer').properties.mesh=data.model;addSceneComponent(object,'ControlRig').properties.rig=asset;
     }else if(kind==='tilemap'){
       object=make('tilemap');
       object.components.find(row=>row.type==='TilemapRenderer').properties.tilemap=asset;
@@ -352,6 +360,7 @@ export function nativeEditorSession(bridge) {
     if(doc.kind==='animgraph')return animationGraphModel(doc.data,view);
     if(gameplayGraphs.has(doc.kind))return gameplayGraph(doc.kind,doc.data);
     if(vfxGraph(doc))return vfxGraphModel(doc.data,view,type=>typeColors[type]||typeColors.any);
+    if(rigs.is(doc))return rigGraphModel(doc.data,type=>typeColors[type]||typeColors.any);
     const data = structuredClone(doc.data), bp = doc.kind === 'blueprint', graph = graphFor(doc, data, view);
     const nodes = graph.nodes.map(node => {
       const pins = bp ? {inputs:effectivePins(node,'in',graph),outputs:effectivePins(node,'out',graph)} : materialPins(node,graph);
@@ -615,6 +624,9 @@ export function nativeEditorSession(bridge) {
     };
     return resolveTakePresetTree(file,read,root?{root:{data:root.data,revision:await revision(root)}}:{});
   };
+  const rigFiles=rigWorkspace(project),rigs=rigEditor({project,rigs:rigFiles,load:file=>loadDocument(file),change:(...args)=>change(...args),
+    readAsset:async file=>documents.items.get(file)?.data??JSON.parse((await projectText(project(),file)).replace(/^\uFEFF/,'')),
+    makeFile:async(file,kind)=>(await project().create(path.posix.dirname(file),kind,path.posix.basename(file))).path});
   const methods = {
     // AI bridge discovery: every editor command name.
     'editor.methods': () => Object.keys(methods).sort(),
@@ -1320,7 +1332,7 @@ export function nativeEditorSession(bridge) {
     'editor.historyJump': async ({path,steps,expectedRevision}) => {const doc=targetDocument(path);await check(doc,expectedRevision);if(!Number.isInteger(steps)||steps<-doc.history.length||steps>doc.future.length)throw Error('기록 위치를 확인하세요.');let result=await response(doc);for(let i=0;i<Math.abs(steps);i++)result=await restore(steps<0?'history':'future',steps<0?'future':'history',path,await revision(doc));return result;},
     'editor.redo': ({path,expectedRevision}) => restore('future','history',path,expectedRevision),
     'scene.catalog': () => ({placements:placementCatalog.map(({key,label,category})=>({id:key,label,group:category})),components:Object.keys(componentDefinitions)}),
-    'scene.hierarchy': ({query}={}) => scene().data.objects.map(object=>{const {id,name,kind,parent,visible,locked,components}=object;return {id,name,kind,parent,visible,locked,folder:object.folder||'',prefab:Boolean(object.prefabLink),camera:components?.some(c=>c.type==='Camera'&&c.properties?.enabled!==false)??kind==='camera',...(typeof query==='string'&&query.trim()?{match:sceneMatches(object,query.trim())}:{})};}),
+    'scene.hierarchy': async ({query}={}) => (rigs.is(current())?(await rigs.scene(current())).objects.slice(1):scene().data.objects).map(object=>{const {id,name,kind,parent,visible,locked,components}=object;return {id,name,kind,parent,visible,locked,folder:object.folder||'',prefab:Boolean(object.prefabLink),camera:components?.some(c=>c.type==='Camera'&&c.properties?.enabled!==false)??kind==='camera',...(typeof query==='string'&&query.trim()?{match:sceneMatches(object,query.trim())}:{})};}),
     'scene.copy': ({path,ids}) => {
       const doc=targetDocument(path);if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
       const list=(Array.isArray(ids)?ids:[]).filter(id=>doc.data.objects.some(o=>o.id===id));
@@ -1432,10 +1444,12 @@ export function nativeEditorSession(bridge) {
       return {...await response(doc),lightmap:{path:targetPath,pages:asset.maps.length,updated:targets,stats:generated.stats}};
     },
     'scene.edit': async ({path,action,id,ids,target,key,delta,axis,value,asset,position,rotation,clipboard,snap,space,expectedRevision}) => {
-      const doc=targetDocument(path);
-      if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
+      const doc=targetDocument(path),rig=rigs.is(doc);
+      if(!rig&&!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
       await check(doc,expectedRevision);
-      const next=structuredClone(doc.data), byId=new Map(next.objects.map(actor=>[actor.id,actor]));
+      // Controls of a rig are edited through the same commands; the result becomes control values.
+      if(rig&&!rigs.edits(action)){const names=Array.isArray(ids)&&ids.length?ids:[id];if(action==='delete'&&rigs.state(doc).setup)rigs.remove(doc,names);else if(action==='resetTransform')await rigs.reset(doc,names,value);else throw Error('컨트롤 릭에서는 쓸 수 없는 명령이에요.');return {...await response(doc),selection:action==='delete'?'':id};}
+      const before=rig?await rigs.scene(doc):null,next=rig?structuredClone({objects:before.objects}):structuredClone(doc.data), byId=new Map(next.objects.map(actor=>[actor.id,actor]));
       // Create empty parent (Unreal Ctrl+G group / Unity "Create Empty Parent"): an empty at the selection centre takes the
       // selected objects as children, keeping their world transforms; it sits under their common parent if they share one.
       if(action==='groupParent'){
@@ -1455,7 +1469,7 @@ export function nativeEditorSession(bridge) {
         const list=(Array.isArray(ids)&&ids.length?ids:[id]),vec=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
         if(!value||typeof value!=='object'||!['position','rotation','scale'].some(k=>vec(value[k])))throw Error('붙여 넣을 트랜스폼이 없어요.');
         for(const x of list){const o=byId.get(x);if(!o)throw Error('오브젝트를 선택하세요.');if(o.locked)continue;for(const k of ['position','rotation','scale'])if(vec(value[k]))o[k]=[...value[k]];}
-        change(doc,next);return {...await response(doc),selection:id||list[0]};
+        if(rig)await rigs.commitScene(doc,before,next,action);else change(doc,next);return {...await response(doc),selection:id||list[0]};
       }
       // Reset transform (Unity Reset / Unreal reset arrows): local position, rotation or scale of every selected object.
       if(action==='resetTransform'){const list=Array.isArray(ids)&&ids.length?ids:[id];if(!['position','rotation','scale'].includes(value))throw Error('초기화할 트랜스폼을 고르세요.');
@@ -1572,9 +1586,12 @@ export function nativeEditorSession(bridge) {
           next.objects=next.objects.filter(item=>item.id!==id);selection='';
         } else throw Error('장면 편집 명령을 확인하세요.');
       }
-      change(doc,next);
+      if(rig)await rigs.commitScene(doc,before,next,action);else change(doc,next);
       return {...await response(doc),selection,...(selections?{selections}:{})};
     },
+    // Details of a control rig: rows for the panel with the edit behind every control, and those edits.
+    'rig.fields': ({path,...params})=>{const doc=targetDocument(path);if(!rigs.is(doc))throw Error('컨트롤 릭을 선택하세요.');return rigs.fields(doc,params);},
+    'rig.edit': async ({path,expectedRevision,...params})=>{const doc=targetDocument(path);if(!rigs.is(doc))throw Error('컨트롤 릭을 선택하세요.');await check(doc,expectedRevision);const result=await rigs.edit(doc,params);return {...await response(doc),...result};},
     'scene.viewport': async params=>{
       const {width,height}=params;
       if (!bridge||![width,height].every(value=>Number.isInteger(value)&&value>0&&value<=16384)) throw Error('장면 뷰포트 연결이나 크기를 확인하세요.');
@@ -1588,7 +1605,7 @@ export function nativeEditorSession(bridge) {
         return view.draw(doc.data,project(),params);
       }
       viewport??=nativeEditorViewport(bridge);
-      return viewport.draw(scene().data,project(),params);
+      return viewport.draw(rigs.is(current())?await rigs.scene(current(),{selected:params.selected,dragging:/Preview$/.test(params.command||'')}):scene().data,project(),params);
     },
     // data: the PNG as base64 (AI clients) instead of a file in Saved/Screenshots.
     'scene.screenshot': async ({data=false}={})=>{
@@ -2043,7 +2060,7 @@ export function nativeEditorSession(bridge) {
     },
     'asset.fields': async ({path,parts=[]}) => {if(layerNames===null){const config=await projectConfig();layerNames=Array.from({length:32},(_,i)=>(config?.data.collisionLayers||['Default'])[i]||'');}return fieldsFor(targetDocument(path),parts);},
     'graph.inputs': async ({path,view='event',id}) => {
-      const doc=targetDocument(path);await loadGraphNative(doc);if(vfxGraph(doc))return vfxGraphInputs(doc.data,view,id);
+      const doc=targetDocument(path);await loadGraphNative(doc);if(vfxGraph(doc))return vfxGraphInputs(doc.data,view,id);if(rigs.is(doc))return rigs.graphInputs(doc,id);
       const graph=graphFor(doc,structuredClone(doc.data),view), node=graph.nodes.find(row=>row.id===id);
       if (!node) throw Error('노드가 없어요.');
       const bp=doc.kind==='blueprint', pins=bp?effectivePins(node,'in',graph):materialPins(node,graph).inputs;
@@ -2134,7 +2151,7 @@ export function nativeEditorSession(bridge) {
     },
     'graph.copy': ({path,view='event',ids})=>{
       const doc=targetDocument(path);
-      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind)||vfxGraph(doc))throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
+      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind)||vfxGraph(doc)||rigs.is(doc))throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
       const graph=graphFor(doc,structuredClone(doc.data),view);
       return doc.kind==='blueprint'?{type:'HBBlueprintNodes',...blueprintClipboard(doc.data,graph,ids)}:copyMaterialNodes(graph,new Set(ids));
     },
@@ -2273,6 +2290,7 @@ export function nativeEditorSession(bridge) {
         changeGameplayGraph(doc,next,{action,id,key,x,y,from,to,pin,output});
         return {...await response(doc),model:gameplayGraph(doc.kind,doc.data)};
       }
+      if(rigs.is(doc)){const next=structuredClone(doc.data),id2=editRigGraph(next,{action,id,ids,x,y,key,from,to,pin,output,value},await rigs.bones(doc)),problem=controlRigError(next);if(problem)throw Error(problem);change(doc,next);return {...await response(doc),...(id2?{selection:id2}:{}),model:graphModel(doc,view)};}
       if(vfxGraph(doc)){change(doc,editVfxGraph(structuredClone(doc.data),view,{action,id,ids,x,y,key,from,to,pin,output,value}));return {...await response(doc),model:graphModel(doc,view)};}
       const next = structuredClone(doc.data), graph = graphFor(doc,next,view), bp = doc.kind === 'blueprint';
       const readMaterial=async name=>{
@@ -2394,24 +2412,25 @@ export function nativeEditorSession(bridge) {
     const result=edit(next);if(!apply)return result;
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
-  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,rigs:rigFiles,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
   Object.assign(methods,testMethods({project,source:methods['ai.playSource']}),pluginMethods({record:()=>{project();return record;}}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);
     if(file!==undefined||expected!==undefined)await check(doc,expected);
     if (doc[from].length) {
       doc.historyLabels??=[];doc.futureLabels??=[];const labels=from==='history'?[doc.historyLabels,doc.futureLabels]:[doc.futureLabels,doc.historyLabels];labels[1].push(labels[0].pop()??'편집');
-      doc[to].push(doc.data);
+      const previous=doc.data;doc[to].push(doc.data);
       doc.data = doc[from].pop();
       doc.dirty = JSON.stringify(doc.data) !== doc.saved;
       if(doc.kind==='text'&&doc.path.startsWith('Source/'))nativeMetadata=new WeakMap();
+      if(rigs.is(doc))await rigs.restored(doc,previous,from==='history');
     }
     return response(doc);
   }
   const actionLabels={add:'오브젝트 추가',placeAsset:'에셋 배치',delete:'삭제',translate:'이동',rotate:'회전',scale:'크기',rename:'이름 바꾸기',duplicate:'복제',paste:'붙여넣기',component:'컴포넌트 추가',removeComponent:'컴포넌트 제거',resetTransform:'트랜스폼 초기화',groupParent:'빈 부모로 묶기',pasteTransform:'트랜스폼 붙여넣기',moveComponent:'컴포넌트 순서',resetComponent:'컴포넌트 초기화',particlePreset:'파티클 프리셋',pasteComponentValues:'컴포넌트 값 붙여넣기',pasteComponent:'컴포넌트 붙여넣기',reparent:'부모 변경',lock:'잠금',visible:'보이기',setWorldTransform:'조종 위치 적용',prefabApply:'프리팹 적용',prefabRevert:'프리팹 되돌리기',prefabRefresh:'프리팹 새로 고침',prefabUnpack:'프리팹 풀기'};
   const dispatch=async (method,params={}) => {
     if (!Object.hasOwn(methods,method)) throw Error('지원하지 않는 편집기 명령이에요.');
-    requestLabel=scriptRun?scriptRun.label:method==='scene.edit'?actionLabels[params.action]||params.action:method==='asset.fieldEdit'?'속성: '+params.key:method==='scene.runtimeSet'?'실행 설정: '+params.key:method==='scene.bakeLightmaps'?'라이트맵 베이크':method==='navmesh.bake'?'내비 메시 굽기':method==='lod.generate'?'LOD 자동 생성':method==='ai.graphWrite'||method==='ai.sceneWrite'?'AI 편집':method;
+    requestLabel=scriptRun?scriptRun.label:method==='scene.edit'?actionLabels[params.action]||params.action:method==='asset.fieldEdit'?'속성: '+params.key:method==='scene.runtimeSet'?'실행 설정: '+params.key:method==='rig.edit'?'릭 편집':method==='scene.bakeLightmaps'?'라이트맵 베이크':method==='navmesh.bake'?'내비 메시 굽기':method==='lod.generate'?'LOD 자동 생성':method==='ai.graphWrite'||method==='ai.sceneWrite'?'AI 편집':method;
     return methods[method](params);
   };
   // Script commands take turns with the editor's own requests; whoever queues those replaces enqueue(task,method).
