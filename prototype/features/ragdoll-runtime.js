@@ -22,7 +22,7 @@ export const runtime={id:'ragdoll',create(host){
     vmNow=vm;row.ragdoll?.dispose();row.ragdoll=new Ragdoll({object:o,group,asset:await assetOf(o,p,group),space:await space(vm),physics:host.physics(vm),component,settings:p,moved});row.key=key;row.group=group;return row.ragdoll;}
   // Starts a ragdoll from the pose the bones have now, for other systems too (crowds: put the crowd pose on the bones of an
   // object with a Ragdoll component, then call this with now:true and the crowd member's velocity in m/s).
-  async function start(vm,o,options={}){const ragdoll=await prepare(vm,o),row=rows.get(o.id);ragdoll.start({strength:enabledComponent(o,'Ragdoll').strength,...options});row.order=++serial;row.idle=0;if(options.impulse)ragdoll.impulse({bone:options.impulseBone||'',value:options.impulse,position:options.position});return ragdoll;}
+  async function start(vm,o,options={}){const ragdoll=await prepare(vm,o),row=rows.get(o.id);ragdoll.start({strength:enabledComponent(o,'Ragdoll').strength,...options});row.dead=!!healthOf(o)&&!!o.healthState?.dead;row.order=++serial;row.idle=0;if(options.impulse)ragdoll.impulse({bone:options.impulseBone||'',value:options.impulse,position:options.position});return ragdoll;}
   let serial=0;
   const running=(o,hint)=>{const r=rows.get(o.id);if(r?.object!==o||!r.ragdoll?.active)throw Error(name(o)+': 래그돌이 실행 중이 아니에요. '+hint);return r.ragdoll;};
   const share=(v,label)=>{v??=0;if(!Number.isFinite(v)||v<0||v>1)throw Error(label+'은 0–1로 적어 주세요: '+v);return v;};

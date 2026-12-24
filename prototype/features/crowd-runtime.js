@@ -1,5 +1,5 @@
 import {objectsWhere} from '../object-revision.js';
-import {componentDefaults} from '../scene-components.js';
+import {componentDefaults,enabledComponent} from '../scene-components.js';
 import {dressCrowdMember} from '../crowd-bake.js';
 import {healthOf,healthState} from '../health-component.js';
 import {sceneWorldMatrix} from '../scene-runtime.js';
@@ -23,14 +23,20 @@ export const runtime={id:'crowd',create({hooks,operation,physics,target,sceneWor
   const groupIds=(row,name)=>{const ids=row.world.groups.map((g,i)=>i);if(!name)return ids;const at=row.world.groups.findIndex(g=>g.name===name);if(at<0)throw Error('군중 묶음 "'+name+'"이(가) 없어요. 있는 것: '+row.world.groups.map(g=>g.name).join(', '));return [at];};
   const emit=async(vm,row,key,args)=>{for(const b of vm.bindings.filter(b=>b.self===row.object.id))await vm.emit(b,key,args);};
   const drop=async(row,actor,vm)=>{if(vm.object(actor))await operation('sceneDestroy',{target:actor},{self:row.object.id,root:{components:[]}},vm);};
-  async function promote(row,member,name,vm){
-    const m=row.world.member(member);if(!m||m.health<=0)throw Error('바꿀 군중이 없어요. 살아 있는 번호를 넣어 주세요: '+member);if(m.promoted)return row.actors.get(member)?.id||null;const cls=name||row.p.promoteTo;if(!cls)throw Error('군중을 무엇으로 바꿀지 promoteTo나 Blueprint에 클래스 이름을 적어 주세요.');
+  async function promote(row,member,name,vm,fallen=false){
+    const m=row.world.member(member);if(!m||m.health<=0&&!fallen)throw Error('바꿀 군중이 없어요. 살아 있는 번호를 넣어 주세요: '+member);if(m.promoted)return row.actors.get(member)?.id||null;const cls=name||row.p.promoteTo;if(!cls)throw Error('군중을 무엇으로 바꿀지 promoteTo나 Blueprint에 클래스 이름을 적어 주세요.');
     if(/^Assets\//.test(cls))await hooks.spawnCatalog?.ensure?.(cls);const b={self:row.object.id,root:{components:[]}},{return:id}=await operation('sceneSpawn',{class:cls,transform:{position:m.position,rotation:[0,m.yaw,0],scale:[1,1,1]}},b,vm),o=id&&vm.object(id);if(!o)throw Error('군중을 "'+cls+'"(으)로 바꾸지 못했어요. 클래스 이름을 확인하세요.');
     // The feet of the object, not its origin, go where the member stood.
     let low=Infinity;for(const s of physics(vm).solids?.().list||[])if(s.object===o&&!s.p.trigger){const box=colliderBounds(s.collider);if(box)low=Math.min(low,box.min[1]);}const lift=Number.isFinite(low)?m.position[1]+.02-low:0;if(lift)setSceneWorldPosition(o,[m.position[0],m.position[1]+lift,m.position[2]],vm.objects);
     const mesh=hooks.mesh(id);if(mesh)dressCrowdMember(mesh,row.looks[m.look],m.seed);if(mesh?.userData.animations?.some(c=>c.name===m.clip)&&!o.components?.some(c=>c.type==='AnimationGraph'&&c.properties?.enabled!==false))await operation('playAnimation',{target:id,clip:m.clip,loop:true,time:m.clipTime},b,vm);
-    const h=healthOf(o);if(h)healthState(o,h).current=h.maxHealth*Math.min(1,m.health/(row.p.health||100));
+    const h=healthOf(o);if(h){const s=healthState(o,h);s.current=h.maxHealth*Math.min(1,m.health/(row.p.health||100));s.dead=fallen;}
     row.world.promote(member);row.actors.set(member,{id,lift});await emit(vm,row,'onCrowdPromoted',{member,actor:id});return id;
+  }
+  // A member that lost all health falls as a ragdoll with the speed and push it had, and is removed with its body like any other.
+  async function fall(row,member,vm){
+    const w=row.world,velocity=[w.vx[member]+w.kx[member],0,w.vz[member]+w.kz[member]],id=await promote(row,member,'',vm,true),o=vm.object(id);
+    try{if(!enabledComponent(o,'Ragdoll'))throw Error('바꿀 블루프린트에 Ragdoll 컴포넌트가 없어요: '+row.p.promoteTo);await vm.ragdolls.start(vm,o,{velocity});row.actors.get(member).fell=w.time;}
+    catch(error){row.noFall=true;row.notes=[...(row.notes||[]),'쓰러질 때 래그돌을 쓰지 못했어요. '+error.message];console.error('군중 "'+(row.object.name||row.object.id)+'": '+row.notes.at(-1));await demote(row,member,vm);}
   }
   async function demote(row,member,vm){const a=row.actors.get(member);if(!a)return -1;row.actors.delete(member);const o=vm.object(a.id),h=healthOf(o);row.world.demote(member);if(h){const left=healthState(o,h).current/h.maxHealth;if(left<=0)row.world.hurt(member,Infinity);else row.world.health[member]=left*(row.p.health||100);}await drop(row,a.id,vm);await emit(vm,row,'onCrowdDemoted',{member});return member;}
   const players=vm=>[...new Set([...(vm.localPlayers?.views?.()||[]).map(v=>v?.pawn?.id??v?.pawn),hooks.gameplay?.pawn?.id??hooks.gameplay?.pawn])].map(id=>id&&vm.object(id)).filter(Boolean);
@@ -63,7 +69,8 @@ export const runtime={id:'crowd',create({hooks,operation,physics,target,sceneWor
         const g=w.grid;w.externals=w.posts.concat(crowdObstacles(movers.filter(s=>vm.object(s.object.id)===s.object),{before:row.before,dt:delta,players:ids}).filter(c=>{const cell=g.at(c.x,c.z);return cell>=0&&c.high>g.height[cell]+.2&&c.low<g.height[cell]+2;})).slice(0,512);for(const e of w.externals)e.radius=Math.min(e.radius,1.1);
         for(const o of pawns)if(!w.externals.some(e=>e.id===o.id)){const at=sceneWorldPosition(o,vm.objects);w.externals.push({x:at[0],z:at[2],vx:o.velocity?.[0]||0,vz:o.velocity?.[2]||0,radius:.35,player:true,id:o.id});}
         w.advance(delta);
-        for(const e of w.events.splice(0)){if(e.key==='down')await emit(vm,row,'onCrowdDown',{member:e.member,position:[w.x[e.member],w.y[e.member],w.z[e.member]]});}
+        for(const e of w.events.splice(0)){if(e.key!=='down')continue;const position=[w.x[e.member],w.y[e.member],w.z[e.member]];if(row.p.ragdollOnDown&&row.p.promoteTo&&!row.noFall&&w.alive[e.member]===1&&row.actors.size<row.p.promoteMax)await fall(row,e.member,vm);await emit(vm,row,'onCrowdDown',{member:e.member,position});}
+        for(const [member,a] of [...row.actors])if(a.fell!==undefined&&w.time-a.fell>(w.groups[w.group[member]].corpseSeconds??8)){row.actors.delete(member);await drop(row,a.id,vm);w.remove(member);}
         if(tick%10===0)for(const [id,group] of w.groups.entries())if(group.goal&&group.count&&!row.arrived.has(id)){let there=0;for(let i=0;i<w.high;i++)if(w.group[i]===id&&w.alive[i]===1&&w.flags[i]&4)there++;if(there>=group.count*.8){row.arrived.add(id);await emit(vm,row,'onCrowdArrived',{group:group.name});}}
         if(row.p.promoteTo&&tick%6===0){const far=row.p.promoteDistance,places=pawns.map(o=>sceneWorldPosition(o,vm.objects)),gap=i=>Math.min(...places.map(q=>Math.hypot(q[0]-w.x[i],q[2]-w.z[i])));
           if(far>0&&places.length){for(const member of [...row.actors.keys()])if(gap(member)>far*1.4)await demote(row,member,vm);for(const q of places)for(const i of w.within(q[0],q[1],q[2],far)){if(row.actors.size>=row.p.promoteMax)break;await promote(row,i,'',vm);}}

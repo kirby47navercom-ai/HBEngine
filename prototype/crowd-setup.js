@@ -7,7 +7,7 @@ import {bakeCrowdLook} from './crowd-bake.js';
 import {crowdPerson,crowdCar} from './crowd-figure.js';
 import {crowdPresets,compileCrowdBehavior,crowdBehaviorError} from './crowd-behavior.js';
 import {splineCurve} from './spline-curve.js';
-export const crowdScenes=[['street','거리'],['plaza','광장'],['battlefield','전쟁터'],['traffic','차도'],['custom','직접 구성']];
+export const crowdScenes=[['street','길거리'],['plaza','광장'],['battlefield','전쟁터'],['traffic','차도'],['custom','직접 구성']];
 const palette=(...rows)=>Object.fromEntries(rows.flatMap(v=>Array.isArray(v)?v.filter(r=>r?.material&&Array.isArray(r.colors)).map(r=>[r.material,r.colors]):Object.entries(v||{})));
 const list=v=>Array.isArray(v)?v:[],vec=(v,n=3)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
 export function crowdSetupError(p){
