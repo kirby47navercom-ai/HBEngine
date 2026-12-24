@@ -61,6 +61,7 @@ import {resolveTakePresetTree,takePresetGroups,takePresetRevisionGuard} from '..
 import {applyTakePreset,takePresetFromSequence} from '../prototype/take-preset-assets.js';
 import {captureSaveSettings} from '../prototype/audio-capture-save.js';
 import {authoringMethods} from './mcp-authoring.mjs';
+import {testMethods} from './project-tests.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
 const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
@@ -564,7 +565,7 @@ export function nativeEditorSession(bridge) {
     const size=jsonList(doc,parts)&&Array.isArray(data)?[{key:'length',label:'개수',type:'number',control:{kind:'text',value:String(data.length)}}]:[];
     return size.concat(Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
       const type = value === null ? 'null' : typeof value;
-      const definition=component&&componentDefinitions[component.type]?.properties[key];
+      const definition=component&&componentDefinitions[component.type]?.properties[key]||doc.kind==='gametest'&&!parts.length&&{scene:{label:'장면',type:'asset',assetKind:'scene'},blueprint:{label:'테스트 블루프린트',type:'asset',assetKind:'blueprint'},seconds:{label:'게임 시간 제한(초)'},passAtEnd:{label:'시간이 끝나면 통과'},timeoutSeconds:{label:'실제 시간 제한(초)'},inputs:{label:'입력'}}[key];
       const label = definition?.label || fieldLabels[key] || value?.name || key;
       const modelChoices=modelSettings?(key==='sourceUnit'?modelUnitChoices:key==='sourceUp'?modelUpChoices:null)
         :lodMode&&key==='mode'?[['distance','거리'],['screen','화면 높이']]:null;
@@ -2308,6 +2309,7 @@ export function nativeEditorSession(bridge) {
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
   Object.assign(methods,authoringMethods({project,record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,testMethods({project,source:methods['ai.playSource']}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);
     if(file!==undefined||expected!==undefined)await check(doc,expected);

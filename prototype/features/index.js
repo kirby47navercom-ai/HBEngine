@@ -10,12 +10,14 @@ import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
 import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
+import {feature as testing} from './testing.js';
 export const features=[
   spline,
   characterMovement,
   http,
   outline,
   splitScreen,
+  testing,
   uiNavigation,
   video,
 ];

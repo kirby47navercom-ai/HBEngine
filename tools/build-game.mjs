@@ -1,5 +1,6 @@
 import {nativeModuleKey} from '../prototype/native-entry.js';
 import {stripEditorQueryTesters} from '../prototype/editor-query-cook.js';
+import {stripTestNodes} from '../prototype/test-assets.js';
 import {resolveEffectDefinition} from '../prototype/effect-scaling.js';
 import {writeGameResources} from './game-resource-archive.mjs';
 import {fileContent,isFileContent,writeBuildContent,buildChunkBytes} from './build-content.mjs';
@@ -64,13 +65,15 @@ export async function inspectBuild(record,profile,{signal}={}){
   for(const file of nativeFiles)await include(file.path);
   if(!gameInstanceAsset){const selected=new Set();for(const scene of enabled){const data=JSON.parse(await fs.readFile((await record.project.read(scene)).file,'utf8'));const sceneConfig=data.runtime?.gameConfig||projectGameConfig;if(sceneConfig){const config=JSON.parse(await fs.readFile((await record.project.read(sceneConfig)).file,'utf8'));if(!validAsset('gameconfig',config))throw Error('게임 설정 형식 오류');if(config.gameInstance)selected.add(config.gameInstance);}}if(selected.size>1)throw Error('빌드 장면의 GameInstance 클래스는 하나로 지정하세요.');gameInstanceAsset=[...selected][0]||'';}
   if(gameInstanceAsset.startsWith('Source/')){const {root:gameRoot,asset}=await gameInstanceBlueprint(gameInstanceAsset,{readText:async name=>fs.readFile((await record.project.read(name)).file,'utf8')});gameInstanceAsset=asset;content.set(asset,Buffer.from(json(gameRoot)));await include(gameRoot.native.headerPath);await include(gameRoot.native.sourcePath);}else if(gameInstanceAsset)await include(gameInstanceAsset);
-  for(const f of files.filter(f=>f.kind!=='folder'&&!assetTypes[f.kind]?.editorOnly&&f.path.startsWith('Assets/')&&(f.kind!=='scene'||enabled.has(f.path))))await include(f.path);
+  // Blueprints made only for automatic tests stay out (a game asset that refers to one still brings it in).
+  const testOnly=new Set();for(const f of files.filter(f=>f.kind==='gametest'))try{testOnly.add(JSON.parse(await fs.readFile((await record.project.read(f.path)).file,'utf8')).blueprint);}catch{}
+  for(const f of files.filter(f=>f.kind!=='folder'&&!testOnly.has(f.path)&&!assetTypes[f.kind]?.editorOnly&&f.path.startsWith('Assets/')&&(f.kind!=='scene'||enabled.has(f.path))))await include(f.path);
   for(const [name,bytes] of content){
     let data;const kind=assetKind(name);
     if(/\.hb[^/]+\.json$/i.test(name)){data=JSON.parse(bytes);if(!validAsset(kind,data))throw Error('에셋 검증 실패: '+name);}
     else if(name.endsWith('.json')||name.endsWith('.gltf')){try{data=JSON.parse(bytes);}catch{continue;}}
     else continue;
-    const gameData=stripEditorQueryTesters(data,kind);if(gameData!==data){data=gameData;content.set(name,Buffer.from(json(data)));}
+    const gameData=stripTestNodes(stripEditorQueryTesters(data,kind),kind);if(gameData!==data){data=gameData;content.set(name,Buffer.from(json(data)));}
     if(kind==='blueprint'&&nativeTypeReference(data.native)){const types=await createNativeTypeImportResolver(async name=>content.get(await include(name)).toString('utf8'))(data.native);if(!validAsset('blueprint',{...data,native:types}))throw Error('타입 라이브러리와 빌드 BP가 맞지 않아요: '+name);}
     else if(kind==='blueprint'&&data.native){
       const n=data.native,headerPath=await include(n.headerPath||'Source/DoorController.h'),sourcePath=await include(n.sourcePath||'Source/DoorController.cpp'),header=canonicalNativeText(content.get(headerPath).toString('utf8')),source=canonicalNativeText(content.get(sourcePath).toString('utf8'));
