@@ -16,6 +16,8 @@ function world(withProbe){
   const group=new THREE.Group(),mesh=new THREE.Mesh(geometries[i%2],new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL((i%7)/7,.5,.5)}));mesh.castShadow=mesh.receiveShadow=true;mesh.uuid='mesh-'+i;group.uuid='group-'+i;group.add(mesh);root.add(group);watchStaticGroup(group,object);groups.set(object.id,group);objects.push(object);}
  const sync=o=>{const g=groups.get(o.id);g.position.fromArray(o.position);g.rotation.set(...o.rotation);g.scale.fromArray(o.scale);touchTransform(o);};for(const o of objects)sync(o);
  const sun=new THREE.DirectionalLight(0xffffff,2);sun.position.set(10,20,5);sun.castShadow=true;sun.shadow.camera.left=sun.shadow.camera.bottom=-8;sun.shadow.camera.right=sun.shadow.camera.top=8;scene.add(sun,sun.target);
+ // Cascades reach every object here, and an off-screen shadow caster is never skipped: one small shadow map leaves groups to skip.
+ if(withProbe)sun.userData.hbShadowCascades=1;
  let probe=null;if(withProbe){probe=new THREE.Group();probe.userData={objectId:'Probe',reflectionProbes:[{id:'Room',properties:{size:[30,10,30],refreshVersion:0}}]};scene.add(probe);}
  const camera=new THREE.PerspectiveCamera(50,1,.1,60);camera.position.set(0,12,18);camera.lookAt(0,0,0);
  return {scene,camera,objects,groups,sync,sun,probe};
