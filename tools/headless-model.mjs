@@ -2,13 +2,14 @@ import {createHash} from 'node:crypto';
 import {normalizeModelImport,tagModelSubassets,applyModelImportTransform} from '../prototype/model-import.js';
 import {applyModelOverrides} from '../prototype/model-subasset-overrides.js';
 import {hashModelEmbeddedImages,tagModelMaterials} from '../prototype/model-material-extraction.js';
+import {applyDenseMesh} from '../prototype/dense-mesh-source.js';
 import {rememberAnimationBindPose} from '../prototype/animation-skeleton.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
-const limit=64*1024*1024;
+const poseLimit=64*1024*1024,geometryLimit=1024*1024*1024;
 const gltfFilters={9728:THREE.NearestFilter,9729:THREE.LinearFilter,9984:THREE.NearestMipmapNearestFilter,9985:THREE.LinearMipmapNearestFilter,9986:THREE.NearestMipmapLinearFilter,9987:THREE.LinearMipmapLinearFilter};
 const integer=value=>Number.isInteger(value)&&value>=0;
 function glb(source){
@@ -33,9 +34,11 @@ function checkHierarchy(nodes){
 
 // Reuse the game's loader for hierarchy, skins, names and interpolation. Meshes are
 // pose targets only; buffer views are read lazily without fetching textures or URLs.
-export async function loadHeadlessModel(project,name,{geometry=false,loadTexture,metadata:explicitMetadata,extract=false}={}){
+export async function loadHeadlessModel(project,name,{geometry=false,loadTexture,metadata:explicitMetadata,extract=false,dense=applyDenseMesh}={}){
+  // Drawing needs the whole mesh; pose readers keep the small limit.
+  const limit=geometry?geometryLimit:poseLimit,limitText=limit/1024/1024+' MiB';
   if(!/\.(gltf|glb)$/i.test(name))throw Error('화면 없는 모델 포즈 로드는 glTF/GLB를 사용하세요: '+name);
-  const read=async source=>{const {file,size,bytes:data,readBytes}=await project.read(source);if(size>limit)throw Error('모델 포즈 원본은 64 MiB까지 지원해요.');const bytes=data??(readBytes?await readBytes():await fs.readFile(file));if(bytes.length>limit)throw Error('모델 포즈 원본은 64 MiB까지 지원해요.');return bytes;};
+  const read=async source=>{const {file,size,bytes:data,readBytes}=await project.read(source);if(size>limit)throw Error('모델 원본은 '+limitText+'까지 지원해요.');const bytes=data??(readBytes?await readBytes():await fs.readFile(file));if(bytes.length>limit)throw Error('모델 원본은 '+limitText+'까지 지원해요.');return bytes;};
   const source=await read(name),{json,binary}=/\.glb$/i.test(name)?glb(source):{json:JSON.parse(source.toString('utf8'))};
   if(json?.asset?.version!=='2.0'||json.asset.minVersion&&json.asset.minVersion!=='2.0')throw Error('glTF 모델 포즈 버전 오류');
   for(const [key,max] of [['nodes',10000],['buffers',1024],['bufferViews',16384],['accessors',16384],['meshes',10000],['skins',1024],['animations',1024]])if(json[key]!==undefined&&(!Array.isArray(json[key])||json[key].length>max))throw Error('glTF 모델 포즈 개수 오류: '+key);
@@ -50,7 +53,7 @@ export async function loadHeadlessModel(project,name,{geometry=false,loadTexture
       else if(typeof buffer.uri!=='string')throw Error('glTF 버퍼 주소 오류');
       else if(/^data:/i.test(buffer.uri)){if(!/^data:application\/(?:octet-stream|gltf-buffer);base64,/i.test(buffer.uri))throw Error('glTF data 버퍼 형식 오류');const encoded=buffer.uri.slice(buffer.uri.indexOf(',')+1);if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded))throw Error('glTF base64 버퍼 오류');bytes=Buffer.from(encoded,'base64');}
       else {const uri=decodeURIComponent(buffer.uri);if(/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(uri)||uri.includes('\\')||/[?#]/.test(uri))throw Error('모델 버퍼는 프로젝트 내부 파일을 사용하세요.');bytes=await read(path.posix.normalize(path.posix.join(path.posix.dirname(name),uri)));}
-      if(bytes.length<buffer.byteLength)throw Error('glTF 버퍼가 선언보다 짧아요.');total+=bytes.length;if(total>limit*2)throw Error('모델 포즈 버퍼 총량 제한128 MiB');return bytes.subarray(0,buffer.byteLength);
+      if(bytes.length<buffer.byteLength)throw Error('glTF 버퍼가 선언보다 짧아요.');total+=bytes.length;if(total>limit*2)throw Error('모델 버퍼는 모두 합해 '+limit*2/1024/1024+' MiB까지 지원해요.');return bytes.subarray(0,buffer.byteLength);
     })());return buffers.get(index);
   };
   const manager=new THREE.LoadingManager();manager.setURLModifier(()=>{throw Error('화면 없는 포즈 로드는 외부 주소를 읽지 않아요.');});
@@ -79,7 +82,7 @@ export async function loadHeadlessModel(project,name,{geometry=false,loadTexture
         }
       });
     }
-    tagModelSubassets(result.scene,{format:'gltf',associations:result.parser.associations,json:result.parser.json});let metadata=explicitMetadata;if(metadata===undefined)try{metadata=normalizeModelImport(JSON.parse((await read(name+'.import.json')).toString('utf8')));}catch(error){if(error.code!=='ENOENT')throw error;}if(metadata){if(metadata.sourceHash&&metadata.sourceHash!==createHash('sha256').update(source).digest('hex'))throw Error('모델 원본이 변경됐어요. 다시 가져오세요: '+name);applyModelOverrides(loaded.object,metadata.subassets,{trustedIndices:!!metadata.sourceHash});loaded=applyModelImportTransform(loaded,metadata,{format:'gltf'});}rememberAnimationBindPose(loaded.object);return loaded;}
+    tagModelSubassets(result.scene,{format:'gltf',associations:result.parser.associations,json:result.parser.json});let metadata=explicitMetadata;if(metadata===undefined)try{metadata=normalizeModelImport(JSON.parse((await read(name+'.import.json')).toString('utf8')));}catch(error){if(error.code!=='ENOENT')throw error;}if(metadata){if(metadata.sourceHash&&metadata.sourceHash!==createHash('sha256').update(source).digest('hex'))throw Error('모델 원본이 변경됐어요. 다시 가져오세요: '+name);applyModelOverrides(loaded.object,metadata.subassets,{trustedIndices:!!metadata.sourceHash});loaded=applyModelImportTransform(loaded,metadata,{format:'gltf'});if(geometry&&dense&&metadata.settings?.denseMesh)await dense(loaded.object,name);}rememberAnimationBindPose(loaded.object);return loaded;}
   catch(error){for(const resource of resources)resource.dispose();throw error;}
 }
 export function disposeHeadlessModel(group){const resources=group?.userData.headlessResources;if(resources){for(const resource of resources)resource.dispose();resources.clear();}}

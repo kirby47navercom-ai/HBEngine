@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
 import {pruneCookCache} from './cook-cache.mjs';
+import {denseMeshes} from './dense-mesh.mjs';
 import {distanceFieldGeneratorHash,distanceFieldCacheKey,readCachedDistanceField} from './distance-field-cache.mjs';
 import {distanceFieldWorldInputs} from './distance-world-source.mjs';
 import {scenePrimitives} from '../prototype/scene-primitives.js';
@@ -42,7 +43,7 @@ export async function cookDistanceFields(project,content,{signal,packageBudget=3
  async function object(root,name){const meshes=[];root.traverseVisible(o=>{if(distanceFieldMeshEligible(o)&&(Array.isArray(o.material)?o.material:[o.material]).every(distanceFieldMaterialEligible))meshes.push(o);});for(const o of meshes)await geometry(o.geometry,name);}
  const primitives=scenePrimitives(defaultSurface);try{
   for(const scene of [...scenes,...[...content].filter(([n])=>n.endsWith('.hbprefab.json')).map(([,b])=>JSON.parse(b))])for(const row of scene.objects||[]){signal?.throwIfAborted();const root=primitives.build(row);try{await object(root,row.id);}finally{for(const resource of root.userData.resources||[])resource.dispose();}}
-  for(const name of [...content.keys()].filter(n=>/\.(?:gltf|glb|obj|fbx)$/i.test(n))){signal?.throwIfAborted();let root;try{if(/\.obj$/i.test(name)){const source=await project.read(name);if(source.size>8*1024*1024)throw Error('OBJ 거리장 쿠킹 입력 예산을 넘었어요.');root=new OBJLoader().parse(await fs.readFile(source.file,'utf8'));}else if(/\.(gltf|glb)$/i.test(name))root=(await loadHeadlessModel(project,name,{geometry:true})).object;else throw Error('FBX는 실행 중 거리장 생성 경로를 사용해요.');await object(root,name);}catch(error){if(signal?.aborted)throw signal.reason;report.unsupported++;example(name,error);}finally{if(root)release(root);}}
+  for(const name of [...content.keys()].filter(n=>/\.(?:gltf|glb|obj|fbx)$/i.test(n))){signal?.throwIfAborted();let root;try{if(/\.obj$/i.test(name)){const source=await project.read(name);if(source.size>8*1024*1024)throw Error('OBJ 거리장 쿠킹 입력 예산을 넘었어요.');root=new OBJLoader().parse(await fs.readFile(source.file,'utf8'));}else if(/\.(gltf|glb)$/i.test(name))root=(await loadHeadlessModel(project,name,{geometry:true,dense:(node,asset)=>denseMeshes.apply(project,node,asset)})).object;else throw Error('FBX는 실행 중 거리장 생성 경로를 사용해요.');await object(root,name);}catch(error){if(signal?.aborted)throw signal.reason;report.unsupported++;example(name,error);}finally{if(root)release(root);}}
   report.world=await distanceFieldWorldInputs(content,geometry,{signal});report.deferred+=report.world.deferred;report.unsupported+=report.world.unsupported;for(const row of report.world.examples)example(row.path,row.message);
  }finally{primitives.dispose();report.retention=await pruneCookCache(folder);}
  if(fields.size){content.set(distanceFieldCookManifest,Buffer.from(JSON.stringify({version:distanceFieldCookVersion,fields:[...fields.values()]})));report.manifest=distanceFieldCookManifest;report.fields=fields.size;}return report;

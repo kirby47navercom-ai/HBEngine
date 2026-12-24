@@ -3,6 +3,7 @@ import {componentDefaults} from '../scene-components.js';
 import {sceneMatrixCache,sceneWorldMatrix} from '../scene-runtime.js';
 import {VfxInstance,compiledEffect,colliderRows} from '../vfx-world.js';
 import {effectError} from '../vfx-graph.js';
+import {windAt,windSources} from '../wind.js';
 const componentsOf=o=>(o.components||[]).filter(c=>c.type==='VisualEffect');
 export const runtime={id:'vfx',create({hooks,target}){
   // One item per Visual Effect component; spawned effects have no object. rows and colliders are what effect-rendering.js draws.
@@ -28,7 +29,7 @@ export const runtime={id:'vfx',create({hooks,target}){
   async step(vm,delta){
     current=vm;vm.visualEffects=api;const objects=objectsWhere(vm.objects,'visualEffects',o=>!!o.components?.some(c=>c.type==='VisualEffect'));if(!objects.length&&!items.size&&!spawned.size)return;
     const matrices=sceneMatrixCache(vm.objects),live=new Set(),finished=[];let near=null;const collides=i=>i.effect.emitters.some(e=>e.collides.includes('scene'))&&!i.idle;
-    const wind=(matrix,extra)=>{const e=matrix.elements,scene=hooks.sceneWind?.([e[12],e[13],e[14]])||[0,0,0];return [0,1,2].map(k=>(scene[k]||0)+(extra?.[k]||0));};
+    const sources=windSources(vm.objects),wind=(matrix,extra)=>{const scene=windAt(sources,matrix.elements.slice(12,15),vm.core.time);return scene.map((v,k)=>v+(extra?.[k]||0));};
     for(const o of objects)for(const c of componentsOf(o)){const p=properties(c);if(p.enabled===false||o.poolActive===false){const row=items.get(c);if(row){live.add(c);if(row.active){row.active=false;row.instance?.stop(true);}}continue;}
       const row=await item(o,c);if(!row)continue;live.add(c);if(row.active===false&&row.autoplay)row.instance?.play();row.active=true;
       if(row.instance){const matrix=sceneWorldMatrix(o,vm.objects,matrices);if(collides(row.instance))near??=matrix;if(row.instance.advance(delta,matrix.clone(),wind(matrix,row.wind)))finished.push(o);}

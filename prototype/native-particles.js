@@ -1,9 +1,11 @@
-import {Mesh,PlaneGeometry,MeshBasicMaterial,Matrix4,Vector3} from 'three';
+import {Mesh,PlaneGeometry,MeshBasicMaterial,Matrix4,Quaternion,Vector3} from 'three';
 import {particleInteraction,particleEvent,resetParticleEvents,syncParticleEvents} from './particle-events.js';
 import {ParticleSimulation} from './scene-systems.js';
 
 const sorts=['none','distance','distanceReverse','depth','depthReverse','oldest','youngest'];
 // Shared emission timing and seeded births; living positions and counts stay in DirectX buffers.
+// Particles drift toward the wind's speed: as fast as their drag says, at least half of it a second.
+function particleWind(effect,force){const {p,group,renderer}=effect,at=renderer.hbWindAt&&p.windInfluence!==0?renderer.hbWindAt(new Vector3().setFromMatrixPosition(group.matrixWorld).toArray()):null;if(!at)return [...force];const wind=new Vector3(...at).multiplyScalar((p.windInfluence??1)*Math.max(p.drag,.5));if(p.simulationSpace!=='world')wind.applyQuaternion(group.getWorldQuaternion(new Quaternion()).invert());return force.map((v,i)=>v+wind.getComponent(i));}
 export class NativeParticleSimulation extends ParticleSimulation {
   constructor(renderer,group,p,map=null){
     super(p);this.renderer=renderer;this.group=group;this.map=map;this.capacity=p.maxParticles;this.disposed=false;this.submissions=0;this.readbacks=0;this.birthUploads=0;this.birthUploadBytes=0;
@@ -21,7 +23,7 @@ export class NativeParticleSimulation extends ParticleSimulation {
     for(let i=0;i<total;i++){const p=this.birth(matrix);values.push(...p.position,0,...p.velocity,p.lifetime);}
     if(total){++this.birthUploads;this.birthUploadBytes+=total*32;}return values;
   }
-  submit(delta,values){this.valid();syncParticleEvents(this);if(values.length)this.remainingLifetime=Math.max(this.remainingLifetime,this.p.lifetime,this.p.lifetimeMax);const interaction=particleInteraction(this.p);this.renderer.hbQueueParticles({op:'step',id:this.id,delta,force:[...this.p.force],gravity:this.p.gravity,drag:this.p.drag,births:values,...(interaction.mode||interaction.enabled?{interaction:{...interaction,time:this.time,generation:this.eventEpoch}}:{})});if(interaction.enabled&&delta>0)this.requestEvents();++this.submissions;this.lastCount=null;}
+  submit(delta,values){this.valid();syncParticleEvents(this);if(values.length)this.remainingLifetime=Math.max(this.remainingLifetime,this.p.lifetime,this.p.lifetimeMax);const interaction=particleInteraction(this.p);this.renderer.hbQueueParticles({op:'step',id:this.id,delta,force:particleWind(this,this.p.force),gravity:this.p.gravity,drag:this.p.drag,births:values,...(interaction.mode||interaction.enabled?{interaction:{...interaction,time:this.time,generation:this.eventEpoch}}:{})});if(interaction.enabled&&delta>0)this.requestEvents();++this.submissions;this.lastCount=null;}
   emit(count,matrix){this.valid();this.submit(0,this.births(count,matrix));}
   advance(delta,matrix){syncParticleEvents(this);this.valid();const count=this.emission(delta,matrix);if(this.paused)return;const previous=this.remainingLifetime;this.remainingLifetime=Math.max(0,previous-delta);if(!count){if(!previous){if(particleInteraction(this.p).enabled)this.requestEvents();++this.emptySkips;return;}if(!this.remainingLifetime&&!particleInteraction(this.p).enabled){this.clear();return;}}this.submit(delta,this.births(count,matrix));}
   requestEvents(){if(this.eventRequest)return;const epoch=this.eventEpoch;this.eventReadbacks=(this.eventReadbacks||0)+1;this.eventRequest=this.renderer.hbParticleEvents(this.id).then(packet=>{if(this.disposed||this.eventEpoch!==epoch)return;this.eventDroppedFrames=packet.droppedFrames;for(const batch of packet.batches){this.eventDropped=(this.eventDropped||0)+batch.dropped;for(const row of batch.events){const old=this.time;this.time=row.time;try{particleEvent(this,row.type,row,row.index);}finally{this.time=old;}}}}).catch(error=>{if(!this.disposed&&this.eventEpoch===epoch)this.eventError=error;}).finally(()=>{this.eventRequest=null;});}

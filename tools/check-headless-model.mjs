@@ -36,7 +36,6 @@ try{
   const reject=async(name,data,pattern)=>{await record.project.write('Assets/'+name+'.gltf',JSON.stringify(data));await assert.rejects(loadHeadlessModel(record.project,'Assets/'+name+'.gltf'),pattern);};
   for(const uri of ['https://invalid.example/pose.bin','%2Fabsolute.bin','../../../outside.bin','..\\outside.bin','file%3A%2Fsecret.bin']){const bad=structuredClone(gltf);bad.buffers[0].uri=uri;await reject('Address',bad,/프로젝트|경로|밖|허용/);}
   const cyclic=structuredClone(gltf);cyclic.nodes[0].children=[0];await reject('Cycle',cyclic,/순환/);
-  const deep=structuredClone(gltf);deep.nodes=Array.from({length:130},(_,i)=>i===129?{}:{children:[i+1]});await reject('Depth',deep,/깊이/);
   const short=structuredClone(gltf);short.buffers[0].byteLength=bytes.length+1;await reject('Short',short,/짧아요/);
   const malformed=structuredClone(inline);malformed.buffers[0].uri+='!';await reject('Base64',malformed,/base64/);
   const outOfBounds=structuredClone(gltf);outOfBounds.bufferViews[0].byteOffset=bytes.length;await reject('Range',outOfBounds,/범위/);

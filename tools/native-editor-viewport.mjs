@@ -14,6 +14,8 @@ import {loadModel} from '../prototype/engine-services.js';
 import {splineCurve} from '../prototype/spline-curve.js';
 import {enabledComponent} from '../prototype/scene-components.js';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
+import {denseMeshes} from './dense-mesh.mjs';
+import {denseMeshSource} from '../prototype/dense-mesh-source.js';
 import {installNativeAssets} from './native-game-platform.mjs';
 import {projectBytes,projectText} from './project-bytes.mjs';
 import {editorEffects} from './native-editor-effects.mjs';
@@ -86,7 +88,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     for(const id of ids)add(id,'selected');if(hoverId&&!ids.includes(hoverId))add(hoverId,'hover');
     for(const [mesh,line] of outlines)if(!used.has(mesh)){line.removeFromParent();if(!mesh.parent)outlines.delete(mesh);}}
   // Viewport stats (Unreal stat scene-like): visible objects and triangles.
-  const sceneStats=()=>{let triangles=0,meshes=0;world?.traverseVisible(n=>{if(!n.isMesh||n.userData.editorHelper)return;const g=n.geometry,count=g?.index?g.index.count:g?.attributes?.position?.count||0;triangles+=Math.floor(count/3)*(n.isInstancedMesh?n.count:1);meshes++;});return {objects:groups.size,meshes,triangles};};
+  const sceneStats=()=>{let triangles=0,meshes=0;world?.traverseVisible(n=>{if(!n.isMesh||n.userData.editorHelper)return;const g=n.geometry,count=g?.userData.hbDense?g.userData.hbDense.sourceTriangles*3:g?.index?g.index.count:g?.attributes?.position?.count||0;triangles+=Math.floor(count/3)*(n.isInstancedMesh?n.count:1);meshes++;});return {objects:groups.size,meshes,triangles};};
   // Editor viewport extras: floor grid, view modes (unlit / wireframe), marquee, camera bookmarks, quad panes.
   let grid=null,gridStep=0,marqueeLine=null,lastPane=0,viewModeShown='lit',axisWidget=null;const wire=new Map(),unlitMaterials=new WeakMap(),bookmarks=new Map();
   const wireMaterial=new THREE.LineBasicMaterial({color:0x9fc4ff,toneMapped:false});
@@ -124,13 +126,14 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     try { if (renderer) await renderer.dispose(); }
     finally {releaseVisual();renderer=null;project=null;camera=orthoCamera=null;}
   };
+  let denseEpoch=0;
   async function open(data,nextProject,assets) {
-    if (source===data && project===nextProject) return;
+    if (source===data && project===nextProject && denseEpoch===denseMeshes.epoch) return;
     const draft=data.assetDraft;
-    if(draft?.kind&&source?.assetDraft?.path===draft.path&&project===nextProject&&draft.data.terrain===source.assetDraft.data.terrain&&visual.updateWorldAsset(content.objects[0],draft.path,draft.data)){
+    if(denseEpoch===denseMeshes.epoch&&draft?.kind&&source?.assetDraft?.path===draft.path&&project===nextProject&&draft.data.terrain===source.assetDraft.data.terrain&&visual.updateWorldAsset(content.objects[0],draft.path,draft.data)){
       source=data;outlineKey=null;return;
     }
-    if(source&&project===nextProject&&!data.assetDraft&&!source.assetDraft&&data.objects.length===source.objects.length&&
+    if(denseEpoch===denseMeshes.epoch&&source&&project===nextProject&&!data.assetDraft&&!source.assetDraft&&data.objects.length===source.objects.length&&
       ['surface','environment','runtime'].every(key=>JSON.stringify(source[key])===JSON.stringify(data[key]))&&
       data.objects.every((actor,index)=>actor.id===source.objects[index].id&&visualKey(actor)===visualKey(source.objects[index]))){
       for(const [index,actor] of data.objects.entries()){
@@ -169,6 +172,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
       models.add(model.object);return model;
     },current:id=>groups.get(id),all:()=>[...groups.values()],editor:true,gameRenderer:renderer,error:message=>warnings.push(message)});
     effects=editorEffects({world,renderer,groups,read,loadTexture:assets.texture,loadModel:async name=>{const model=/\.(?:gltf|glb)$/i.test(name)?await loadHeadlessModel(project,name,{geometry:true,loadTexture:assets.modelTexture}):await loadModel(name);models.add(model.object);return model;}});
+    denseEpoch=denseMeshes.epoch;denseMeshSource.apply=(root,name)=>denseMeshes.apply(nextProject,root,name,{build:true}).then(rows=>{if(rows.length&&!rows.some(r=>r.state==='ready'||r.state==='building'))warnings.push(name.split('/').at(-1)+': '+rows[0].reason);});
     const objects=structuredClone(data.objects);
     for (const actor of objects) {
       const group=primitives.build(actor);groups.set(actor.id,group);owners.set(group,actor.id);
@@ -661,9 +665,9 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
         }
       }
     }finally{for(const n of hiddenForFrame)n.visible=true;if(pane)delete active.userData.gameViews;}
-    const {backend,shaderPreparation,calls,cameraViews,upscales,ldrAntiAliasingPasses}=renderer.hbDiagnostics();
+    const {backend,shaderPreparation,calls,cameraViews,upscales,ldrAntiAliasingPasses,dense,gpuTimeMs}=renderer.hbDiagnostics();denseMeshes.drawn=dense?{...dense,gpuMs:gpuTimeMs}:null;
     const ms=(a,b)=>Math.round((timing[b]-timing[a])*100)/100;
-    return {animating,effects:effects?.state()||[],editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,splineLine:splineLine?.geometry.attributes.position.count||0,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:sceneStats()}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
+    return {animating,effects:effects?.state()||[],editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,splineLine:splineLine?.geometry.attributes.position.count||0,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:{...sceneStats(),...(dense?{denseDrawn:dense.drawnTriangles,denseSource:dense.sourceTriangles,denseClusters:dense.drawnClusters}:{})}}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
   }
   // Lightmap bake input: one row per drawn object, world matrices current.
   const bakeRows=objects=>objects.flatMap(object=>{const root=groups.get(object.id);if(!root)return[];root.updateMatrixWorld(true);const renderer=(object.components||[]).find(c=>c.type==='MeshRenderer');return[{object,root,contribute:!!renderer&&renderer.properties?.enabled!==false&&renderer.properties?.contributeGI!==false}];});

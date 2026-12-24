@@ -18,7 +18,7 @@ export function editorEffects({world,renderer,groups,read,loadTexture,loadModel}
       const rows=[];let near=null,moving=false;for(const row of items.values()){if(!row.instance){moving=moving||!row.error;continue;}const i=row.instance;row.group.updateWorldMatrix(true,false);
         // Loops the preview of an effect that is over, after a short pause.
         if(i.finished){row.rest=(row.rest||0)+delta;if(row.rest>.7){row.rest=0;i.restart();}}
-        i.advance(delta,row.group.matrixWorld.clone(),row.wind||[0,0,0]);if(i.effect.emitters.some(e=>e.collides.includes('scene')))near??=row.group.matrixWorld;moving=true;rows.push({instance:i,objectId:row.objectId,visible:row.shown&&row.group.visible,order:row.order});}
+        const wind=renderer.hbWindAt?.(row.group.matrixWorld.elements.slice(12,15))||[0,0,0];i.advance(delta,row.group.matrixWorld.clone(),wind.map((v,k)=>v+(row.wind?.[k]||0)));if(i.effect.emitters.some(e=>e.collides.includes('scene')))near??=row.group.matrixWorld;moving=true;rows.push({instance:i,objectId:row.objectId,visible:row.shown&&row.group.visible,order:row.order});}
       const at=near?.elements;rendering.sync(rows,near?colliderRows(objects.filter(o=>groups.has(o.id)),{x:at[12],y:at[13],z:at[14]},{matrixOf:o=>{const g=groups.get(o.id);g.updateWorldMatrix(true,false);return g.matrixWorld;}}):null);return moving;
     },
     state(){return [...items].map(([id,row])=>({id,...(row.instance?row.instance.state():{alive:0,error:row.error})}));},
