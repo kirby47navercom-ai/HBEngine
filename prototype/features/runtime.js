@@ -13,6 +13,7 @@ import {runtime as water} from './water-runtime.js';
 import {runtime as wind} from './wind-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
 import {runtime as vfx} from './vfx-runtime.js';
+import {runtime as worldPartition} from './world-partition-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -29,6 +30,7 @@ export const runtimes=[
   video,
   water,
   wind,
+  worldPartition,
 ];
 let pluginRuntimes=[];
 export function setPluginRuntimes(list){pluginRuntimes=list;}

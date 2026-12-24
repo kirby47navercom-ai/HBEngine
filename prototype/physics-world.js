@@ -296,13 +296,15 @@ export function createRigidPhysics(objects,options={}){
     if(space.fixedContacts&&space.fixedStructure===fixedKey(space))return space.fixedContacts;space.fixedStructure=fixedKey(space);
     // Flat value list compared element-wise: no per-frame JSON of every static collider.
     const fixed=[...space.colliders.values()].filter(c=>!c.softBody&&c.collider.parent()?.isFixed()),signature=[];
-    for(const c of fixed){const t=c.collider.translation(),r=c.collider.rotation();signature.push(c.collider.handle,c.signature,t.x,t.y,t.z??0);if(typeof r==='number')signature.push(r);else signature.push(r.x,r.y,r.z,r.w);}
+    for(const c of fixed){const t=c.collider.translation(),r=c.collider.rotation(),at=signature.length;signature.push(c.collider.handle,c.signature,t.x,t.y,t.z??0);if(typeof r==='number')signature.push(r);else signature.push(r.x,r.y,r.z,r.w);const now=signature.slice(at+2);if(!c.fixedPose||now.some((v,i)=>v!==c.fixedPose[i]))c.fixedPose=now;}
     const old=space.fixedSignature;if(old&&old.length===signature.length&&old.every((v,i)=>v===signature[i]))return space.fixedContacts;space.fixedSignature=signature;
     const bounds=fixed.map(c=>{const p=c.collider.translation(),shape=c.collider.shape,radius=c.radius??(shape.radius!==undefined?shape.radius+(shape.halfHeight||0):Math.hypot(...array(shape.halfExtents).slice(0,dim)));return {c,position:array(p),radius,min:p.x-radius,max:p.x+radius};}).sort((a,b)=>a.min-b.min),contacts=[];
     for(let i=0;i<bounds.length;i++)for(let j=i+1;j<bounds.length&&bounds[j].min<=bounds[i].max;j++){
       const a=bounds[i],b=bounds[j],c=a.c,d=b.c,dx=a.position[0]-b.position[0],dy=a.position[1]-b.position[1],dz=dim===2?0:a.position[2]-b.position[2],reach=a.radius+b.radius;if(dx*dx+dy*dy+dz*dz>reach*reach||!pairAllowed(space,c.collider.handle,d.collider.handle))continue;
-      const hit=c.collider.contactCollider(d.collider,0);if(!hit||hit.distance>0)continue;
-      contacts.push({a:c.object.id,b:d.object.id,componentA:c.component.id,componentB:d.component.id,colliderA:c,colliderB:d,trigger:c.collider.isSensor()||d.collider.isSensor(),normal:array(hit.normal1).map(v=>-v),position:array(hit.point1),penetration:-hit.distance});
+      // Pairs whose colliders did not move keep their result: streaming a cell in tests only what is new.
+      const known=(c.fixedPairs??=new WeakMap()).get(d);if(known?.a===c.fixedPose&&known.b===d.fixedPose){if(known.contact)contacts.push(known.contact);continue;}
+      const hit=c.collider.contactCollider(d.collider,0);if(!hit||hit.distance>0){c.fixedPairs.set(d,{a:c.fixedPose,b:d.fixedPose,contact:null});continue;}
+      contacts.push({a:c.object.id,b:d.object.id,componentA:c.component.id,componentB:d.component.id,colliderA:c,colliderB:d,trigger:c.collider.isSensor()||d.collider.isSensor(),normal:array(hit.normal1).map(v=>-v),position:array(hit.point1),penetration:-hit.distance});c.fixedPairs.set(d,{a:c.fixedPose,b:d.fixedPose,contact:contacts.at(-1)});
     }contacts.grounds=[];for(const c of contacts)if(!c.trigger){if(c.normal[1]>.5)contacts.grounds.push(c.colliderA);if(c.normal[1]<-.5)contacts.grounds.push(c.colliderB);}space.fixedContacts=contacts;return contacts;
   }
   const groundedList={version:-1,length:-1,objects:[]};
