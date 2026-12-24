@@ -1,3 +1,4 @@
+import {validBookmarks} from './blueprint-bookmarks.js';
 import {blueprintAccessProblem} from './blueprint-access.js';
 import {annotateNativeRecordPin,validNativeRecordPin,nativeRecordDefinition,nativeRecordTemplate} from './native-records.js';
 import {nativeEnumDefinition,validNativeEnumPin} from './native-enums.js';
@@ -434,6 +435,7 @@ export function validBlueprint(g,{resolved=false}={}){
   if(g.settings?.inputMapping!==undefined&&(typeof g.settings.inputMapping!=='string'||g.settings.inputMapping.length>1000||g.settings.inputMapping.includes('..')))return false;
   if(g.settings?.nativeDefaults!==undefined){const values=g.settings.nativeDefaults;if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).length>100)return false;for(const [key,value] of Object.entries(values)){const {p}=nativeMember(g,{nativeId:key});if(p&&(!validNativeEnumPin(g.native,p,value)||!validNativeRecordPin(g.native,p,value)))return false;if(!p?!(deferred&&/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(key)&&key.length<=200&&boundedBlueprintValue(value,{left:200000,maximumDepth:20})):p.array?!(Array.isArray(value)&&value.length<=128&&value.every(v=>validValue(p.type,v))):!validValue(p.type,value))return false;}}
   for(const key of ['variableDefaults','componentOverrides'])if(g.settings?.[key]!==undefined){const values=g.settings[key];if(!values||Array.isArray(values)||typeof values!=='object'||Object.keys(values).length>100||!Object.entries(values).every(([id,value])=>safeId(id)&&boundedBlueprintValue(value,{left:200000,maximumDepth:20})))return false;if(!deferred&&!resolved)return false;}
+  if(!validBookmarks(g,safeId))return false;
   if(g.watches!==undefined&&(!Array.isArray(g.watches)||g.watches.length>100||!g.watches.every(w=>w&&safeId(w.view)&&safeId(w.node)&&['in','out'].includes(w.direction)&&typeof w.pin==='string'&&/^[A-Za-z0-9_.-]{1,100}$/.test(w.pin))))return false;
   if(g.settings!==undefined&&(!g.settings||typeof g.settings!=='object'||(g.settings.parentClass!==undefined&&!deferred&&![...Object.keys(blueprintClasses),...(g.native?.classes.filter(c=>c.blueprintable).map(c=>c.name)||[])].includes(g.settings.parentClass))||['tickEnabled','overlapEnabled'].some(k=>g.settings[k]!==undefined&&typeof g.settings[k]!=='boolean')||(g.settings.tickInterval!==undefined&&(!Number.isFinite(g.settings.tickInterval)||g.settings.tickInterval<0||g.settings.tickInterval>10000))))return false;
   const definitions=[...(Array.isArray(g.functions)?g.functions:[]),...(Array.isArray(g.macros)?g.macros:[])];

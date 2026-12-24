@@ -4,6 +4,7 @@
 import path from 'node:path';
 import {catalog,defaultInputValue,effectivePins,basePins,fieldsFor,graphContext,localVariableOwner,localVariablesOf,makeDefinition,makeNode,nodeTitle,splitPin,validBlueprint,validValue,variableTypes,defaultsFor} from '../prototype/blueprint-model.js';
 import {connectAutomatic,nodeBounds} from '../prototype/blueprint-connections.js';
+import {editBookmark,listBookmarks} from '../prototype/blueprint-bookmarks.js';
 import {editBlueprintVariable} from '../prototype/blueprint-variables.js';
 import {addSceneComponent,componentDefinitions,componentDefaults,editComponentProperty,objectComponents,physicsGeometryError,validComponentProperties} from '../prototype/scene-components.js';
 import {createPlacedObject,placementCatalog} from '../prototype/placement-catalog.js';
@@ -171,9 +172,9 @@ function declareFunctions(root,rows){
   }
 }
 const viewId=(root,view)=>{if(view===undefined||view==='event')return 'event';if(view==='construction'&&root.construction)return view;const d=[...(root.functions||[]),...(root.macros||[])].find(d=>d.id===view||d.name===view);if(!d)throw Error('그래프 "'+view+'"가 없어요. 있는 그래프: '+['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)].join(', '));return d.id;};
-export function editBlueprint(root,{view,variables,locals,functions,components,nodes=[],connections=[],disconnect=[],remove=[]}={}){
+export function editBlueprint(root,{view,variables,locals,functions,components,nodes=[],connections=[],disconnect=[],remove=[],bookmarks=[]}={}){
   const warnings=[],inserted=[],replaced=[];
-  for(const [name,list] of Object.entries({nodes,connections,disconnect,remove}))if(!Array.isArray(list)||list.length>1000)throw Error(name+'는 1000개 이하 목록이에요.');
+  for(const [name,list] of Object.entries({nodes,connections,disconnect,remove,bookmarks}))if(!Array.isArray(list)||list.length>1000)throw Error(name+'는 1000개 이하 목록이에요.');
   if(variables!==undefined)declareVariables(root,variables,warnings);
   if(functions!==undefined)declareFunctions(root,functions);
   if(components!==undefined)applyComponents(root,components,'블루프린트');
@@ -205,6 +206,7 @@ export function editBlueprint(root,{view,variables,locals,functions,components,n
     if(mine.size<100000)mine.add(outKey).add(inKey);replaced.push(...old.filter(e=>!graph.edges.some(x=>edgeText(x)===edgeText(e))).map(edgeText));
   }
   layoutNodes(graph,fresh);
+  for(const row of bookmarks)editBookmark(root,{...row,view:id});
   if(!validBlueprint(root))throw Error('블루프린트 규칙에 맞지 않아요. 노드 설정(valueType, options)과 이름 길이를 확인하세요.');
   for(const row of graphWarnings(graph).filter(w=>seen.has(w.node)))warnings.push(row.message);
   return {view:id,nodes:graph.nodes.length,...(inserted.length?{converted:inserted}:{}),...(replaced.length?{replacedConnections:replaced}:{}),...(warnings.length?{warnings}:{})};
@@ -223,7 +225,7 @@ export function describeBlueprint(root,view){
   const nodes=graph.nodes.map(n=>{const linked=new Set(graph.edges.filter(e=>e.to.node===n.id).map(e=>e.to.pin)),values=Object.fromEntries(basePins(n,'in',graph).filter(p=>p.type!=='exec'&&!linked.has(p.id)&&!(n.splitPins||[]).includes('in:'+p.id)).map(p=>[p.id,defaultInputValue(n,p)])),variable=n.variableId&&graph.variables.find(v=>v.id===n.variableId)?.name;
     return {id:n.id,key:n.key,title:nodeTitle(n,graph),...(variable?{variable}:{}),...(n.options?n.options:{}),...(n.valueType?{valueType:n.valueType}:{}),...(Object.keys(values).length?{inputs:values}:{}),...(n.enabled===false?{enabled:false}:{})};});
   return {view:id==='event'?'event':view,parentClass:root.settings?.parentClass,graphs:['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)],
-    variables:root.variables.map(variableText),...(localVariableOwner(root,id)?{locals:localVariablesOf(root,id).map(variableText)}:{}),components:root.components.map(c=>c.type),nodes,connections:graph.edges.map(edgeText),...(rows=>rows.length?{warnings:rows.map(r=>r.message)}:{})(graphWarnings(graph))};
+    variables:root.variables.map(variableText),...(localVariableOwner(root,id)?{locals:localVariablesOf(root,id).map(variableText)}:{}),components:root.components.map(c=>c.type),...(rows=>rows.length?{bookmarks:rows.map(({name,graph,x,y})=>({name,graph,x,y}))}:{})(listBookmarks(root)),nodes,connections:graph.edges.map(edgeText),...(rows=>rows.length?{warnings:rows.map(r=>r.message)}:{})(graphWarnings(graph))};
 }
 
 // ---- scene ----

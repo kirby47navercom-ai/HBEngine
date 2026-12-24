@@ -326,6 +326,9 @@ public:
         info["graphicsError"]=graphicsError;
         return info;
     }
+    // Bookmarks: the graph point in the middle of the panel and its zoom.
+    Json viewCenter()const{return {{"x",(bounds[2]*.5f-pan.x)/zoom},{"y",(bounds[3]*.5f-pan.y)/zoom},{"zoom",zoom}};}
+    void lookAt(float x,float y,float scale){zoom=std::clamp(scale,.3f,2.f);pan={bounds[2]*.5f-x*zoom,bounds[3]*.5f-y*zoom};InvalidateRect(window,nullptr,FALSE);}
     Json spawnPosition()const{return {{"x",(bounds[2]*.35f-pan.x)/zoom},{"y",(bounds[3]*.25f-pan.y)/zoom}};}
     void markNodes(std::map<std::string,UINT32> next){marks=std::move(next);if(window)InvalidateRect(window,nullptr,FALSE);}
     std::size_t marked()const{return marks.size();}

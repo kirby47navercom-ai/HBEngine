@@ -17,6 +17,7 @@ import {AssetDocuments, assetDocumentSource, assetValidationError, assetSuffix, 
 import {documentRevision, patchAsset} from '../prototype/automation.js';
 import {blueprintClipboard, catalog, collapseNodes, defaultInputValue, defaultsFor, effectivePins, graphContext, makeComment, makeDefinition, makeNode, nodeTitle, pasteNodes, sampleTimeline, timelineLength, typeColors, variableTypes} from '../prototype/blueprint-model.js';
 import {connectAutomatic} from '../prototype/blueprint-connections.js';
+import {editBookmark,listBookmarks} from '../prototype/blueprint-bookmarks.js';
 import {editBlueprintVariable} from '../prototype/blueprint-variables.js';
 import {connectMaterial, copyMaterialNodes, disconnectMaterial, evaluateMaterial, resolveMaterialAsset, makeMaterialFunctionCall, makeMaterialNode, materialCatalog, materialFunctionDependencies, materialFunctionTypes, materialGraph, materialLiteralDefault, materialPins, materialPortName, newMaterialLayer, normalizedMaterialEdges, pasteMaterialNodes, refreshMaterialFunctionCall, removeMaterialNodes, resolveMaterialPreview, validMaterialLayer} from '../prototype/material-runtime.js';
 import {blueprintClasses} from '../prototype/class-types.js';
@@ -357,7 +358,7 @@ export function nativeEditorSession(bridge) {
       for(const entry of nativeEntries(graph))if(entry.kind!=='event'||view==='event'&&!graph.nodes.some(node=>node.key===entry.key&&node.nativeId===entry.nativeId))
         palette.push({id:entry.key+':'+entry.nativeId,title:entry.title+' · '+entry.group});
     }
-    return {kind:doc.kind, view, views:bp ? names(data) : [], nodes, edges:bp ? graph.edges : normalizedMaterialEdges(graph), comments:graph.comments || [], palette};
+    return {kind:doc.kind, view, views:bp ? names(data) : [], nodes, edges:bp ? graph.edges : normalizedMaterialEdges(graph), comments:graph.comments || [], palette,...(bp?{bookmarks:listBookmarks(data)}:{})};
   }
   function materialNodeProperties(node,data){
     const field=(id,label,value,extra={})=>({id,label,value,linked:false,property:true,...extra});
@@ -2049,6 +2050,10 @@ export function nativeEditorSession(bridge) {
       const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');if(!['saved','commit'].includes(against))throw Error('비교 대상은 saved 또는 commit이에요.');
       const text=against==='saved'?doc.saved:(await (await import('./source-control.mjs')).sourceControlBase(project().root,doc.path).catch(error=>{throw /HEAD/.test(error.message)?Error('이 블루프린트는 아직 커밋하지 않았어요. 소스 제어에서 커밋한 뒤 비교하세요.'):error;})).text;
       return {path:doc.path,against,...(await import('../prototype/blueprint-diff.js')).blueprintDiff(JSON.parse(text.replace(/^\uFEFF/,'')),doc.data)};
+    },
+    // Adds or moves a bookmark ({view,name,x,y,zoom} or node), or removes one ({id,remove:true}). graph.read lists them.
+    'graph.bookmark': async ({path,expectedRevision,...bookmark})=>{
+      const doc=assetOfKind('blueprint',targetDocument(path));await check(doc,expectedRevision);await editGraph(doc,root=>editBookmark(root,bookmark));return response(doc);
     },
     'graph.references': async ({path,view='event',id})=>{
       const doc=targetDocument(path);if(doc.kind!=='blueprint')throw Error('블루프린트를 여세요.');const data=structuredClone(doc.data),node=graphFor(doc,data,view).nodes.find(n=>n.id===id);if(!node)throw Error('노드를 선택하세요.');
