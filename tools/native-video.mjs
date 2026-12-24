@@ -4,6 +4,7 @@ export function createNativeVideos({pack,send,rects=()=>({})}){
   const clips=new Map();let layers='[]';
   const packet=(action,data)=>send('video',{action,...data});
   return {
+    get size(){return clips.size;},
     async open(id,asset){
       const info=await packet('open',{id,name:asset.split('/').at(-1),...await pack.locate(asset)}).catch(async error=>{await packet('close',{id}).catch(()=>{});throw error;});
       clips.set(id,{info,busy:false,state:null});return info;

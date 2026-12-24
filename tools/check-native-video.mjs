@@ -26,7 +26,8 @@ async function project(name,objects,files={}){
   const widget=createAsset('widget','UI_Video'),image=createWidgetNode('Image','screen'),label=createWidgetNode('Text','label');
   image.name='screen';image.slot.offset=[440,20,160,120];label.name='label';label.properties.text='UI';label.slot.offset=[440,20,60,30];widget.nodes.push(image,label);await write('Assets/UI_Video.hbwidget.json',widget);
   const scene=JSON.parse(await fs.readFile((await record.project.read(record.manifest.startupScene)).file,'utf8'));
-  for(const {id,components=[],graph:build,...rest} of objects){
+  const scenes={};for(const o of objects)if(o.scene)scenes[o.scene]??=createAsset('scene',o.scene);
+  for(const {id,components=[],graph:build,scene:where,...rest} of objects){
     const blueprint=createAsset('blueprint','BP_'+id),graph=blueprint;graph.construction??={nodes:[],edges:[],comments:[]};
     const node=(key,values={},options)=>{const n=makeNode(key);n.inputValues=values;if(options)n.options=options;graph.nodes.push(n);return n;};
     const wire=(a,ap,b,bp)=>{const r=connect(graph,{node:a.id,pin:ap},{node:b.id,pin:bp});assert.ok(r.ok,r.reason+' '+a.key+'.'+ap+' > '+b.key+'.'+bp);};
@@ -35,8 +36,9 @@ async function project(name,objects,files={}){
     const finished=node('onVideoFinished'),print=node('print',{message:id+' finished'});wire(finished,'then',print,'exec');
     const failed=node('onVideoFailed'),error=node('print');wire(failed,'then',error,'exec');wire(failed,'error',error,'message');
     build?.({chain,node,wire});await write('Assets/BP_'+id+'.hbblueprint.json',blueprint);
-    scene.objects.push({id,name:id,kind:'empty',position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],visible:true,blueprintAsset:'Assets/BP_'+id+'.hbblueprint.json',components,...rest});
+    (scenes[where]||scene).objects.push({id,name:id,kind:'empty',position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],visible:true,blueprintAsset:'Assets/BP_'+id+'.hbblueprint.json',components,...rest});
   }
+  for(const [name,value] of Object.entries(scenes))await write('Assets/Scenes/'+name+'.hbscene.json',value);
   await write(record.manifest.startupScene,scene);return record;
 }
 const video=(settings={})=>makeSceneComponent('VideoPlayer',{clip,...settings});
@@ -96,15 +98,33 @@ try{
       {id:'held',components:[video({loop:true,output:'fullscreen',volume:0})],graph:({chain})=>{chain('delay',{duration:1.5});chain('videoPause',{});}},
       ...songs,...['vp9','vp8'].filter(()=>ffmpeg).map(id=>({id,components:[video({clip:'Assets/'+id+'.webm',loop:true,volume:0,output:'fullscreen'})]}))],extras);
     const mix=path.join(work,'mix.wav'),editorReport=path.join(work,'editor.json'),profile=path.join(work,'Profile');await fs.mkdir(profile,{recursive:true});
-    await exec(path.join(engine,'HBNativePlayer.exe'),['--hidden','--silent','--frames','200','--report',editorReport,'--editor-project',loose.file,'--editor-profile',profile,'--editor-size','640x360','--editor-audio-output',mix],{windowsHide:true,timeout:90000,env});
-    const edited=JSON.parse(await fs.readFile(editorReport,'utf8')),row=id=>edited.logic.objects.find(o=>o.id===id).gameplayDebug.video,wav=await fs.readFile(mix),data=wav.indexOf('data')+8,channels=wav.readUInt16LE(22),rate=wav.readUInt32LE(24),bits=wav.readUInt16LE(34);
-    const samples=[];for(let at=data+Math.floor(rate)*channels*bits/8,i=0;i<rate/2;i++,at+=channels*bits/8)samples.push(bits===32?wav.readFloatLE(at):wav.readInt16LE(at)/32768);
+    // The engine's mix recorder ends early when the script thread stalls over 0.3 s (busy PC at start), so a cut recording is taken again.
+    const samples=[];let rate;for(let attempt=0;samples.length<rate/2||!attempt;attempt++){
+      assert.ok(attempt<4,'the mix recording was cut short four times');await fs.rm(mix,{force:true});samples.length=0;
+      await exec(path.join(engine,'HBNativePlayer.exe'),['--hidden','--silent','--frames','240','--report',editorReport,'--editor-project',loose.file,'--editor-profile',profile,'--editor-size','640x360','--editor-audio-output',mix],{windowsHide:true,timeout:90000,env});
+      const wav=await fs.readFile(mix),data=wav.indexOf('data')+8,channels=wav.readUInt16LE(22),bits=wav.readUInt16LE(34),step=channels*bits/8;rate=wav.readUInt32LE(24);
+      for(let at=data+rate*step,i=0;i<rate/2&&at+step<=wav.length;i++,at+=step)samples.push(bits===32?wav.readFloatLE(at):wav.readInt16LE(at)/32768);
+      results.recordings=attempt+1;
+    }
+    const edited=JSON.parse(await fs.readFile(editorReport,'utf8')),row=id=>edited.logic.objects.find(o=>o.id===id).gameplayDebug.video;
     let best=0,pitch=0;for(let f=100;f<=1500;f+=10){const w=2*Math.cos(2*Math.PI*f/rate);let a=0,b=0;for(const v of samples){const c=v+w*a-b;b=a;a=c;}const power=a*a+b*b-w*a*b;if(power>best){best=power;pitch=f;}}
     assert.ok(Math.abs(pitch-440)<=10&&best>1,'video sound '+pitch+' Hz');
     const held=edited.audio.voices.find(v=>v.source==='held');assert.equal(row('held').status,'paused');assert.equal(held.playing,false);assert.ok(Math.abs(row('held').time-row('held').frameTime)<.05,JSON.stringify(row('held')));assert.ok(row('held').time>.8&&row('held').time<1.8);
     for(const {id} of songs){const voice=edited.audio.voices.find(v=>v.source===id);assert.ok(voice?.playing&&voice.decoderResident&&voice.peak>.01,JSON.stringify(voice));}
     for(const id of ['vp9','vp8'].filter(()=>ffmpeg)){const s=row(id);assert.ok(s.status==='playing'&&s.decoded>10||s.status==='failed'&&/해독|읽지/.test(s.error),JSON.stringify(s));}
     results.editor={pitch,held:row('held'),webm:ffmpeg?{vp9:[row('vp9').status,row('vp9').codec,row('vp9').error],vp8:[row('vp8').status,row('vp8').codec,row('vp8').error]}:'skipped (no ffmpeg)',songs:songs.map(s=>s.id)};
+
+    // Scene changes free every clip: one still opening, then one on screen with its sound playing.
+    const next=name=>({scene:'Assets/Scenes/'+name+'.hbscene.json'});
+    const travel=await project('Travel',[
+      {id:'early',components:[video({playOnStart:false,output:'fullscreen'})],graph:({chain})=>{chain('videoPlay',{});chain('openScene',next('Two'));}},
+      {id:'second',scene:'Two',components:[video({loop:true,output:'fullscreen'})],graph:({chain})=>{chain('delay',{duration:1});chain('print',{message:'second '});chain('openScene',next('Three'));}},
+      {id:'third',scene:'Three'}]);
+    const travelReport=path.join(work,'travel.json');await exec(path.join(engine,'HBNativePlayer.exe'),['--hidden','--silent','--frames','240','--report',travelReport,'--editor-project',travel.file,'--editor-profile',profile,'--editor-size','640x360'],{windowsHide:true,timeout:90000,env:{...env,HB_CAPTURE_FRAME:'50',HB_CAPTURE_OUT:path.join(work,'second.rgba')}});
+    const moved=JSON.parse(await fs.readFile(travelReport,'utf8')),centre=buffer=>colour(buffer.subarray((180*640+320)*4,(180*640+320)*4+4));
+    assert.deepEqual(moved.logic.objects.filter(o=>['early','second','third'].includes(o.id)).map(o=>o.id),['third']);assert.equal(moved.openVideos,0,'open clips after the scene change');
+    assert.ok(!moved.audio?.voices?.some(v=>v.playing),JSON.stringify(moved.audio?.voices));
+    results.travel={during:centre(await fs.readFile(path.join(work,'second.rgba'))),after:centre(await fs.readFile(travelReport+'.rgba')),openVideos:moved.openVideos};assert.equal(results.travel.during,'red');assert.ok(!['red','green','blue'].includes(results.travel.after));
 
     // Real time: the cutscene covers the window, pauses the game, ends once and gives the window back.
     const film=await build(await project('Film',[{id:'film',graph:({chain})=>{chain('playCutscene',{clip});}},{id:'after',components:[video({loop:true,output:'mesh'}),makeSceneComponent('MeshRenderer',{})],...mesh([0,1,0],[1,1,1])}]));

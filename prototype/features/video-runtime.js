@@ -10,8 +10,9 @@ function screenMaterial(id,flip){
   if(flip){map.repeat.y=-1;map.offset.y=1;} // pictures arrive top row first; engine primitives count V from the bottom
   return new THREE.MeshBasicMaterial({map,toneMapped:false,side:THREE.DoubleSide});
 }
+let serial=0; // never reused: a clip of the last scene may still be closing
 export const runtime={id:'video',create(host){
-  const {hooks,operation,target}=host,native=hooks.video,players=new Map(),live=()=>[...players.values()];let serial=0,cutscene=null,layered=false;
+  const {hooks,operation,target}=host,native=hooks.video,players=new Map(),live=()=>[...players.values()];let cutscene=null,layered=false;
   const component=o=>{const p=enabledComponent(o,'VideoPlayer');if(!p)throw Error('Video Player 컴포넌트가 필요해요: '+(o.name||o.id));return p;};
   const voice=p=>hooks.game?.audioRuntime?.audio?.get(p.id);
   const emit=async(vm,p,key,args)=>{for(const b of vm.bindings.filter(b=>b.self===p.owner.id))await vm.emit(b,key,args);};
@@ -45,7 +46,7 @@ export const runtime={id:'video',create(host){
       // Without the Windows player there is no picture, but game logic still sees the real length and the end event.
       if(!hooks.headless||!vm.hooks.readAssetBytes)throw Error('영상 재생은 Windows 네이티브 게임에서 지원해요.');
       return probeVideo(await vm.hooks.readAssetBytes(path));
-    })().then(info=>{p.info=info;},error=>{p.openError=error.message;});
+    })().then(info=>{p.info=info;if(p.released)void native?.close(p.id).catch(()=>{});},error=>{p.openError=error.message;});
     publish(p);return p;
   };
   // Put the clip on its mesh or UI image, again when the object's visuals were rebuilt.
