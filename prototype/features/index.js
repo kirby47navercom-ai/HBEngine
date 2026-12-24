@@ -18,12 +18,14 @@ import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
 import {feature as vfx} from './vfx.js';
 import {feature as ragdoll} from './ragdoll.js';
+import {feature as destruction} from './destruction.js';
 export const features=[
   spline,
   characterMovement,
   http,
   localFog,
   outline,
+  destruction,
   ragdoll,
   rayTracing,
   splitScreen,

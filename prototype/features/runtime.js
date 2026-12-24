@@ -14,6 +14,7 @@ import {runtime as wind} from './wind-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
 import {runtime as vfx} from './vfx-runtime.js';
 import {runtime as ragdoll} from './ragdoll-runtime.js';
+import {runtime as destruction} from './destruction-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -21,6 +22,7 @@ export const runtimes=[
   http,
   localFog,
   outline,
+  destruction,
   ragdoll,
   rayTracing,
   splitScreen,
