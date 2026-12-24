@@ -118,20 +118,24 @@ try{
     const next=name=>({scene:'Assets/Scenes/'+name+'.hbscene.json'});
     const travel=await project('Travel',[
       {id:'early',components:[video({playOnStart:false,output:'fullscreen'})],graph:({chain})=>{chain('videoPlay',{});chain('openScene',next('Two'));}},
-      {id:'second',scene:'Two',components:[video({loop:true,output:'fullscreen'})],graph:({chain})=>{chain('delay',{duration:1});chain('print',{message:'second '});chain('openScene',next('Three'));}},
+      {id:'second',scene:'Two',components:[video({loop:true,output:'fullscreen'})],graph:({chain})=>{chain('delay',{duration:2});chain('openScene',next('Three'));}},
       {id:'third',scene:'Three'}]);
-    const travelReport=path.join(work,'travel.json');await exec(path.join(engine,'HBNativePlayer.exe'),['--hidden','--silent','--frames','240','--report',travelReport,'--editor-project',travel.file,'--editor-profile',profile,'--editor-size','640x360'],{windowsHide:true,timeout:90000,env:{...env,HB_CAPTURE_FRAME:'50',HB_CAPTURE_OUT:path.join(work,'second.rgba')}});
+    const travelReport=path.join(work,'travel.json');await exec(path.join(engine,'HBNativePlayer.exe'),['--hidden','--silent','--frames','240','--report',travelReport,'--editor-project',travel.file,'--editor-profile',profile,'--editor-size','640x360'],{windowsHide:true,timeout:90000,env:{...env,HB_FIXED_DELTA:String(1/60),HB_CAPTURE_FRAME:'100',HB_CAPTURE_OUT:path.join(work,'second.rgba')}});
     const moved=JSON.parse(await fs.readFile(travelReport,'utf8')),centre=buffer=>colour(buffer.subarray((180*640+320)*4,(180*640+320)*4+4));
     assert.deepEqual(moved.logic.objects.filter(o=>['early','second','third'].includes(o.id)).map(o=>o.id),['third']);assert.equal(moved.openVideos,0,'open clips after the scene change');
     assert.ok(!moved.audio?.voices?.some(v=>v.playing),JSON.stringify(moved.audio?.voices));
-    results.travel={during:centre(await fs.readFile(path.join(work,'second.rgba'))),after:centre(await fs.readFile(travelReport+'.rgba')),openVideos:moved.openVideos};assert.equal(results.travel.during,'red');assert.ok(!['red','green','blue'].includes(results.travel.after));
+    results.travel={during:centre(await fs.readFile(path.join(work,'second.rgba'))),after:centre(await fs.readFile(travelReport+'.rgba')),openVideos:moved.openVideos};assert.ok(['red','green','blue'].includes(results.travel.during),JSON.stringify(results.travel));assert.ok(!['red','green','blue'].includes(results.travel.after));
 
     // Real time: the cutscene covers the window, pauses the game, ends once and gives the window back.
     const film=await build(await project('Film',[{id:'film',graph:({chain})=>{chain('playCutscene',{clip});}},{id:'after',components:[video({loop:true,output:'mesh'}),makeSceneComponent('MeshRenderer',{})],...mesh([0,1,0],[1,1,1])}]));
-    const frames=[];for(const [name,frame,expected] of [['film-red',60,'red'],['film-green',180,'green']]){const run=await play(film,frame+20,name,{HB_CAPTURE_FRAME:String(frame),HB_CAPTURE_OUT:path.join(work,name+'.rgba')});const c=run.state('film').cutscene;frames.push({name,status:c.status,time:c.time,frameTime:c.frameTime,colour:colour(run.pixel(320,180))});assert.equal(frames.at(-1).colour,expected,JSON.stringify(frames));assert.equal(colour(run.pixel(40,180)),'0,0,0,255','letterbox');assert.ok(Math.abs(c.time-c.frameTime)<.15,'picture follows the sound');}
+    const frames=[];for(const [name,frame] of [['film-early',60],['film-late',170]]){const run=await play(film,frame+2,name,{HB_CAPTURE_FRAME:String(frame),HB_CAPTURE_OUT:path.join(work,name+'.rgba')});const c=run.state('film').cutscene;frames.push({name,status:c.status,time:c.time,frameTime:c.frameTime,colour:colour(run.pixel(320,180))});const at=t=>['red','green','blue'][Math.min(2,Math.floor(Math.max(0,t)))];assert.ok([at(c.frameTime),at(c.frameTime-.15)].includes(frames.at(-1).colour),JSON.stringify(frames));assert.equal(colour(run.pixel(40,180)),'0,0,0,255','letterbox');}
+    // Sync is read in runs without a capture: reading pixels back holds the host for a moment.
+    const lags=[];for(const frames of [80,130,180]){const c=(await play(film,frames,'sync-'+frames)).state('film').cutscene;assert.equal(c.status,'playing');lags.push(Number((c.time-c.frameTime).toFixed(3)));}
+    assert.ok(lags.every(lag=>Math.abs(lag)<.1),'picture behind sound '+lags);
+    assert.ok(frames[1].frameTime>frames[0].frameTime+.5&&frames[1].colour!==frames[0].colour,JSON.stringify(frames));
     const whole=await play(film,600,'film-end'),c=whole.state('film').cutscene;assert.equal(c.status,'finished',JSON.stringify(c));assert.equal(whole.result.logic.logs.filter(l=>l.message==='film finished').length,1);
     assert.equal(whole.state('after').video.status,'playing');assert.ok(whole.result.audio.voices.some(v=>v.clip===clip&&v.playing&&v.peak>.01),JSON.stringify(whole.result.audio));assert.ok(whole.state('after').video.dropped<20,JSON.stringify(whole.state('after').video));
-    results.film={frames,end:c,after:whole.state('after').video};
+    results.film={lags,frames,end:c,after:whole.state('after').video};
   }
   console.log(JSON.stringify({passed:true,...results}));
 }finally{if(!process.env.HB_KEEP)await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:300});}

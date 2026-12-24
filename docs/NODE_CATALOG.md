@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1002개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1048개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -46,6 +46,13 @@
 | 맵 | 7 | 0 |
 | 충돌 | 2 | 0 |
 | 저장 | 8 | 3 |
+| 스플라인 | 14 | 0 |
+| 캐릭터 이동 | 6 | 0 |
+| 온라인|HTTP | 5 | 0 |
+| 온라인|JSON | 2 | 0 |
+| 렌더링|외곽선 | 2 | 0 |
+| 게임플레이|로컬 플레이어 | 10 | 0 |
+| UI|메뉴 | 7 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
 | 회전 | 9 | 9 |
@@ -838,6 +845,87 @@
 | saveJsonWrite | Write Text / JSON 저장 | exec: exec, slot: string, json: string | then: exec | hb::Save::WriteText | 공통 C++ + VM |
 | saveJsonRead | Read Text / JSON 저장 읽기 | slot: string | return: string | hb::Save::ReadText | 공통 C++ + VM |
 | saveJsonDelete | Delete / JSON 저장 삭제 | exec: exec, slot: string | then: exec | hb::Save::Delete | 공통 C++ + VM |
+
+## 스플라인
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| splineLength | Get Spline Length / 스플라인 길이 | target: object | return: float, points: int | — | VM / 브라우저 서비스 |
+| splineAtDistance | Get Transform At Distance Along Spline / 스플라인 거리 위치 | target: object, distance: float | position: vec3, direction: vec3, rotation: vec3 | — | VM / 브라우저 서비스 |
+| splineAtProgress | Get Transform At Spline Progress / 스플라인 비율 위치 | target: object, progress: float | position: vec3, direction: vec3, rotation: vec3 | — | VM / 브라우저 서비스 |
+| splineNearest | Find Nearest Spline Location / 가장 가까운 스플라인 위치 | target: object, point: vec3 | distance: float, position: vec3, direction: vec3, rotation: vec3, gap: float | — | VM / 브라우저 서비스 |
+| splineGetPoint | Get Spline Point / 스플라인 점 가져오기 | target: object, index: int | position: vec3, distance: float | — | VM / 브라우저 서비스 |
+| splineSetPoint | Set Spline Point / 스플라인 점 옮기기 | exec: exec, target: object, index: int, position: vec3 | then: exec | — | VM / 브라우저 서비스 |
+| splineAddPoint | Add Spline Point / 스플라인 점 추가 | exec: exec, target: object, position: vec3, index: int | then: exec | — | VM / 브라우저 서비스 |
+| splineRemovePoint | Remove Spline Point / 스플라인 점 삭제 | exec: exec, target: object, index: int | then: exec | — | VM / 브라우저 서비스 |
+| splineMoveStart | Start Spline Movement / 경로 이동 시작 | exec: exec, target: object, spline: object | then: exec | — | VM / 브라우저 서비스 |
+| splineMoveStop | Stop Spline Movement / 경로 이동 멈추기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| splineMoveSet | Set Spline Movement Distance / 경로 이동 거리 설정 | exec: exec, target: object, distance: float | then: exec | — | VM / 브라우저 서비스 |
+| splineMoveState | Get Spline Movement / 경로 이동 상태 | target: object | moving: bool, distance: float, progress: float, backward: bool | — | VM / 브라우저 서비스 |
+| splineMeshInfo | Get Spline Mesh Instance / 스플라인 메시 정보 | target: object, index: int | count: int, position: vec3, rotation: vec3 | — | VM / 브라우저 서비스 |
+| onSplineEnd | On Spline End / 경로 끝 도착 | — | then: exec, atStart: bool | — | VM 이벤트 진입점 |
+
+## 캐릭터 이동
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| crouch | Crouch / 웅크리기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| unCrouch | Uncrouch / 일어서기 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| isCrouched | Is Crouched / 웅크린 상태 | target: object | return: bool, blocked: bool | — | VM / 브라우저 서비스 |
+| launchCharacter | Launch Character / 캐릭터 발사 | exec: exec, target: object, velocity: vec3, overrideHorizontal: bool, overrideVertical: bool | then: exec | — | VM / 브라우저 서비스 |
+| isGrounded | Is On Ground / 땅에 닿음 | target: object | return: bool | — | VM / 브라우저 서비스 |
+| onLanded | On Landed / 착지 | — | then: exec, speed: float, height: float | — | VM 이벤트 진입점 |
+
+## 온라인|HTTP
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| httpRequest | HTTP Request / HTTP 요청 보내기 | exec: exec, method: string, url: string, headers: string, body: string, json: bool, timeout: float | then: exec, requestId: int | — | VM / 브라우저 서비스 |
+| httpCancel | Cancel HTTP Request / HTTP 요청 취소 | exec: exec, requestId: int | then: exec | — | VM / 브라우저 서비스 |
+| httpResult | Get HTTP Result / HTTP 결과 가져오기 | requestId: int | state: string, status: int, body: string, error: string | — | VM / 브라우저 서비스 |
+| onHttpSuccess | On HTTP Success / HTTP 요청 성공 | — | then: exec, requestId: int, status: int, body: string | — | VM 이벤트 진입점 |
+| onHttpFailed | On HTTP Failed / HTTP 요청 실패 | — | then: exec, requestId: int, status: int, body: string, error: string | — | VM 이벤트 진입점 |
+
+## 온라인|JSON
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| jsonValue | Get JSON Value / JSON 값 읽기 | json: string, path: string | return: bool, text: string, number: float, bool: bool, type: string, count: int | — | VM / 브라우저 서비스 |
+| jsonSetValue | Set JSON Value / JSON 값 넣기 | json: string, path: string, value: string, isJson: bool | return: string | — | VM / 브라우저 서비스 |
+
+## 렌더링|외곽선
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| setOutline | Set Outline / 외곽선 켜기·끄기 | exec: exec, target: object, visible: bool, color: color, thickness: float, throughWalls: bool | then: exec | — | VM / 브라우저 서비스 |
+| getOutline | Get Outline / 외곽선 상태 | target: object | return: bool, color: color, thickness: float, throughWalls: bool, meshes: int | — | VM / 브라우저 서비스 |
+
+## 게임플레이|로컬 플레이어
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| addLocalPlayer | Add Local Player / 로컬 플레이어 추가 | exec: exec, class: string, pawn: object, camera: object, device: string | then: exec, player: int, pawnActor: object, controller: object | — | VM / 브라우저 서비스 |
+| removeLocalPlayer | Remove Local Player / 로컬 플레이어 제거 | exec: exec, player: int | then: exec | — | VM / 브라우저 서비스 |
+| setSplitScreenLayout | Set Split Screen Layout / 화면 분할 배치 설정 | exec: exec, layout: string | then: exec | — | VM / 브라우저 서비스 |
+| setLocalPlayerRegion | Set Local Player Region / 로컬 플레이어 화면 영역 설정 | exec: exec, player: int, x: float, y: float, width: float, height: float | then: exec | — | VM / 브라우저 서비스 |
+| setLocalPlayerCamera | Set Local Player Camera / 로컬 플레이어 카메라 설정 | exec: exec, player: int, camera: object | then: exec | — | VM / 브라우저 서비스 |
+| setLocalPlayerPawn | Set Local Player Pawn / 로컬 플레이어 폰 설정 | exec: exec, player: int, pawn: object | then: exec | — | VM / 브라우저 서비스 |
+| setLocalPlayerDevice | Set Local Player Device / 로컬 플레이어 입력 장치 설정 | exec: exec, player: int, device: string | then: exec | — | VM / 브라우저 서비스 |
+| getLocalPlayer | Get Local Player / 로컬 플레이어 가져오기 | player: int | return: bool, pawn: object, controller: object, camera: object, device: string, x: float, y: float, width: float, height: float | — | VM / 브라우저 서비스 |
+| getLocalPlayerCount | Get Local Player Count / 로컬 플레이어 수 | — | return: int | — | VM / 브라우저 서비스 |
+| getOwningLocalPlayer | Get Owning Local Player / 오브젝트의 로컬 플레이어 | target: object | return: int | — | VM / 브라우저 서비스 |
+
+## UI|메뉴
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| uiSetPlayer | Set Widget Player / 위젯을 플레이어 화면에 배치 | exec: exec, target: object, instance: string, player: int | then: exec | — | VM / 브라우저 서비스 |
+| uiOpenMenu | Open Menu / 메뉴 열기 (포커스 가두기) | exec: exec, target: object, instance: string, element: string | then: exec | — | VM / 브라우저 서비스 |
+| uiCloseMenu | Close Menu / 메뉴 닫기 (포커스 돌려주기) | exec: exec, target: object, instance: string | then: exec | — | VM / 브라우저 서비스 |
+| uiNavigate | Navigate UI / UI 포커스 조작 | exec: exec, command: string, player: int | then: exec | — | VM / 브라우저 서비스 |
+| uiFocusedWidget | Get Focused Widget / 포커스된 위젯 가져오기 | player: int | return: bool, owner: object, instance: string, element: string, type: string, text: string, value: float | — | VM / 브라우저 서비스 |
+| onUiBack | On UI Back / UI 뒤로 가기 | — | then: exec, instance: string, player: int | — | VM 이벤트 진입점 |
+| onUiFocusChanged | On UI Focus Changed / UI 포커스 바뀜 | — | then: exec, instance: string, element: string, player: int | — | VM 이벤트 진입점 |
 
 ## 정수
 

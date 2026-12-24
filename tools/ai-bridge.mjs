@@ -7,9 +7,10 @@ import path from 'node:path';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 
 // Read-only calls do not make the editor refresh.
-const readOnly=/^(content\.(list|listStatus|assetsOfKind)|document\.read|scene\.hierarchy|asset\.fields|editor\.(methods|history|externalRevision)|project\.(recent|buildProfiles|buildStatus|collisionLayers)|sourceControl\.status|profiler\.)/;
+const readOnly=/^(content\.(list|listStatus|assetsOfKind)|document\.read|scene\.hierarchy|asset\.fields|editor\.(methods|history|externalRevision)|project\.(recent|buildProfiles|buildStatus|collisionLayers)|sourceControl\.status|profiler\.|ai\.(discover|status|graphRead|sceneRead|validate|playSource)$|scene\.screenshot|document\.load)/;
 // Switching or creating projects stays with the person at the editor.
-const denied=new Set(['project.open','project.create','project.recover','editor.autosave']);
+export const denied=new Set(['project.open','project.create','project.recover','editor.autosave']);
+export const deniedMessage=method=>'이 명령은 편집기에서 직접 하세요: '+method;
 
 export async function startAiBridge({dispatch,file,onChange=()=>{},maxBody=4*1024*1024}){
   const token=randomBytes(32).toString('hex'),expected=Buffer.from(token);
@@ -25,7 +26,7 @@ export async function startAiBridge({dispatch,file,onChange=()=>{},maxBody=4*102
       let call;try{call=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return send(400,{ok:false,error:'invalid JSON'});}
       const {method,params={}}=call||{};
       if(typeof method!=='string'||!method)return send(400,{ok:false,error:'method required'});
-      if(denied.has(method))return send(403,{ok:false,error:'이 명령은 편집기에서 직접 하세요: '+method});
+      if(denied.has(method))return send(403,{ok:false,error:deniedMessage(method)});
       try{const value=await dispatch(method,params&&typeof params==='object'?params:{});if(!readOnly.test(method))onChange(method);send(200,{ok:true,value});}
       catch(error){send(200,{ok:false,error:error.message,code:error.code||'COMMAND_FAILED'});}
     });

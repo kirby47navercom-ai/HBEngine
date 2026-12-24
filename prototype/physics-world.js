@@ -47,6 +47,10 @@ export function createRigidPhysics(objects,options={}){
   const dt=options.fixedStep??options.fixedDeltaTime??1/60,maxSubsteps=options.maxSubsteps??8,gravity=options.gravity??[0,-9.81,0];
   if(!vector(gravity)||!Number.isFinite(dt)||dt<=0||dt>1||!Number.isInteger(maxSubsteps)||maxSubsteps<1||maxSubsteps>128)throw Error('물리 설정을 확인하세요.');
   const rootMotions=new Map(),rootDriven=new Set();const spaces=new Map(),materials=new Map(options.materials||[]),inputs=new Map(),keys=new Map(),jumps=new Set();
+  // Character state owned by physics: crouch requests/shapes, launches waiting for the next fixed step, objects still in a
+  // launch, airborne tracking and landings waiting to be read (takeLandings).
+  const crouches=new Map(),launches=[],launched=new Map(),airborne=new Map(),landings=[];
+  const crouchShapes={CapsuleCollider:1,BoxCollider:1,CapsuleCollider2D:1,BoxCollider2D:1};
   // forceObjects: ConstantForce owners found by the latest sync (the force loop runs right after it).
   const forceObjects=new Set(),movementObjects=new Set();
   // Partial sync (docs/CHANGE_TRACKING_DESIGN.md): while physics revisions are trusted, a sync visits only announced
@@ -93,6 +97,47 @@ export function createRigidPhysics(objects,options={}){
     if(component.type.includes('Sphere')||component.type.includes('Circle'))return R.ColliderDesc.ball(p.radius*Math.max(...s.slice(0,dim)));
     if(component.type.startsWith('Capsule')){const radius=p.radius*(dim===2?s[0]:Math.max(s[0],s[2]));return R.ColliderDesc.capsule(Math.max(0,p.height*s[1]/2-radius),radius);}
     return dim===2?R.ColliderDesc.cuboid(p.extent[0]*s[0],p.extent[1]*s[1]):R.ColliderDesc.cuboid(...p.extent.map((v,i)=>v*s[i]));
+  }
+  const crouchCollider=o=>objectComponents(o).find(c=>crouchShapes[c.type]&&c.properties?.enabled!==false&&!c.properties?.trigger&&!['none','query'].includes(c.properties?.collisionMode));
+  const characterOf=o=>enabledComponent(o,'TopDownMovement2D')?null:enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement');
+  // The lowered copy of a crouching character's collider; its bottom stays where the authored one is. The authored
+  // component is never changed, so saves and property reads keep the standing size.
+  function crouchedComponent(o,state,component){
+    const p={...componentDefaultValues(component.type),...component.properties},wanted=characterOf(o)?.crouchHeight??1,key=JSON.stringify([p,wanted,o.scale]);if(state.key===key&&state.source===component)return state.component;
+    const capsule=component.type.startsWith('Capsule'),s=o.scale.map(Math.abs),least=capsule?2*p.radius*(component.type.endsWith('2D')?s[0]:Math.max(s[0],s[2]))/s[1]:0,full=capsule?Math.max(p.height,least):p.extent[1]*2,height=Math.min(full,Math.max(least,wanted));
+    const properties={...p,center:p.center.map((v,i)=>i===1?v-(full-height)/2:v),...(capsule?{height}:{extent:p.extent.map((v,i)=>i===1?height/2:v)})};
+    Object.assign(state,{key,source:component,component:{...component,properties}});return state.component;
+  }
+  // Room to stand: the authored shape, slightly smaller so the floor and walls it touches do not count.
+  function canStand(o,r,component){
+    const {R,colliders}=spaces.get(r.dim),transform=pose(o,objects),p={...componentDefaultValues(component.type),...component.properties},solid=shape(component,transform.scale,R,r.dim).shape,margin=.02,own=[...r.colliders.values()].find(c=>c.component.id===component.id)??[...r.colliders.values()][0];
+    if(!own)return true;if(solid.radius!==undefined)solid.radius=Math.max(solid.radius*.5,solid.radius-margin);else solid.halfExtents=xyz(array(solid.halfExtents).map(v=>Math.max(v*.5,v-margin)));
+    const q=r.dim===2?new Quaternion().setFromAxisAngle(new Vector3(0,0,1),r.body.rotation()):new Quaternion().copy(r.body.rotation()),at=new Vector3(...p.center).multiply(transform.scale).applyQuaternion(q).add(new Vector3(...array(r.body.translation()))),turn=r.dim===2?r.body.rotation():qValue(q);
+    for(const c of colliders.values())if(c.object!==o&&!c.collider.isSensor()&&pairAllowed(spaces.get(r.dim),own.collider.handle,c.collider.handle)&&c.collider.intersectsShape(solid,xyz(at.toArray()),turn))return false;
+    return true;
+  }
+  function characterRequests(){
+    let resized=false;
+    for(const [o,state] of crouches){
+      const r=o.poolActive===false||!objects.includes(o)||!characterOf(o)?null:record(o,2)?.p?record(o,2):record(o,3),component=r&&crouchCollider(o);
+      if(!component){crouches.delete(o);o.crouched=o.standBlocked=false;if(r){r.synced=undefined;resized=true;}continue;}
+      if(state.wanted){o.standBlocked=false;if(!o.crouched){o.crouched=true;r.synced=undefined;resized=true;}}
+      else if(o.crouched&&!canStand(o,r,component))o.standBlocked=true;
+      else{crouches.delete(o);if(o.crouched){r.synced=undefined;resized=true;}o.crouched=o.standBlocked=false;}
+    }
+    for(const {o,velocity,horizontal,vertical} of launches.splice(0)){
+      const r=o.poolActive===false||!objects.includes(o)?null:record(o,2)?.p?record(o,2):record(o,3);if(!r?.body.isDynamic())continue;
+      const now=array(r.body.linvel()),up=r.dim===3||!enabledComponent(o,'TopDownMovement2D')?1:-1;r.body.setLinvel(xyz(constrained(r,velocity.map((v,i)=>(i===up?vertical:horizontal)?v:now[i]+v))),true);launched.set(o,0);
+    }
+    return resized;
+  }
+  // Landing: a walking character that was off the ground for at least 3 steps (steps over seams and bumps do not count).
+  function trackLandings(){
+    for(const o of movementObjects){const move=characterOf(o);if(!move||move.movementMode==='flying'){airborne.delete(o);continue;}
+      const y=o.position[1],air=airborne.get(o);
+      if(!o.grounded){if(air){air.steps++;air.top=Math.max(air.top,y);air.speed=Math.max(0,-(o.velocity?.[1]??0));}else airborne.set(o,{steps:1,top:y,speed:0});}
+      else if(air){airborne.delete(o);if(air.steps>=3)landings.push({object:o,speed:air.speed,height:Math.max(0,air.top-y)});if(landings.length>1000)landings.shift();}}
+    for(const [o,steps] of launched)if(steps>=2&&(o.grounded||!objects.includes(o)))launched.delete(o);else launched.set(o,steps+1);
   }
   function setPose(r,p,kinematic=false){
     const rotation=r.dim===2?new Euler().setFromQuaternion(p.rotation).z:qValue(p.rotation),position=xyz(p.position.toArray());
@@ -153,6 +198,7 @@ export function createRigidPhysics(objects,options={}){
           r.configuration=configuration;r.massDirty=true;r.ccdValue=undefined;
         }
         const activeColliders=new Set();
+        if(o.crouched){const state=crouches.get(o),at=state?components.indexOf(crouchCollider(o)):-1;if(at>=0)components[at]=crouchedComponent(o,state,components[at]);}
         for(const component of components){
           // Root bodies use their authored scale: the decomposed scale of a rotating body drifts in the last digits and
           // would rebuild its collider (and drop its contacts) on every sync.
@@ -334,13 +380,13 @@ export function createRigidPhysics(objects,options={}){
     }return changed;
   }
   function movement(step){
-    let changedPose=rootMotionStep(step);
+    let changedPose=characterRequests();if(changedPose)sync();changedPose=rootMotionStep(step);
     // Movement owners come from the sync that runs right before movement (objects without these components never move here).
     for(const o of movementObjects){if(o.poolActive===false||rootDriven.has(o))continue;const move=enabledComponent(o,'TopDownMovement2D')||enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement')||enabledComponent(o,'PawnMovement');if(!move)continue;
       const r=record(o,2)?.p?record(o,2):record(o,3),top=!!enabledComponent(o,'TopDownMovement2D'),controller=objectMapOf(objects).get(state.gameplay?.controller),control=controller&&enabledComponent(controller,'PlayerController'),allow=!control||control.inputEnabled,controlled=state.gameplay?.pawn===o.id||move.autoPossess;
-      const keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)]:[0,0,0],direction=o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),length=Math.hypot(...direction),target=direction.map(v=>v/Math.max(1,length)*(o.navigationControl?.speed??move.speed)),velocity=r?.p?array(r.body.linvel()):o.velocity??[0,0,0],blend=o.navigationControl?.instant?1:Math.min(1,move.acceleration*step);
+      const keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)]:[0,0,0],direction=o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),length=Math.hypot(...direction),maxSpeed=o.crouched&&move.crouchSpeed!==undefined?Math.min(o.navigationControl?.speed??Infinity,move.crouchSpeed):o.navigationControl?.speed??move.speed,target=direction.map(v=>v/Math.max(1,length)*maxSpeed),velocity=r?.p?array(r.body.linvel()):o.velocity??[0,0,0],blend=(o.navigationControl?.instant?1:Math.min(1,move.acceleration*step))*(launched.has(o)?launched.get(o)===0||!length?0:move.launchControl??1:1);
       for(const i of top||o.navigationControl&&r?.dim===2?[0,1]:r?.dim===2?[0]:[0,2])velocity[i]+=(target[i]-velocity[i])*blend;
-      if(jumps.has(o.id)&&move.jumpSpeed!==undefined&&o.grounded)velocity[1]=move.jumpSpeed;
+      if(jumps.has(o.id)&&move.jumpSpeed!==undefined&&o.grounded&&!o.crouched)velocity[1]=move.jumpSpeed;
       if(r?.body.isDynamic())r.body.setLinvel(xyz(constrained(r,velocity)),true);else if(!r?.p){setSceneWorldPosition(o,sceneWorldPosition(o,objects).map((v,i)=>v+velocity[i]*step),objects);o.velocity=velocity;options.update?.(o);changedPose=true;}
     }
     return changedPose;
@@ -392,6 +438,9 @@ export function createRigidPhysics(objects,options={}){
     rootMotion(o,motion,duration){alive();if(options.queryOnly||!objects.includes(o)||o.poolActive===false)return;if(!Number.isFinite(duration)||duration<0||duration>86400||!motion||motion.length!==7||!Array.from(motion).every(Number.isFinite)||Array.from(motion.slice(0,3)).some(v=>Math.abs(v)>1000000)||Math.abs(Math.hypot(...motion.slice(3))-1)>.001)throw Error('루트 모션 이동량·시간 오류');if(!duration)return;let state=rootMotions.get(o);if(!state){state={segments:[]};rootMotions.set(o,state);}const pending=state.segments.reduce((v,s)=>v+s.remaining,0),accepted=Math.max(0,Math.min(duration,dt*maxSubsteps-pending));if(!accepted)return;const transform=pose(o,objects),position=new Vector3(...motion.slice(0,3)).multiply(transform.scale).applyQuaternion(transform.rotation),rotation=new Quaternion().fromArray(motion,3).premultiply(transform.rotation).multiply(transform.rotation.clone().invert());state.segments.push({position,rotation,duration,remaining:accepted});},
     clearRootMotion(o){if(!rootMotions.has(o))return;rootMotions.delete(o);const r=record(o,2)?.p?record(o,2):record(o,3);if(r?.body.isDynamic()){const v=array(r.body.linvel()),move=enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement'),axes=r.dim===2?[0,1]:[0,1,2];for(const i of axes)if(i!==1||!move||move.movementMode==='flying'||enabledComponent(o,'TopDownMovement2D'))v[i]=0;r.body.setLinvel(xyz(v),true);}else if(!r?.p)o.velocity=[0,0,0];},
     movement(o,direction,value=1){if(!vector(direction)||!Number.isFinite(value))throw Error('이동 입력을 확인하세요.');inputs.set(o.id,new Vector3(...(inputs.get(o.id)||[0,0,0])).addScaledVector(new Vector3(...direction),value).toArray());},jump(o){jumps.add(o.id);},
+    crouch(o,wanted){alive();if(!characterOf(o))throw Error((o.name||o.id)+': 웅크리기에는 Character Movement 컴포넌트가 필요해요.');if(!crouchCollider(o))throw Error((o.name||o.id)+': 웅크리기에는 Capsule 또는 Box 충돌이 필요해요.');const state=crouches.get(o);if(state)state.wanted=wanted;else if(wanted)crouches.set(o,{wanted});},
+    launch(o,velocity,horizontal=false,vertical=false){if(!vector(velocity)||velocity.some(v=>Math.abs(v)>10000))throw Error('발사 속도를 확인하세요 (축마다 ±10000 m/s).');if(!['CharacterMovement','CharacterMovement2D','TopDownMovement2D','PawnMovement'].some(t=>enabledComponent(o,t)))throw Error((o.name||o.id)+': 발사에는 캐릭터·폰 이동 컴포넌트가 필요해요.');dynamic(o);if(launches.length<1000)launches.push({o,velocity:[...velocity],horizontal,vertical});},
+    takeLandings(){return landings.splice(0);},
     ropePin(o,index,pinned){alive();sync();spaces.get(2)?.deformables.pin(o,index,pinned);},
     ropeImpulse(o,impulse,index=-1){alive();sync();spaces.get(2)?.deformables.impulse(o,impulse,index);},
     ropeAttach(o,index,target){alive();sync();spaces.get(2)?.deformables.attach(o,index,target);},
@@ -421,14 +470,14 @@ export function createRigidPhysics(objects,options={}){
     timings(){return {...timing};},
     step(delta,limit=maxSubsteps){alive();if(!prepared)throw Error('물리 월드를 먼저 준비하세요.');if(!Number.isFinite(delta)||delta<0)throw Error('물리 시간을 확인하세요.');const at=options.profile?performance.now():0;accumulator=Math.min(accumulator+delta,dt*maxSubsteps);let count=0;
       while(accumulator+1e-9>=dt&&count<limit){sync();if(movement(dt))sync();for(const o of forceObjects)for(const c of objectComponents(o).filter(c=>['ConstantForce','ConstantForce2D'].includes(c.type)&&c.properties?.enabled!==false)){const p={...componentDefaultValues(c.type),...c.properties},r=record(o,c.type.endsWith('2D')?2:3);if(!r?.body.isDynamic())continue;r.body.addForce(xyz(p.force),p.force.some(v=>v!==0));r.body.addTorque(r.dim===2?p.torque[2]:xyz(p.torque),p.torque.some(v=>v!==0));}
-        for(const[dimension,s]of spaces){wakeMotorJoints(s);checkJointBreaks(s,dimension);s.vehicles?.step(dt);s.deformables?.step(dt);const solverAt=options.profile?performance.now():0;stepWorld(s.world,s.eventQueue,s.hooks);if(options.profile)timing.solverMs+=performance.now()-solverAt;s.deformables?.postStep(dt);checkJointBreaks(s,dimension,elapsed+dt);}updateObjects();for(const s of spaces.values()){s.vehicles?.publish();s.deformables?.publish();}collectContacts();elapsed+=dt;accumulator=Math.max(0,accumulator-dt);count++;jumps.clear();
+        for(const[dimension,s]of spaces){wakeMotorJoints(s);checkJointBreaks(s,dimension);s.vehicles?.step(dt);s.deformables?.step(dt);const solverAt=options.profile?performance.now():0;stepWorld(s.world,s.eventQueue,s.hooks);if(options.profile)timing.solverMs+=performance.now()-solverAt;s.deformables?.postStep(dt);checkJointBreaks(s,dimension,elapsed+dt);}updateObjects();for(const s of spaces.values()){s.vehicles?.publish();s.deformables?.publish();}collectContacts();trackLandings();elapsed+=dt;accumulator=Math.max(0,accumulator-dt);count++;jumps.clear();
         inputs.clear();for(const s of spaces.values())for(const r of s.pRecords??[])if(r.p){r.body.resetForces(false);r.body.resetTorques(false);}
       }
       if(count){inputs.clear();for(const s of spaces.values())for(const r of s.pRecords??[])if(r.p){r.body.resetForces(false);r.body.resetTorques(false);}}
       if(state.gameplay){state.gameplay.elapsed=elapsed;for(const type of ['GameMode','GameState']){const o=objectMapOf(objects).get(state.gameplay[type==='GameMode'?'gameMode':'gameState']),c=o&&objectComponents(o).find(c=>c.type===type);if(c){c.properties.elapsed=elapsed;c.properties.matchState=state.gameplay.matchState;}}}if(options.profile)timing.stepMs+=performance.now()-at;return count;
     },
     async advance(delta,before,after){await state.ready();if(!Number.isFinite(delta)||delta<0)throw Error('물리 시간을 확인하세요.');accumulator=Math.min(accumulator+delta,dt*maxSubsteps);let count=0;while(accumulator+1e-9>=dt&&count<maxSubsteps){await before?.(dt);state.step(0,1);await after?.(dt);count++;}return count;},
-    dispose(){if(disposed)return;disposed=true;if(pendingChanges)unsubscribeObjectChanges(pendingChanges);state.releaseInput();rootMotions.clear();rootDriven.clear();for(const s of spaces.values()){for(const j of s.joints.values())clearJointBreak(j);s.vehicles?.dispose();s.deformables?.dispose();if(s.rootController)s.world.removeCharacterController(s.rootController);s.world.free();s.eventQueue.free();}spaces.clear();lastContacts=[];}
+    dispose(){if(disposed)return;disposed=true;if(pendingChanges)unsubscribeObjectChanges(pendingChanges);state.releaseInput();rootMotions.clear();crouches.clear();launches.length=0;launched.clear();airborne.clear();landings.length=0;rootDriven.clear();for(const s of spaces.values()){for(const j of s.joints.values())clearJointBreak(j);s.vehicles?.dispose();s.deformables?.dispose();if(s.rootController)s.world.removeCharacterController(s.rootController);s.world.free();s.eventQueue.free();}spaces.clear();lastContacts=[];}
   };return state;
 }
 
