@@ -72,7 +72,7 @@ struct SceneFrame {
     std::optional<std::array<float,4>> viewportClear;
     std::optional<std::array<float,4>> scissor;
     std::optional<SceneBloom> bloom;std::optional<ScenePostProcess> postProcess;std::optional<SceneScreenEffects> screenEffects;
-    bool transmission=false,rasterLightCulling=true;
+    bool transmission=false,rasterLightCulling=true,keepDisplayColors=false;// keepDisplayColors (D3D12): HDR only serves ray tracing or upscaling; colours without tone mapping stay as they are
     // xyz: world-space direction toward the viewer; w: orthographic=1/perspective=0.
     std::array<float,4> viewDirection{0,0,1,0};
 };
@@ -259,6 +259,8 @@ float shadowFactor(Light light,float3 position,float3 normal){
 // Hardware ray traced shadow of one light (D3D12): a screen mask channel, blended by the light's shadow strength.
 Texture2D<float4> rayShadow0:register(t57),rayShadow1:register(t58);
 float rayShadow(Light light,float2 pixel){uint code=(uint)light.cone.w,channel=code/4096-1;float4 mask=channel<4?rayShadow0.Load(int3(pixel,0)):rayShadow1.Load(int3(pixel,0));return lerp(1,mask[channel%4],saturate(shadows[code%4096-1].parameters.w));}
+// The HDR value that tone mapping turns back into the display colour y (flags.z<0: sky and unlit colours look as without HDR).
+float3 inverseAces(float3 y){y=saturate(y);float3 a=2.51-2.43*y,b=.03-.59*y;return (sqrt(b*b+.56*a*y)-b)/(2*a);}
 float3 srgb(float3 v){return lerp(12.92*v,1.055*pow(max(v,0),1.0/2.4)-.055,step(.0031308,v));}
 float3 aces(float3 v){return saturate((v*(2.51*v+.03))/(v*(2.43*v+.59)+.14));}
 float coatBRDF(float3 n,float3 v,float3 l,float rough){float nl=saturate(dot(n,l)),nv=saturate(dot(n,v));float3 h=safeNormal(l+v);float nh=saturate(dot(n,h)),vh=saturate(dot(v,h)),a2=pow(rough,4),den=nh*nh*(a2-1)+1,d=a2/max(3.14159265*den*den,1e-12),vis=.5/max(nl*sqrt(a2+(1-a2)*nv*nv)+nv*sqrt(a2+(1-a2)*nl*nl),1e-5),f=.04+.96*pow(1-vh,5);return nl*d*vis*f;}
@@ -267,7 +269,7 @@ float3 refractedBackground(float3 at,float3 n,float3 v,float thickness,float ior
  float3 scale=float3(length(float3(world[0][0],world[1][0],world[2][0])),length(float3(world[0][1],world[1][1],world[2][1])),length(float3(world[0][2],world[1][2],world[2][2])));float3 ray=safeNormal(refract(-v,n,1/ior))*thickness*scale;float4 exit=mul(vp,float4(at+ray,1));float2 projected=exit.xy/max(exit.w,1e-6)*float2(.5,-.5)+.5;float edge=saturate(min(min(projected.x,projected.y),min(1-projected.x,1-projected.y))/.02)*step(1e-6,exit.w);float2 uv=(transmissionArea.xy+saturate(projected)*transmissionArea.zw)/volume.zw;float lod=rough*saturate(ior*2-2)*(float)transmissionMipCount;float4 entry=mul(vp,float4(at,1));float backgroundDepth=transmissionSceneDepth.Load(int3(clamp(int2(uv*volume.zw),0,int2(volume.zw)-1),0));edge*=step(entry.z/max(entry.w,1e-6)-.0001,backgroundDepth);float3 fallback=transmissionScene.SampleLevel(linear2d,(transmissionArea.xy+original*transmissionArea.zw)/volume.zw,lod).rgb;float coverage=0;float3 probe=refractedProbes(at,safeNormal(refract(-v,n,1/ior)),rough,coverage);fallback=lerp(fallback,probe,coverage);float3 light=lerp(fallback,transmissionScene.SampleLevel(linear2d,uv,lod).rgb,edge);return attenuationDistance>0?light*exp(log(max(attenuationColor,1e-6))*length(ray)/attenuationDistance):light;
 }
 float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
- if(flags.w>1.5){float3 d=safeNormal(i.at-eye.xyz);float3 sky=lerp(skyHorizon.rgb,skyTop.rgb,smoothstep(-.12,.85,d.y));sky+=sunColor.rgb*pow(max(dot(d,safeNormal(sunDirection.xyz)),0),sunDirection.w)*.55;sky+=moonColor.rgb*pow(max(dot(d,safeNormal(moonDirection.xyz)),0),sunDirection.w)*.55;return float4(((uint)flags.x&(128|2048))?sky:srgb(max(sky,0)),1);}
+ if(flags.w>1.5){float3 d=safeNormal(i.at-eye.xyz);float3 sky=lerp(skyHorizon.rgb,skyTop.rgb,smoothstep(-.12,.85,d.y));sky+=sunColor.rgb*pow(max(dot(d,safeNormal(sunDirection.xyz)),0),sunDirection.w)*.55;sky+=moonColor.rgb*pow(max(dot(d,safeNormal(moonDirection.xyz)),0),sunDirection.w)*.55;if(flags.z<0)sky=inverseAces(sky)/max(normalScale.z,1e-4);return float4(((uint)flags.x&(128|2048))?sky:srgb(max(sky,0)),1);}
  clipMask2d(i.position.xy);uint maps=(uint)flags.x;if(maps&256){front=front!=(i.orientation<0);if(((maps&65536)&&!front)||((maps&131072)&&front))discard;}float4 base=tint*(pass2d.x>0?1:i.color);if(maps&1)base*=baseMap.Sample(baseSampler,mapUv(i.uv,0));
  if(pass2d.x>0)return offscreen2d(base,i.color);
  if(probeSettings[0].faceScale.w>0||probeSettings[1].faceScale.w>0)hbAtlasChoose(i.at);
@@ -304,7 +306,7 @@ float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
  }else outColor+=emit;
  if(pass2d.z>.5){hbOrigin2d=i.origin2;outColor=shade2d(i.at.xy,i.uv,n,base.rgb)+emit;}
  if(fogRange.y>0){float distance=length(eye.xyz-i.at),amount=fog.w>0?1-exp(-fog.w*fog.w*distance*distance):smoothstep(fogRange.x,fogRange.y,distance);if(heightFog.x>0){amount=0;if(distance>fogRange.x&&distance<fogRange.y&&fog.w>0){float start=eye.y+(i.at.y-eye.y)*fogRange.x/max(distance,.0001),span=heightFog.y*(i.at.y-start),integral=abs(span)<.001?1:(1-exp(-clamp(span,-40,40)))/span;float optical=fog.w*exp(clamp(-heightFog.y*(start-heightFog.z),-40,40))*(distance-fogRange.x)*integral;amount=min(heightFog.w,1-exp(-max(optical,0)));}}ambientColor*=1-saturate(amount);outColor=lerp(outColor,fog.rgb,saturate(amount));}
- if(maps&(128|2048))return float4(clamp(outColor,0,65472),base.a);if(flags.z>0)outColor=aces(outColor*normalScale.z);return float4(srgb(max(outColor,0)),base.a);
+ if(flags.z<0)outColor=inverseAces(outColor)/max(normalScale.z,1e-4);if(maps&(128|2048))return float4(clamp(outColor,0,65472),base.a);if(flags.z>0)outColor=aces(outColor*normalScale.z);return float4(srgb(max(outColor,0)),base.a);
 }
 void ShadowPS(Output i,bool front:SV_IsFrontFace){PS(i,front);}
 )HLSL";

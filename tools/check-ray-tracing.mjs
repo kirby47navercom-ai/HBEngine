@@ -61,6 +61,8 @@ try{
     assert.ok(Math.min(Math.abs(cells[0]-cells[1]),Math.abs(cells[1]-cells[2]),Math.abs(cells[2]-cells[3]))>12&&Math.abs(cells[0]-cells[2])<Math.abs(cells[0]-cells[1])*.5,'masked shadow '+cells.map(Math.round));
     // 4. One bounce: the ground beside the sunlit blue box turns bluer than without global illumination.
     const tint=name=>{const c=shots[name].at(...screen(-1,0,1.22),2);return c[2]/(c[0]+1);},bounce={off:tint('off'),gi:tint('gi')};assert.ok(bounce.gi>bounce.off*1.03,'blue bounce '+JSON.stringify(bounce));
+    // The sky keeps its colour when an effect turns the HDR path on, and so does the sky in the mirror.
+    for(const at of [[.5,.04],[.1,.2]])for(const name of ['reflections','shadows','gi','all'])assert.ok(shots.off.at(...at).every((v,k)=>Math.abs(v-shots[name].at(...at)[k])<3),name+' sky colour '+shots[name].at(...at)+' / '+shots.off.at(...at));
     // 5. Forced unsupported: raster picture and a reason.
     const forced=shots.unsupported;let largest=0,different=0;for(let i=0;i<forced.rgba.length;i++){const d=Math.abs(forced.rgba[i]-shots.off.rgba[i]);largest=Math.max(largest,d);if(d>2)different++;}
     assert.equal(forced.renderer.rayTracing.supported,false);assert.match(forced.renderer.rayTracing.reason,/HB_RAY_TRACING/);assert.ok(different<forced.rgba.length*.001,'fallback equals raster: '+different+' differ, largest '+largest);

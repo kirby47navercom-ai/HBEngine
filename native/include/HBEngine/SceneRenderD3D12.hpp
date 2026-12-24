@@ -970,10 +970,10 @@ public:
     void setRaySky(const SceneMaterial& m){raySky={m.skyTop,m.skyHorizon,m.sunDirection,m.sunColor};raySky[0][3]=1;}
     void buildRayScene(){
         if(!rays()){rayItems.clear();return;}record();RayTracing::FrameInput f;f.viewProjection=frame.viewProjection;const auto& rect=frame.viewport;f.area=rect[2]>0&&rect[3]>0?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};f.eye=frame.eye;f.eye[3]=frame.viewDirection[3];f.viewDirection=frame.viewDirection;f.ambient=frame.ambient;f.fog=frame.fog;f.fogRange=frame.fogRange;f.heightFog=frame.heightFog;f.camera=activeCamera;
-        for(int i=0;i<3;i++)f.clear[i]=frame.clear[i]<=.04045f?frame.clear[i]/12.92f:std::pow((frame.clear[i]+.055f)/1.055f,2.4f);
+        f.clear=hdrClear(frame);
         if(frame.screenEffects){f.previousVP=frame.screenEffects->previousVP;f.jitter=frame.screenEffects->jitter;f.historyValid=frame.screenEffects->temporal[3]>0;}
         if(skyProbe.ready){f.sky=skyProbe.filtered.get();f.skyView=skyProbe.view;f.skyRotation={skySettings.minimum[0],skySettings.minimum[1],skySettings.center[3],float(skyProbe.mips-1)};f.skyDiffuse=skySettings.options[1];gpu.keep(f.sky);}
-        ray->beginFrame(surfaceWidth,surfaceHeight);f.drawnSky=raySky;ray->buildScene(rayItems,lights,f);rayItems.clear();raySky={};rayDepthKept=false;
+        ray->beginFrame(surfaceWidth,surfaceHeight);f.drawnSky=raySky;f.drawnSky[1][3]=frame.keepDisplayColors?1/std::max(frame.exposure,1e-4f):0;ray->buildScene(rayItems,lights,f);rayItems.clear();raySky={};rayDepthKept=false;
     }
     // Opaque depth before the lit pass, so every light's rays start at the visible surface.
     bool beginRayDepth(){if(!rays()||!ray->wantsShadows()||activeShadow>=0)return false;record();shadowFrame=frame;activeShadow=rayDepthPass;return true;}
@@ -1219,6 +1219,8 @@ public:
         gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);gpu.transition(transmissionDepth,readable);gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(transmissionImage,readable);
         generateMips(transmissionImage,transmissionMips,DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_R16G16B16A16_FLOAT,false);transmissionReady=true;++transmissionCopies_;
     }
+    // Display clear colour in the HDR target; keepDisplayColors: the value that tone mapping turns back into it.
+    static std::array<float,4> hdrClear(const SceneFrame& value){auto c=value.clear;for(std::size_t i=0;i<3;i++){float& v=c[i];v=v<=.04045f?v/12.92f:std::pow((v+.055f)/1.055f,2.4f);if(value.keepDisplayColors){v=std::clamp(v,0.f,1.f);const float a=2.51f-2.43f*v,b=.03f-.59f*v;v=(std::sqrt(b*b+.56f*a*v)-b)/(2*a)/std::max(value.exposure,1e-4f);}}return c;}
     void begin(const SceneFrame& value){
         // Sharper mips while upscaling: the output has more pixels than the rendered image.
         if(const float bias=mipBias();std::abs(bias-samplerBias)>.01f){samplerBias=bias;if(gpu.isRecording()){closeTiming();gpu.end();}gpu.waitIdle();samplerTables.clear();samplerUsed=0;}
@@ -1245,7 +1247,7 @@ public:
             else{prepareBloom();const auto bw=std::max(1u,static_cast<UINT>(std::round(postArea[2]*bloomSettings.resolutionScale))),bh=std::max(1u,static_cast<UINT>(std::round(postArea[3]*bloomSettings.resolutionScale)));
                 if(hdr.texture.width!=surfaceWidth||hdr.texture.height!=surfaceHeight||((bloomSettings.strength>0)&&(levels.empty()||levels.front()[0].texture.width!=bw||levels.front()[0].texture.height!=bh))||((bloomSettings.strength==0)&&!levels.empty())){
                     releaseHDR();hdr=image(surfaceWidth,surfaceHeight,true);++bloomAllocations_;for(UINT x=bw,y=bh;bloomSettings.strength>0&&levels.size()<5;){levels.push_back({image(x,y,false),image(x,y,false)});if(x==1&&y==1)break;x=std::max(1u,x/2);y=std::max(1u,y/2);}}
-                std::array<float,4> linear=value.clear;for(std::size_t i=0;i<3;i++)linear[i]=linear[i]<=.04045f?linear[i]/12.92f:std::pow((linear[i]+.055f)/1.055f,2.4f);
+                const auto linear=hdrClear(value);
                 gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.list->ClearRenderTargetView(hdr.rtv,linear.data(),0,nullptr);hdrPending=true;beginScreen(value);}
         }
         cullLights(frame.viewport[2]>0?frame.viewport:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)});
@@ -1312,7 +1314,7 @@ public:
         if(lightmap){copy(49,lightmap->srv);mask|=32768u|(material.lightmapReflectionMix?262144u:0u);}
         const auto& rect=frame.viewport;const bool custom=rect[2]>0&&rect[3]>0;const std::array<float,4> area=custom?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};
         const auto* screenSettings=frame.screenEffects?&*frame.screenEffects:nullptr;Matrix prior=identity;if(screenSettings&&motionFlag!=0)prior=SceneRenderer::multiplyMatrix(screenSettings->previousVP,previousWorld?*previousWorld:world);
-        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,deformation?deformation->morphCount:0,deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection};
+        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:toHDR&&frame.keepDisplayColors?-1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,deformation?deformation->morphCount:0,deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection};
         data.shotShape[3]=material.lightmapIntensity;
         auto u=gpu.upload(std::max<std::size_t>(sizeof(data),cbuffers.at(0)),256);std::memset(u.cpu,0,std::max<std::size_t>(sizeof(data),cbuffers.at(0)));std::memcpy(u.cpu,&data,sizeof(data));
         const std::size_t raster=(SceneRenderer::orientation(world)<0?3:0)+(material.doubleSided||(instances&&instances->mirrored)?2:material.backSide?1:0);

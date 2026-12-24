@@ -12,8 +12,9 @@ async function compiler(){
  if(process.env.HB_DXC)return process.env.HB_DXC;const kits='C:/Program Files (x86)/Windows Kits/10/bin',names=await fs.readdir(kits).catch(()=>[]);
  for(const name of names.filter(n=>/^10\./.test(n)).sort().reverse()){const file=path.join(kits,name,'x64/dxc.exe');try{await fs.access(file);return file;}catch{}}return null;
 }
-const text=(await fs.readFile(source,'utf8')).replace(/\r\n/g,'\n'),hash=createHash('sha256').update(text+JSON.stringify(entries)).digest('hex'),known=await fs.readFile(output,'utf8').catch(()=>'');
-if(!known.includes(hash)){
+// An installed engine ships only the generated header.
+const text=(await fs.readFile(source,'utf8').catch(()=>'')).replace(/\r\n/g,'\n'),hash=createHash('sha256').update(text+JSON.stringify(entries)).digest('hex'),known=await fs.readFile(output,'utf8').catch(()=>'');
+if(text&&!known.includes(hash)){
  const dxc=await compiler();
  if(!dxc)throw Error('레이 트레이싱 셰이더가 바뀌었는데 컴파일러(dxc.exe)가 없어요. Windows SDK를 설치하거나 HB_DXC에 dxc.exe 경로를 적은 뒤 다시 빌드하세요.');
  const work=await fs.mkdtemp(path.join(os.tmpdir(),'hb-dxc-'));

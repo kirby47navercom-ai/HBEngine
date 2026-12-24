@@ -129,6 +129,11 @@ float3 missRadiance(float3 d,float lod){
  if(missColor.w>.5)return skyRadiance(d,lod);if(skyTop.w<.5)return missColor.rgb;
  float3 c=lerp(skyHorizon.rgb,skyTop.rgb,smoothstep(-.12,.85,d.y));return c+sunColor.rgb*pow(max(dot(d,normalize(sunDirection.xyz)),0),sunDirection.w)*.55*saturate(1-lod*.5);
 }
+// The sky a mirror shows. skyHorizon.w>0: the drawn sky keeps its display colour through tone mapping (1/exposure).
+float3 mirroredSky(float3 d,float lod){
+ float3 c=missRadiance(d,lod);if(missColor.w>.5||skyTop.w<.5||skyHorizon.w<=0)return c;
+ c=saturate(c);const float3 a=2.51-2.43*c,b=.03-.59*c;return (sqrt(b*b+.56*a*c)-b)/(2*a)*skyHorizon.w;
+}
 float3 environmentBRDF(float3 f0,float rough,float nv){// Karis' analytic fit of the split-sum lookup.
  const float4 r=rough*float4(-1,-.0275,-.572,.022)+float4(1,.0425,1.04,-.04);const float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;const float2 ab=float2(-1.04,1.04)*a+r.zw;return f0*ab.x+ab.y;
 }
@@ -168,7 +173,7 @@ float reflectionWeight(float rough){return 1-smoothstep(.55,.75,rough);}// must 
  Surface s;float3 color=0,from=at+n*(.002+distance*surfaceSize.z);float through=1;
  // A clean mirror blends up to four transparent layers; rough ones let the denoiser average single random hits.
  for(int layer=0;layer<4&&through>.02;layer++){const bool mirror=packed.w<=.06&&layer<3;
-  if(!trace(from,d,surfaceSize.w+packed.w*packed.w*.5,mirror?.004:chance,s)){color+=through*missRadiance(d,packed.w*max(sky.w,2)*.5);break;}
+  if(!trace(from,d,surfaceSize.w+packed.w*packed.w*.5,mirror?.004:chance,s)){color+=through*mirroredSky(d,packed.w*max(sky.w,2)*.5);break;}
   const float alpha=mirror?s.alpha:1;color+=through*alpha*shade(s,d,true,chance);through*=1-alpha;from=s.position+d*(.001+s.distance*.0005);}
  target[p]=float4(min(max(color,0),1000),1);
 }
