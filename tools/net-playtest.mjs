@@ -5,6 +5,8 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {componentDefaults} from '../prototype/scene-components.js';
+import {checkKey} from './mcp-steps.mjs';
+import {catalog,makeNode} from '../prototype/blueprint-model.js';
 const self=fileURLToPath(import.meta.url);
 const round=v=>Array.isArray(v)?v.map(n=>Math.round(n*1000)/1000):typeof v==='number'?Math.round(v*1000)/1000:v;
 
@@ -22,9 +24,10 @@ export function compareWorlds(server,client,{tolerance=.02,own}={}){
   return differences;
 }
 
-export async function runMultiplayerTest(project,{players=2,perProcess=1,seconds=5,settle=2,scene,inputs={},network={},dedicated=true,maxPlayers,tolerance=.02,simulateServer,actions,lateJoin=0,env={},maxOldSpace}={}){
+export async function runMultiplayerTest(project,{players=2,perProcess=1,seconds=5,settle=2,scene,inputs={},network={},dedicated=true,maxPlayers,tolerance=.02,simulateServer,actions,lateJoin=0,env={},maxOldSpace,overlay,signal}={}){
   if(!Number.isInteger(players)||players<1||players>32)throw Error('플레이어 수는 1–32로 정해 주세요.');if(!Number.isFinite(seconds)||seconds<=0||seconds>300||!Number.isFinite(settle)||settle<0||settle>30)throw Error('검사 시간은 300초, 안정 시간은 30초까지예요.');
-  const children=[],failures=[],any=promise=>Promise.race([promise,...failures]),start=options=>{const child=spawn(process.execPath,[...(maxOldSpace?['--max-old-space-size='+maxOldSpace]:[]),self,'--child'],{stdio:['ignore','pipe','pipe','ipc'],windowsHide:true,env:{...process.env,...env,HB_NET_BIND:'127.0.0.1'}});let text='';for(const stream of [child.stdout,child.stderr])stream.on('data',d=>{text=(text+d).slice(-6000);});const waits=new Map(),seen=new Map();child.on('message',m=>{seen.set(m.event,m);waits.get(m.event)?.resolve(m);});const row={child,name:options.role==='server'?'서버':'플레이어 '+(options.first+1),last:()=>[...seen.keys()].at(-1)+' '+(seen.get('state')?.text||'')+text.slice(-300),log:()=>text,next:event=>seen.has(event)?Promise.resolve(seen.get(event)):new Promise(resolve=>waits.set(event,{resolve}))};row.failed=new Promise((_,reject)=>child.on('exit',code=>{setTimeout(()=>reject(Error((options.role==='server'?'서버':'플레이어 '+(options.first+1))+' 프로세스가 끝났어요 ('+code+'): '+text.slice(-1500))),options.role==='server'?0:300);}));row.failed.catch(()=>{});failures.push(row.failed);child.send({project:path.resolve(project),...options});children.push(row);return row;};
+  signal?.throwIfAborted();const children=[],failures=[],any=promise=>Promise.race([promise,...failures]),start=options=>{const child=spawn(process.execPath,[...(maxOldSpace?['--max-old-space-size='+maxOldSpace]:[]),self,'--child'],{stdio:['ignore','pipe','pipe','ipc'],windowsHide:true,env:{...process.env,...env,HB_NET_BIND:'127.0.0.1'}});let text='';for(const stream of [child.stdout,child.stderr])stream.on('data',d=>{text=(text+d).slice(-6000);});const waits=new Map(),seen=new Map();child.on('message',m=>{seen.set(m.event,m);waits.get(m.event)?.resolve(m);});const row={child,name:options.role==='server'?'서버':'플레이어 '+(options.first+1),last:()=>[...seen.keys()].at(-1)+' '+(seen.get('state')?.text||'')+text.slice(-300),log:()=>text,next:event=>seen.has(event)?Promise.resolve(seen.get(event)):new Promise(resolve=>waits.set(event,{resolve}))};row.failed=new Promise((_,reject)=>child.on('exit',code=>{setTimeout(()=>reject(Error((options.role==='server'?'서버':'플레이어 '+(options.first+1))+' 프로세스가 끝났어요 ('+code+'): '+(text.split('\n').find(line=>/Error\b.*:/.test(line))||'')+'\n'+text.slice(-1500))),options.role==='server'?0:300);}));row.failed.catch(()=>{});failures.push(row.failed);child.send({project:path.resolve(project),overlay,...options});children.push(row);return row;};
+  const cancel=()=>{failures.push(Promise.reject(Error('실행을 취소했어요.')));for(const {child} of children)child.kill();};signal?.addEventListener('abort',cancel,{once:true});
   const timeout=setTimeout(()=>{failures.push(Promise.reject(Error('시험이 시간 안에 끝나지 않았어요: '+children.map(c=>c.name+' '+(c.last()||'시작 중')).join(', '))));for(const {child} of children)child.kill();},(seconds+settle+lateJoin+60)*1000);
   try{
     const host=start({role:'server',players,dedicated,scene,seconds,settle,maxPlayers:maxPlayers||Math.max(players,2),simulate:simulateServer,actions,inputs:dedicated?undefined:inputs[0]}),{address}=await any(host.next('ready')),clients=[],late=[];
@@ -34,11 +37,28 @@ export async function runMultiplayerTest(project,{players=2,perProcess=1,seconds
     const reports=await any(Promise.all(clients.map(c=>c.next('report'))));host.child.send({finish:true});const server=await any(host.next('report')),rows=reports.flatMap(r=>r.players);for(const c of children)if(c.child.connected)c.child.send({quit:true});
     const compared=rows.map(r=>({player:r.player,name:r.name,differences:compareWorlds(server.world,r.world,{tolerance,own:r.player})}));
     return {players,agree:compared.every(c=>!c.differences.length),compared,server:{world:server.world,...server.measured,peak:server.peak,stats:server.stats,scene:server.scene,events:server.events,logs:server.logs},clients:rows.map(({world,...r})=>r)};
-  }finally{clearTimeout(timeout);await Promise.all(children.map(({child})=>new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)return resolve();const timer=setTimeout(()=>child.kill(),4000);child.on('exit',()=>{clearTimeout(timer);resolve();});})));}
+  }finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);await Promise.all(children.map(({child})=>new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)return resolve();const timer=setTimeout(()=>child.kill(),4000);child.on('exit',()=>{clearTimeout(timer);resolve();});})));}
+}
+
+// The same test for AI clients: inputs in one list with a player number, a short answer, unsaved documents included.
+export async function playersReport(source,{players=2,seconds=5,settle=2,inputs=[],network,scene,dedicated=true,lateJoinSeconds=0,objects=[]}={},signal){
+  if(!Array.isArray(inputs)||inputs.length>2000)throw Error('inputs는 2000개 이하 목록이에요.');const perPlayer={},actions=[];
+  for(const [i,{player,until,...row}] of inputs.entries()){
+    const where='inputs['+i+']';if(!Number.isInteger(player)||player<0||player>players)throw Error(where+'.player는 1–'+players+' 번호예요. 서버에서 할 일은 0으로 적으세요.');if(!(row.at>=0&&row.at<seconds))throw Error(where+'.at은 0 이상 '+seconds+'초보다 작게 적으세요.');
+    if([row.key,row.op,row.rpc,row.drop].filter(Boolean).length!==1)throw Error(where+': key, op, rpc, drop 중 하나를 적으세요.');if(!player&&!row.op)throw Error(where+': 서버(0)에는 op만 쓸 수 있어요.');if(!player&&!dedicated)throw Error(where+': 전용 서버일 때만 0번을 쓸 수 있어요.');
+    const list=player?perPlayer[player-1]??=[]:actions;if(row.key)checkKey(row.key,where+'.key');if(row.op&&!catalog.some(s=>s.key===row.op))throw Error(where+'.op: "'+row.op+'" 노드는 없어요. hbengine_find로 노드 key를 찾으세요.');list.push(row);if(until!==undefined){if(!row.key||!(until>row.at))throw Error(where+'.until은 key를 떼는 시간이고 at보다 커야 해요.');list.push({at:until,key:row.key,value:0});}
+  }
+  const r=await runMultiplayerTest(source.file,{players,seconds,settle,scene,inputs:perPlayer,actions,network,dedicated,lateJoin:lateJoinSeconds,overlay:source.overlay,signal}),n=v=>round(v??0),named=id=>r.clients.find(c=>c.pawn===id)?.name;
+  const rows=Object.entries(r.server.world),wanted=objects.length?rows.filter(([id,o])=>objects.includes(id)||objects.includes(o.name)):rows.filter(([id])=>named(id)||rows.length<=20);
+  return {ok:r.agree,agree:r.agree,differences:r.compared.filter(c=>c.differences.length).map(c=>({player:c.name,...(c.differences.length>20?{more:c.differences.length-20}:{}),fields:c.differences.slice(0,20)})),
+    server:{objects:Object.fromEntries(wanted.map(([id,o])=>[id,{...o,...(named(id)?{player:named(id)}:{})}])),objectCount:rows.length,...(dedicated?{cpuPercent:r.server.peak.averageCpuPercent,frameMs:r.server.frameMs,sentBytesPerSecond:r.server.peak.averageSentPerSecond}:{}),refused:r.server.stats.refused,warnings:r.server.stats.warnings,events:r.server.events.slice(0,60),logs:r.server.logs.slice(-60)},
+    players:r.clients.map(c=>({name:c.name,pawn:c.pawn,...(c.ended?{ended:true}:{}),scene:c.scene,largestStepBeyondSpeed:c.smooth?.largestStep,rttMs:c.stats?.world?.rttMs,interpolationMs:c.stats?.world?.interpolationMs,corrections:c.stats?.world?{count:c.stats.world.corrections.count,largest:n(c.stats.world.corrections.largest),snaps:c.stats.world.corrections.snaps}:undefined,sentBytes:c.stats?.total.sent,receivedBytes:c.stats?.total.received,events:c.events.slice(0,30),logs:c.logs.slice(-30)}))};
 }
 
 async function child(options){
   const {runProject}=await import('./run-project.mjs'),{runGameServer,framePacer}=await import('./game-server.mjs'),{NetworkSession}=await import('../prototype/network-session.js');
+  // Unsaved editor documents (path to text) take the place of the files on disk.
+  const openProject=options.overlay?async file=>{const [{readProjectManifest},{overlayProject}]=await Promise.all([import('./project-manifest.mjs'),import('./mcp-play.mjs')]),record=await readProjectManifest(file);overlayProject(record.project,options.overlay);return record;}:undefined;
   const gate={go:false,finish:false,quit:false};process.on('message',m=>Object.assign(gate,m));process.on('disconnect',()=>process.exit(0));const send=(event,data={})=>process.send({event,...data}),stop=new AbortController(),logs=[],log=line=>{logs.push(String(line?.text??line).slice(0,500));if(logs.length>200)logs.shift();};
   // Inputs count from the moment all players are in. A row has at (seconds) and one of: key and value; op and args (any
   // Blueprint node by key; "pawn" or "player:Name" stand for object ids); rpc with args and aimAt (adds start and end of a
@@ -47,19 +67,20 @@ async function child(options){
     const {at,...row}=rows[index++],mine=session.players.get(session.me)?.pawn,byName=name=>[...session.players.values()].find(p=>p.name===name)?.pawn,id=v=>v==='pawn'?mine:typeof v==='string'&&v.startsWith('player:')?byName(v.slice(7)):v,self={self:mine,root:{components:[]}};
     try{
       if(row.drop)session.connection?.close('lost');
-      else if(row.op)await services.operation(row.op,Object.fromEntries(Object.entries(row.args||{}).map(([k,v])=>[k,id(v)])),self,vm);
+      else if(row.op){const args=Object.fromEntries(Object.entries(row.args||{}).map(([k,v])=>[k,id(v)])),spec=catalog.find(s=>s.key===row.op);if(!spec)throw Error('없는 노드예요.');
+        if(spec.service||spec.feature)await services.operation(row.op,args,self,vm);else{const node=makeNode(row.op);node.inputValues={...node.inputValues,...args};await vm.execute(node,vm.frame({self:mine,root:{components:[],nodes:[node],edges:[],variables:[]},variables:new Map()}));}}
       else if(row.rpc){const args={...row.args};if(row.aimAt){const start=[...vm.object(mine).position],to=vm.object(byName(row.aimAt)).position;args.start=start;args.end=to.map((v,i)=>start[i]+(v-start[i])*1.5);}await services.operation('netRPC',{target:mine,event:row.rpc,json:JSON.stringify(args),multicast:false},self,vm);}
       else await vm.dispatchInput({device:'keyboard',value:1,...row});
     }catch(error){log('입력 '+JSON.stringify(row)+': '+error.message);}
   }return (now-from)/1000;};};
   const record=session=>{const events=[],emit=session.emit.bind(session);session.emit=(key,args)=>{if(events.length<500)events.push({key,...args});emit(key,args);};return events;};
   if(options.role==='server'&&options.dedicated!==false){
-    let peak=0,events=[];const bandwidth=[],act=play(options.actions);await runGameServer(options.project,{scene:options.scene,maxPlayers:options.maxPlayers,simulate:options.simulate,signal:stop.signal,onLog:log,onReady:info=>{events=record(info.session);send('ready',{address:info.address});},onFrame:async({frame,vm,services,session,measured})=>{
-      await act(vm,services,session,performance.now());if(gate.go){peak=Math.max(peak,measured.cpuPercent);if(frame%60===0)bandwidth.push(session.stats().sentPerSecond);}if(gate.finish){gate.finish=false;const stats=session.stats();send('report',{world:worldDigest(session.world.network,vm),measured,peak:{cpuPercent:peak,sentPerSecond:Math.max(0,...bandwidth),averageSentPerSecond:Math.round(bandwidth.reduce((a,b)=>a+b,0)/Math.max(1,bandwidth.length))},stats,logs,events,scene:session.scene?.path});}if(gate.quit)stop.abort();}});return;
+    let peak=0,events=[];const bandwidth=[],load=[],act=play(options.actions);await runGameServer(options.project,{openProject,scene:options.scene,maxPlayers:options.maxPlayers,simulate:options.simulate,signal:stop.signal,onLog:log,onReady:info=>{events=record(info.session);send('ready',{address:info.address});},onFrame:async({frame,vm,services,session,measured})=>{
+      await act(vm,services,session,performance.now());if(gate.go){peak=Math.max(peak,measured.cpuPercent);if(frame%60===0){bandwidth.push(session.stats().sentPerSecond);load.push(measured.cpuPercent);}}if(gate.finish){gate.finish=false;const stats=session.stats();send('report',{world:worldDigest(session.world.network,vm),measured,peak:{cpuPercent:peak,averageCpuPercent:Math.round(load.reduce((a,b)=>a+b,0)/Math.max(1,load.length)*10)/10,sentPerSecond:Math.max(0,...bandwidth),averageSentPerSecond:Math.round(bandwidth.reduce((a,b)=>a+b,0)/Math.max(1,bandwidth.length))},stats,logs,events,scene:session.scene?.path});}if(gate.quit)stop.abort();}});return;
   }
   const run=async(i,hosting)=>{
     const memory=memoryStorage(),pace=framePacer(60),input=play(hosting?options.inputs:options.inputs[i]);let session,events=[],ready=false,last=null,done=false;const seen={largestStep:0,frames:0};
-    await runProject(options.project,{interactive:true,captureState:false,storage:memory,onLog:log,...(hosting?{scene:options.scene}:{}),
+    await runProject(options.project,{interactive:true,captureState:false,...(openProject?{openProject}:{}),storage:memory,onLog:log,...(hosting?{scene:options.scene}:{}),
       session:async game=>{session=new NetworkSession({game:game.id,version:game.version,log,storage:memory});events=record(session);if(hosting){await session.host({maxPlayers:options.maxPlayers,playerName:'Player 1'});session.start(options.scene||'');session.travel=null;send('ready',{address:session.status().address});return session;}session.simulate(options.network);await session.join({address:options.address},{playerName:'Player '+(options.first+i+1)});return session;},
       beforeFrame:async(frame,vm,services)=>{
         if(gate.quit)return {stop:true};if(frame%120===0)send('state',{text:session.state+' '+(session.world?.stats()?JSON.stringify(session.world.stats()):'')+' settled '+session.world?.settled});if(!session.active&&!done){done=true;results[i]={player:session.me,name:'',world:{},ended:true,events,logs};if(!ready){ready=true;if(!--waiting)send('playing');}finish();}

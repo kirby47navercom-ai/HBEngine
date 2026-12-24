@@ -689,12 +689,12 @@ export function nativeEditorSession(bridge) {
       const saved=await buildJobs.save(record,{version:1,profiles},expectedRevision);
       return {profiles:saved.profiles,revision:saved.revision};
     },
-    'project.build': async ({id,expectedRevision,dryRun=false})=>{
+    'project.build': async ({id,expectedRevision,dryRun=false,server=false})=>{
       project();
       if(tabs().some(doc=>doc.dirty))throw Error('빌드하기 전에 변경한 문서를 저장하세요.');
-      if(typeof dryRun!=='boolean')throw Error('빌드 검사 옵션을 확인하세요.');
+      if(typeof dryRun!=='boolean'||typeof server!=='boolean')throw Error('빌드 검사 옵션을 확인하세요.');
       buildJobs??=new (await import('./build-jobs.mjs')).BuildJobs();
-      const job=await buildJobs.start(record,{profileId:id,expectedRevision,dryRun});
+      const job=await buildJobs.start(record,{profileId:id,expectedRevision,dryRun,server});
       build=job.id;
       return job;
     },
