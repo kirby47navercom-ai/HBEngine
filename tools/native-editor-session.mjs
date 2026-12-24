@@ -9,6 +9,7 @@ import {Worker} from 'node:worker_threads';
 import path from 'node:path';
 import readline from 'node:readline';
 import {pathToFileURL} from 'node:url';
+import {denseMeshes,loadDenseModel} from './dense-mesh.mjs';
 import {lightmapSceneSnapshot} from '../prototype/lightmap-scene.js';
 import {bakeSceneLightmaps} from '../prototype/lightmap-bake.js';
 import {mergeLightmapAssets} from '../prototype/lightmap-assets.js';
@@ -96,7 +97,7 @@ const names = data => [
 ];
 const packPin = pin => ({id:pin.id, label:pin.label, color:typeColors[pin.type] || typeColors.any, type:(pin.type||'')+(pin.array?'[]':'')});
 const pointerPart = key => key.replaceAll('~','~0').replaceAll('/','~1');
-const fieldLabels = {blueprintAsset:'블루프린트',surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
+const fieldLabels = {blueprintAsset:'블루프린트',surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',denseMesh:'고밀도 메시',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
 
 export function nativeEditorSession(bridge) {
   let record, documents = new AssetDocuments(), viewport, build, buildJobs, lastBuild, layerNames=null;
@@ -566,6 +567,7 @@ export function nativeEditorSession(bridge) {
     }
     if (!data || typeof data !== 'object') throw Error('속성 경로를 다시 선택하세요.');
     const modelSettings=doc.kind==='modelimport'&&parts.length===1&&parts[0]==='settings';
+    if(modelSettings)data={...modelImportDefaults,...data};else if(doc.kind==='mesh'&&!parts.length)data={denseMesh:false,...data};
     const lodMode=doc.kind==='lod'&&!parts.length;
     const component=doc.kind==='scene'&&parts.length===5&&parts[0]==='objects'&&parts[2]==='components'&&parts[4]==='properties'
       ? doc.data.objects[parts[1]]?.components[parts[3]] : null;
@@ -1168,6 +1170,31 @@ export function nativeEditorSession(bridge) {
         }
       }
     },
+    // Dense mesh of a model or mesh asset: enabled turns the setting on or off and saves it, cancel stops building. Without
+    // enabled it reports: what each mesh became, builds under way, and what the last viewport frame drew.
+    'mesh.dense': async ({path:file,enabled,cancel=false})=>{
+      const model=modelSource(file),mesh=assetKind(file)==='mesh';
+      if(!model&&!mesh)throw Error('모델 파일이나 메시 에셋을 선택하세요.');
+      if(cancel){denseMeshes.cancel(file);return denseMeshes.status(file);}
+      const owner=project(),target=model?(await owner.prepareModelImport(file)).path:file,open=documents.items.has(target);
+      let on;const doc=await loadDocument(target);
+      try{
+        if(enabled!==undefined){
+          if(typeof enabled!=='boolean')throw Error('enabled는 true 또는 false예요.');
+          if(doc.dirty)throw Error('먼저 문서를 저장하세요: '+target);
+          const next=structuredClone(doc.data);if(model)next.settings={...modelImportDefaults,...next.settings,denseMesh:enabled};else next.denseMesh=enabled;
+          change(doc,next);if(doc.dirty)await methods['document.save']({path:target,expectedRevision:await revision(doc)});else denseMeshes.retry();
+        }
+        on=(model?doc.data.settings?.denseMesh:doc.data.denseMesh)===true;
+      }finally{if(!open&&!doc.dirty)documents.items.delete(target);}
+      if(!enabled)return {enabled:on,...denseMeshes.status(file)};
+      const {Group,Mesh}=await import('three'),build=(root,name)=>denseMeshes.apply(owner,root,name,{build:true});
+      if(mesh){const {worldBufferGeometry,disposeWorldVisual}=await import('../prototype/world-rendering.js'),root=new Group();root.add(new Mesh(worldBufferGeometry(doc.data)));await build(root,file);disposeWorldVisual(root);}
+      else await loadDenseModel(owner,file,build);
+      return {enabled:on,...denseMeshes.status(file)};
+    },
+    'mesh.denseStatus': ({path:file}={})=>denseMeshes.status(file),
+    'mesh.denseCancel': ()=>({canceled:denseMeshes.cancel()}),
     'modelimport.reimport': async ({path,expectedRevision})=>{
       const doc=assetOfKind('modelimport',targetDocument(path));
       await check(doc,expectedRevision);
@@ -1236,12 +1263,13 @@ export function nativeEditorSession(bridge) {
       await check(doc,expectedRevision);
       await documents.save(doc,(file,text,expected) => project().checkedWrite(file,text,expected));
       await dropAutosave(doc.path);
+      if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();
       return response(doc);
     },
     // Save All (Unreal Ctrl+Shift+S): every changed open document.
     'document.saveAll': async () => {
       let saved=0;
-      for(const tab of tabs().filter(d=>d.dirty)){const doc=targetDocument(tab.path);await documents.save(doc,(file,text,expected)=>project().checkedWrite(file,text,expected));await dropAutosave(doc.path);saved++;}
+      for(const tab of tabs().filter(d=>d.dirty)){const doc=targetDocument(tab.path);await documents.save(doc,(file,text,expected)=>project().checkedWrite(file,text,expected));await dropAutosave(doc.path);saved++;if(['modelimport','mesh'].includes(doc.kind))denseMeshes.retry();}
       const open=(()=>{try{return current();}catch{return null;}})();return {...(open?await response(open):{}),saved};
     },
     // Save As: the open document (unsaved edits included) as a new file next to it, which then opens; the original stays as it was.
@@ -2409,7 +2437,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         for (const listener of listeners) listener({data:packet});
         continue;
       }
-      if (packet.method==='editor.externalRevision') {queue=queue.then(()=>write({ok:true,value:{revision:externalRevision,bridge:bridge?{port:bridge.port}:null}}));continue;}
+      if (packet.method==='editor.externalRevision') {queue=queue.then(()=>write({ok:true,value:{revision:externalRevision,bridge:bridge?{port:bridge.port}:null,dense:denseMeshes.summary()}}));continue;}
       queue=queue.then(async()=>{
         try {write({ok:true,value:await dispatch(packet.method,packet.params)});}
         catch(error) {write({ok:false,error:error.message,code:error.code || (error.status===409?'REVISION_CONFLICT':'COMMAND_FAILED')});}

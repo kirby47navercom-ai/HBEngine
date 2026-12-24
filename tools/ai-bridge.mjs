@@ -7,7 +7,7 @@ import path from 'node:path';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 
 // Read-only calls do not make the editor refresh.
-export const readOnly=/^(content\.(list|listStatus|assetsOfKind)|document\.read|scene\.hierarchy|asset\.fields|editor\.(methods|history|externalRevision)|project\.(recent|buildProfiles|buildStatus|collisionLayers)|sourceControl\.status|profiler\.|cpp\.(debug|reload|buildStatus)$|ai\.(discover|status|graphRead|sceneRead|validate|playSource)$|scene\.screenshot|test\.|plugin\.list|script\.|document\.load)/;
+export const readOnly=/^(content\.(list|listStatus|assetsOfKind)|document\.read|scene\.hierarchy|asset\.fields|editor\.(methods|history|externalRevision)|project\.(recent|buildProfiles|buildStatus|collisionLayers)|sourceControl\.status|profiler\.|cpp\.(debug|reload|buildStatus)$|ai\.(discover|status|graphRead|sceneRead|validate|playSource)$|scene\.screenshot|mesh\.denseStatus$|test\.|plugin\.list|script\.|document\.load)/;
 // Switching or creating projects, and deciding whose code may run, stay with the person at the editor.
 export const denied=new Set(['plugin.trust','project.open','project.create','project.recover','editor.autosave']);
 export const deniedMessage=method=>'이 명령은 편집기에서 직접 하세요: '+method;

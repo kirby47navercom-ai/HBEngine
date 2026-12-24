@@ -46,7 +46,7 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"프로젝트 설정…",L"Project Settings…"},{L"에셋 3D 미리보기",L"Asset 3D Preview"},{L"텍스처 밉 / 면 / 슬라이스 선택",L"Texture Mip / Face / Slice"},{L"3D 에셋 미리보기 초점",L"Focus 3D Asset Preview"},{L"명령·에셋 검색…",L"Search Commands & Assets…"},
         {L"충돌 레이어·행렬…",L"Collision Layers & Matrix…"},{L"모델 단위·방향·변환",L"Model Units, Axes & Transform"},{L"모델 하위 에셋 편집",L"Edit Model Sub-assets"},{L"원본 모델 다시 가져오기",L"Reimport Source Model"},
         {L"지형·폴리지 도구 설정",L"Terrain & Foliage Tool Settings"},{L"월드 에셋 편집",L"Edit World Asset"},{L"메시 선택 모드",L"Mesh Selection Mode"},{L"메시 간선·영역·노멀·UV 도구",L"Mesh Edge / Region / Normal / UV Tools"},
-        {L"UV 아틀라스 생성",L"Generate UV Atlas"},{L"UV 아틀라스 작업 취소",L"Cancel UV Atlas Job"},{L"메시 UV0·UV1 보기 / 3D 보기",L"Mesh UV0 / UV1 / 3D View"},{L"메시 UV 전체 보기",L"Frame Mesh UVs"},
+        {L"UV 아틀라스 생성",L"Generate UV Atlas"},{L"UV 아틀라스 작업 취소",L"Cancel UV Atlas Job"},{L"고밀도 메시 만들기 취소",L"Cancel Dense Mesh Build"},{L"고밀도 메시",L"Dense Mesh"},{L"고밀도 메시를 만들었어요.",L"Dense mesh is ready."},{L"고밀도 메시 만들기를 취소했어요.",L"Dense mesh build canceled."},{L"메시 UV0·UV1 보기 / 3D 보기",L"Mesh UV0 / UV1 / 3D View"},{L"메시 UV 전체 보기",L"Frame Mesh UVs"},
         // scene
         {L"오브젝트 추가",L"Add Object"},{L"오브젝트 추가…",L"Add Object…"},{L"선택 숨기기 (편집기)",L"Hide Selected (Editor)"},{L"모두 보이기",L"Show All"},{L"선택만 보기",L"Isolate Selected"},{L"빈 부모로 묶기",L"Group Under Empty Parent"},
         {L"전체 보기",L"Frame All"},{L"모두 선택",L"Select All"},{L"선택 해제",L"Deselect"},{L"선택 반전",L"Invert Selection"},{L"트랜스폼 복사",L"Copy Transform"},{L"트랜스폼 붙여넣기",L"Paste Transform"},

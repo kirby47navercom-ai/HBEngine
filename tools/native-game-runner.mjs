@@ -29,6 +29,8 @@ import {openNativePackage,openNativeEditorProject,installNativeAssets,nativeAudi
 import {NativeWidgetLayer} from './native-widget-layer.mjs';
 import {loadModel} from '../prototype/engine-services.js';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
+import {denseMeshes} from './dense-mesh.mjs';
+import {denseMeshSource} from '../prototype/dense-mesh-source.js';
 import {createNativeSceneRenderer,createNativeProjectileMaterial} from '../prototype/native-scene-renderer.js';
 import {createSky,applySceneEnvironment,syncSkyToCamera,disposeSceneEnvironment} from '../prototype/scene-environment.js';
 import {scenePrimitives} from '../prototype/scene-primitives.js';
@@ -106,6 +108,7 @@ export async function nativeGameMain(options){
     void write({op:'debugBreak',...snapshot}).catch(()=>{pausedVM=null;vm.continue();});
    }):undefined,
    presentation:async({world,meshes,objects,readAsset,project,data})=>{
+    denseMeshSource.apply=(root,name)=>denseMeshes.apply(project,root,name).then(rows=>{for(const row of rows)if(row.state!=='ready')console.error('[dense] '+name+(row.mesh?' · '+row.mesh:'')+': '+row.reason);});
     if(stats.frames)await renderer.hbReleaseScene();const models=new Set(),modelInstances=new NativeModelInstances(name=>/\.(gltf|glb)$/i.test(name)?loadHeadlessModel(project,name,{geometry:true,loadTexture:assets.modelTexture}):loadModel(name),disposeHeadlessModel),primitives=scenePrimitives({color:0x9faa91,roughness:.8,metalness:0});
     const visual=sceneRendering({read:readAsset,fileUrl:pack.url,loadTexture:assets.texture,loadModel:async name=>{const loaded=await modelInstances.acquire(name);loaded.object.traverse(node=>{node.userData.hbNativeModelVisible=node.visible;});models.add(loaded.object);const lease=loaded.object.userData.hbModelInstanceLease;if(lease){const release=lease.dispose;lease.dispose=()=>{models.delete(loaded.object);release();};}return loaded;},current:id=>meshes.get(id),all:()=>{if(meshes.hbVersion===undefined)return [...meshes.values()];if(meshes.hbList?.version!==meshes.hbVersion)meshes.hbList={version:meshes.hbVersion,list:[...meshes.values()]};return meshes.hbList.list;},runtimeWorld:()=>objects,gameRenderer:renderer,error:message=>{throw Error(message);}});
     // Sync all native component changes, including runtime mesh/visibility swaps.
