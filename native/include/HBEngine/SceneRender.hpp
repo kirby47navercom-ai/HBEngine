@@ -224,12 +224,25 @@ Texture2D<float4> transmissionScene:register(t44);Texture2D<float> transmissionS
 #define transmissionMipCount deformation.w
 struct Input{float3 position:POSITION;float3 normal:NORMAL;float2 uv:TEXCOORD;float4 color:COLOR;float2 uv1:TEXCOORD1;};
 struct Output{float4 position:SV_POSITION;float3 at:TEXCOORD0;float3 normal:TEXCOORD1;float2 uv:TEXCOORD2;float4 color:COLOR;float4 instanceColor:TEXCOORD3;float4 previousClip:TEXCOORD4;float2 uv1:TEXCOORD5;nointerpolation float orientation:TEXCOORD6;nointerpolation float2 origin2:TEXCOORD7;};
+// Crowd members (native/desktop/CrowdRender.hpp): shots holds 4 rows per member, previousPose the members of this draw,
+// pose three rows per bone for every baked frame and then 17 rows per colour slot (how many, colours).
+float3x4 hbCrowdBones(Skin s,float frame){
+ uint a=(uint)frame;float next=frame-a;float3x4 m=0;
+ [unroll]for(uint j=0;j<4;j++){[branch]if(s.weights[j]>0){uint b=(a*deformation.z+(s.joints[j]&65535))*3;m+=float3x4(pose[b],pose[b+1],pose[b+2])*(s.weights[j]*(1-next));[branch]if(next>.01){b+=deformation.z*3;m+=float3x4(pose[b],pose[b+1],pose[b+2])*(s.weights[j]*next);}}}return m;
+}
+float3x4 hbCrowdPose(Skin s,float3 frames){float3x4 m=hbCrowdBones(s,frames.x);[branch]if(frames.z>.004)m=m*(1-frames.z)+hbCrowdBones(s,frames.y)*frames.z;return m;}
+float3 hbCrowdTurn(float3 v,float yaw){float s,c;sincos(yaw,s,c);return float3(v.x*c+v.z*s,v.y,v.z*c-v.x*s);}
+float3 hbCrowdTint(uint joint,float seed){uint slot=joint>>16;if(slot>7)return 1;uint at=deformation.y+slot*17;uint pick=((uint)seed+slot*7919)*2654435761u>>15;float3 c=pose[at+1+pick%(uint)pose[at].x].rgb;return c;}
 Output VS(Input i,uint id:SV_InstanceID,uint vertexId:SV_VertexID){Output o;float4 position=float4(i.position,1);float3 normal=i.normal;float4 color=i.color;o.orientation=1;o.origin2=0;o.instanceColor=1;o.previousClip=0;float4 previousPosition=position;
- if((uint)flags.x&1024){
+ [branch]if(((uint)flags.x&1536)==1536){
+  uint row=(uint)previousPose[id/4][id%4]*4;float4 at=shots[row],shape=shots[row+1],before=shots[row+2],earlier=shots[row+3];Skin s=skinVertices[vertexId];float3x4 m=hbCrowdPose(s,shape.yzw);
+  position=float4(at.xyz+hbCrowdTurn(mul(m,position),at.w)*shape.x,1);normal=hbCrowdTurn(mul((float3x3)m,normal),at.w);o.instanceColor=float4(hbCrowdTint(s.joints.x,earlier.w),1);
+  if(motionData.x!=0)previousPosition=float4(before.xyz+hbCrowdTurn(mul(hbCrowdPose(s,earlier.xyz),previousPosition),before.w)*shape.x,1);
+ }else if((uint)flags.x&1024){
   for(uint t=0;t<deformation.y;t++){Morph m=morphVertices[t*deformation.x+vertexId];if(motionData.x!=0)previousPosition.xyz+=m.position.xyz*previousPose[deformation.z*4+t/4][t%4];float weight=pose[deformation.z*4+t/4][t%4];if(weight!=0){position.xyz+=m.position.xyz*weight;normal+=m.normal.xyz*weight;color+=m.color*weight;}}
   if(deformation.z){Skin s=skinVertices[vertexId];float4x4 skin=0;[unroll]for(uint j=0;j<4;j++){uint b=s.joints[j]*4;skin+=transpose(float4x4(pose[b],pose[b+1],pose[b+2],pose[b+3]))*s.weights[j];}position=float4(mul(skin,position).xyz+pose[deformation.z*4+(deformation.y+3)/4].xyz*(1-dot(s.weights,float4(1,1,1,1))),1);normal=mul((float3x3)skin,normal);if(motionData.x!=0){float4x4 oldSkin=0;[unroll]for(uint j=0;j<4;j++){uint b=s.joints[j]*4;oldSkin+=transpose(float4x4(previousPose[b],previousPose[b+1],previousPose[b+2],previousPose[b+3]))*s.weights[j];}previousPosition=float4(mul(oldSkin,previousPosition).xyz+previousPose[deformation.z*4+(deformation.y+3)/4].xyz*(1-dot(s.weights,float4(1,1,1,1))),1);}}
  }
- if((uint)flags.x&256){Instance item=instances[id];o.orientation=determinant((float3x3)item.world)<0?-1:1;if(motionData.x!=0)previousPosition=mul(motionData.w>.5?previousInstances[id]:item.world,previousPosition);position=mul(item.world,position);normal=mul((float3x3)item.normal,normal);o.instanceColor=item.color;}else if((uint)flags.x&512){float2 offset=i.position.xy*shotShape.xy;position=float4(shots[id].xyz+(shotShape.z>0?float3(offset.x,0,offset.y):float3(offset,0)),1);if(shotShape.z>0)normal=float3(0,-1,0);}float2 waterRest=0;
+ if((uint)flags.x&256){Instance item=instances[id];o.orientation=determinant((float3x3)item.world)<0?-1:1;if(motionData.x!=0)previousPosition=mul(motionData.w>.5?previousInstances[id]:item.world,previousPosition);position=mul(item.world,position);normal=mul((float3x3)item.normal,normal);o.instanceColor=item.color;}else if(((uint)flags.x&1536)==512){float2 offset=i.position.xy*shotShape.xy;position=float4(shots[id].xyz+(shotShape.z>0?float3(offset.x,0,offset.y):float3(offset,0)),1);if(shotShape.z>0)normal=float3(0,-1,0);}float2 waterRest=0;
  // The previous position goes back to object space because previousMVP starts there (row vector * inverse transpose = inverse).
  [branch]if((uint)flags.x&1048576){HBWater water=hbWaters[(uint)nature.x-1];float3 flat=mul(world,position).xyz;position.xyz=mul(hbWaterVertex(water,i.uv,flat,0,waterRest)-float3(world[0].w,world[1].w,world[2].w),(float3x3)normalMatrix);if(motionData.x!=0)previousPosition.xyz=mul(hbWaterVertex(water,i.uv,flat,1,waterRest)-float3(world[0].w,world[1].w,world[2].w),(float3x3)normalMatrix);}
  [branch]if((uint)flags.x&524288){float3 root=mul(world,((uint)flags.x&256)?mul(instances[id].world,float4(natureRoot.xyz,1)):float4(natureRoot.xyz,1)).xyz,here=mul(world,position).xyz;float3x3 turn=(float3x3)world;if((uint)flags.x&256)turn=mul(turn,(float3x3)instances[id].world);

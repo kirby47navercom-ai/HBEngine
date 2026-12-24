@@ -475,6 +475,8 @@ export function createRigidPhysics(objects,options={}){
     torque(o,v,impulse=false){if(!vector(v))throw Error('토크를 확인하세요.');const r=dynamic(o);r.body[impulse?'applyTorqueImpulse':'addTorque'](r.dim===2?v[2]:xyz(v),v.some(x=>x!==0));mirror(r);},
     sleeping(o,value){const r=dynamic(o);value?r.body.sleep():r.body.wakeUp();mirror(r);},
     synchronize(){alive();sync();},
+    // Every 3D collider with its object and settings, for code that asks many times per frame (crowds); R is the physics library.
+    solids(){alive();sync();const space=spaces.get(3);return {R:space?.R,list:space?[...space.colliders.values()].filter(c=>!c.softBody):[]};},
     query,contacts(){return lastContacts;},
     debug(){alive();return [...spaces].map(([dimension,s])=>{const data=s.world.debugRender();if(dimension===3)return {dimension,...data};const vertices=new Float32Array(data.vertices.length/2*3);for(let i=0;i<data.vertices.length/2;i++)vertices.set([data.vertices[i*2],data.vertices[i*2+1],0],i*3);return {dimension,vertices,colors:data.colors};});},
     jointBroken(o,component,broken=true){alive();if(typeof component!=='string'||!component||typeof broken!=='boolean')throw Error('관절 컴포넌트와 파손 상태를 확인하세요.');sync();for(const space of spaces.values())for(const[key,j]of space.joints.entriesForOwner(o.id))if(j.object===o&&j.component.id===component){if(broken)breakJoint(space,j,'manual');else if(j.broken){space.joints.delete(key);sync();publishJointBreak(space.joints.get(key),false,'rearmed');}return;}throw Error('활성 물리 관절이 필요해요.');},

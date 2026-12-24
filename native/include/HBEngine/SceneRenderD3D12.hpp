@@ -542,8 +542,8 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
         auto& rs=d.RasterizerState;rs.CullMode=raster%3==0?D3D12_CULL_MODE_BACK:raster%3==1?D3D12_CULL_MODE_FRONT:D3D12_CULL_MODE_NONE;rs.FrontCounterClockwise=raster<3;if(!exact){rs.SlopeScaledDepthBias=1;rs.DepthBiasClamp=.01f;}
         return created(p,d,program);
     }
-    void structured(const DescriptorTable& t,UINT slot,const Buffer& b,UINT stride,UINT count){
-        D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;v.Buffer.NumElements=count;v.Buffer.StructureByteStride=stride;gpu.device->CreateShaderResourceView(b.get(),&v,t.cpuAt(slot));
+    void structured(const DescriptorTable& t,UINT slot,const Buffer& b,UINT stride,UINT count,UINT first=0){
+        D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;v.Buffer.FirstElement=first;v.Buffer.NumElements=count;v.Buffer.StructureByteStride=stride;gpu.device->CreateShaderResourceView(b.get(),&v,t.cpuAt(slot));
     }
     // Same dispatch as SceneLightTiles::prepare, recomputed every begin().
     void cullLights(const std::array<float,4>& rect){
@@ -916,6 +916,12 @@ public:
         for(const auto& l:values)if(!SceneRenderer::finite(l.position)||!SceneRenderer::finite(l.direction)||!SceneRenderer::finite(l.color)||!SceneRenderer::finite(l.cone)||l.position[3]<0||l.position[3]>3||l.cone[3]<0)throw std::runtime_error("Direct3D12 scene light invalid");
         lights=values;uploaded=~std::uint64_t(0);
     }
+    // A crowd draw (native/desktop/CrowdRender.hpp owns the buffers): set before draw() and cleared after it.
+    using CrowdBuffer=Buffer;struct CrowdDraw {const Buffer *rows=nullptr,*skin=nullptr,*pose=nullptr,*order=nullptr;UINT rowCount=0,vertexCount=0,poseRows=0,bones=0,colors=0,first=0,count=0;};
+    const CrowdDraw* crowd=nullptr;
+    Buffer crowdBuffer(const void* data,std::uint64_t size){record();++uploads_;return data?gpu.buffer(data,size,readable):gpu.buffer(size,readable,D3D12_RESOURCE_FLAG_NONE);}
+    void crowdUpdate(Buffer& b,const void* data,std::uint64_t size){record();gpu.update(b,data,size);}
+    void crowdRetire(Buffer& b){gpu.retire(std::move(b.value));b.size=0;}
     Instances createInstances(std::size_t capacity,bool positionsOnly=false){record();++uploads_;
         const UINT stride=positionsOnly?16:sizeof(SceneInstance);if(!capacity||capacity>UINT_MAX/stride)throw std::runtime_error("Instance buffer capacity invalid");
         Instances out;out.capacity=UINT(capacity);out.stride=stride;out.data=gpu.buffer(std::uint64_t(capacity)*stride,readable,D3D12_RESOURCE_FLAG_NONE);return out;
@@ -1322,6 +1328,7 @@ public:
         if(deformation&&(deformation->vertexCount!=mesh.vertexCount||deformation->current.empty()||(instances&&instances->positionsOnly())))throw std::runtime_error("Deformation draw binding invalid");
         if(mesh.dense&&(instances||deformation||active2D||!dense||denseBatch>=dense->batches.size()))throw std::runtime_error("Dense mesh draw invalid");
         if(instances&&!instances->count)return;
+        if(crowd&&(instances||deformation||mesh.dense||active2D||crowd->vertexCount!=mesh.vertexCount||!crowd->count))throw std::runtime_error("Crowd draw binding invalid");
         const auto blend=static_cast<std::size_t>(material.blend);
         if(!begun||!mesh.count||blend>=3||first>mesh.count||!SceneRenderer::finite(world)||!SceneRenderer::finite(normal))throw std::runtime_error("Direct3D12 scene draw invalid");
         if(!count){count=mesh.count-first;}
@@ -1352,6 +1359,7 @@ public:
         if(shadowDataView.ptr)gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(25),shadowDataView,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         if(instances){mask|=instances->positionsOnly()?512u:256u;structured(srvs,instances->positionsOnly()?27:26,instances->data,instances->stride,instances->capacity);if(!instances->positionsOnly()&&!material.doubleSided)mask|=material.backSide?131072u:65536u;}
         if(deformation){mask|=1024u;if(deformation->boneCount)structured(srvs,28,deformation->skin,sizeof(SceneSkin),deformation->vertexCount);if(deformation->morphCount)structured(srvs,29,deformation->morph,sizeof(SceneMorph),deformation->vertexCount*deformation->morphCount);structured(srvs,30,deformation->pose,16,deformation->poseBytes/16);structured(srvs,31,deformation->previousPose.value.p?deformation->previousPose:deformation->pose,16,deformation->poseBytes/16);}
+        if(crowd){mask|=1536u;structured(srvs,27,*crowd->rows,16,crowd->rowCount*4);structured(srvs,28,*crowd->skin,sizeof(SceneSkin),crowd->vertexCount);structured(srvs,30,*crowd->pose,16,crowd->poseRows);structured(srvs,31,*crowd->order,16,(crowd->count+3)/4,crowd->first);}
         if(instances&&!instances->positionsOnly()&&instances->previous.value.p)structured(srvs,32,instances->previous,64,instances->capacity);
         if(twoD){for(UINT i=0;i<8;i++)if(twoD->maps[i]){gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(31+i),twoD->maps[i]->srv,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);}}
         if(tilesActive&&activeShadow<0&&!activeProbe&&!active2D){mask|=8192u;structured(srvs,48,tileBits,4,UINT(tileBits.size/4));}
@@ -1370,7 +1378,7 @@ public:
         if(lightmap){copy(49,lightmap->srv);mask|=32768u|(material.lightmapReflectionMix?262144u:0u);}
         const auto& rect=frame.viewport;const bool custom=rect[2]>0&&rect[3]>0;const std::array<float,4> area=custom?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};
         const auto* screenSettings=frame.screenEffects?&*frame.screenEffects:nullptr;Matrix prior=identity;if(screenSettings&&motionFlag!=0)prior=SceneRenderer::multiplyMatrix(screenSettings->previousVP,previousWorld?*previousWorld:world);
-        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,(mask&natureWaterFlag)&&upscaler?2.f:instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:toHDR&&frame.keepDisplayColors?-1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,deformation?deformation->morphCount:0,deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection,material.nature,material.natureRoot};
+        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,(mask&natureWaterFlag)&&upscaler?2.f:instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:toHDR&&frame.keepDisplayColors?-1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,crowd?crowd->colors:deformation?deformation->morphCount:0,crowd?crowd->bones:deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection,material.nature,material.natureRoot};
         data.shotShape[3]=material.lightmapIntensity;
         auto u=gpu.upload(std::max<std::size_t>(sizeof(data),cbuffers.at(0)),256);std::memset(u.cpu,0,std::max<std::size_t>(sizeof(data),cbuffers.at(0)));std::memcpy(u.cpu,&data,sizeof(data));
         const std::size_t raster=(SceneRenderer::orientation(world)<0?3:0)+(material.doubleSided||(instances&&instances->mirrored)?2:material.backSide?1:0);
@@ -1391,12 +1399,13 @@ public:
         const UINT64 bytes=UINT64(mesh.vertexCount)*sizeof(SceneVertex);const Buffer& vertexData=mesh.dense?mesh.dense->vertices:mesh.vertices;const Buffer& indexData=mesh.dense?mesh.dense->indices:mesh.indices;
         const D3D12_VERTEX_BUFFER_VIEW buffers[2]={{vertexData.address(),UINT(bytes),sizeof(SceneVertex)},mesh.uv1.value.p?D3D12_VERTEX_BUFFER_VIEW{mesh.uv1.address(),mesh.vertexCount*8,8}:D3D12_VERTEX_BUFFER_VIEW{vertexData.address()+24,UINT(bytes-24),sizeof(SceneVertex)}};
         const D3D12_INDEX_BUFFER_VIEW indexView{indexData.address(),(mesh.dense?mesh.dense->indexCount:mesh.count)*4,DXGI_FORMAT_R32_UINT};
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->IASetVertexBuffers(0,2,buffers);list->IASetIndexBuffer(&indexView);if(mesh.dense)dense->draw(dense->batches.at(denseBatch));else list->DrawIndexedInstanced(count,instances?instances->count:1,first,0,0);if(active2D)++draws2D_;else if(activeShadow<0)++draws_;else ++shadowDraws_;constantUploads_+=3;
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->IASetVertexBuffers(0,2,buffers);list->IASetIndexBuffer(&indexView);if(mesh.dense)dense->draw(dense->batches.at(denseBatch));else list->DrawIndexedInstanced(count,crowd?crowd->count:instances?instances->count:1,first,0,0);if(active2D)++draws2D_;else if(activeShadow<0)++draws_;else ++shadowDraws_;constantUploads_+=3;
         for(auto* r:{vertexData.get(),indexData.get(),mesh.uv1.get(),lightmap?lightmap->get():nullptr,program?program->parameters.get():nullptr}){gpu.keep(r);}
         for(const auto* t:maps){if(t)gpu.keep(t->get());}
         for(const auto* t:programMaps){gpu.keep(t->get());}
         if(twoD){for(const auto* t:twoD->maps)if(t)gpu.keep(t->get());}
         if(instances){gpu.keep(instances->data.get());gpu.keep(instances->previous.get());}
+        if(crowd)for(const auto* b:{crowd->rows,crowd->skin,crowd->pose,crowd->order})gpu.keep(b->get());
         if(deformation){for(auto* r:{deformation->skin.get(),deformation->morph.get(),deformation->pose.get(),deformation->previousPose.get()})gpu.keep(r);}
         for(const auto* b:bound)if(b){gpu.keep(b->filtered.get());gpu.keep(b->coefficients.get());}
     }
