@@ -188,7 +188,8 @@ public:
     // Debug-layer errors since the last call, also printed as they happen; always empty without the debug layer.
     std::vector<std::string> validationErrors(){std::lock_guard<std::mutex> lock(validationMutex);auto out=std::move(validation);validation.clear();return out;}
     static void __stdcall validationMessage(D3D12_MESSAGE_CATEGORY,D3D12_MESSAGE_SEVERITY severity,D3D12_MESSAGE_ID,const char* text,void* context){
-        if(severity>D3D12_MESSAGE_SEVERITY_ERROR)return;std::fprintf(stderr,"D3D12 validation: %s\n",text);std::fflush(stderr);auto* gpu=static_cast<Device*>(context);std::lock_guard<std::mutex> lock(gpu->validationMutex);if(gpu->validation.size()<20)gpu->validation.emplace_back(text);
+        if(severity>D3D12_MESSAGE_SEVERITY_ERROR)return;
+        std::fprintf(stderr,"D3D12 validation: %s\n",text);std::fflush(stderr);auto* gpu=static_cast<Device*>(context);std::lock_guard<std::mutex> lock(gpu->validationMutex);if(gpu->validation.size()<20)gpu->validation.emplace_back(text);
     }
     std::mutex validationMutex;std::vector<std::string> validation;DWORD validationCookie=0;
     ~Device(){try{waitIdle();}catch(...){}if(debug){Com<ID3D12InfoQueue1> info;if(validationCookie&&SUCCEEDED(device->QueryInterface(__uuidof(ID3D12InfoQueue1),reinterpret_cast<void**>(&info.p))))info->UnregisterMessageCallback(validationCookie);}if(ring.p)ring->Unmap(0,nullptr);if(event)CloseHandle(event);}
