@@ -29,12 +29,12 @@ try{
   if(existsSync(lldb)){
     // Exactly what F5 does: the wait task first, then Play, then the generated attach commands.
     const waiting=run(task.command,task.args);await until(()=>fs.readdir(directory).then(names=>names.some(name=>name.startsWith('wait-')&&name.endsWith('.json'))),'wait task');
-    const game=play('debug',90);assert.equal(await waiting.done,0,waiting.text);
+    const game=play('debug',90);assert.equal(await Promise.race([waiting.done,game.done.then(async code=>'play ended first: '+code+game.text+await logs())]),0,waiting.text);
     const attach=config.processCreateCommands?.[0]||'command source "'+path.join(directory,'attach-'+slug+'.lldb').replaceAll('\\','/')+'"',python=path.resolve(bin,'../python3');
-    const debug=run(lldb,['-b','-o',attach,'-o','breakpoint set --file "'+path.join(record.root,'Source/Door.cpp').replaceAll('\\','/')+'" --line 5','-o','continue','-o','frame variable local','-o','thread backtrace -c 2','-o','breakpoint delete -f','-o','detach'],{env:{...process.env,PATH:[bin,python,process.env.PATH].join(path.delimiter),PYTHONHOME:python}});
+    const debug=run(lldb,['-b','-o',attach,'-o','breakpoint set --file "'+path.join(record.root,'Source/Door.cpp').replaceAll('\\','/')+'" --line 5','-o','continue','-o','frame variable local','-o','thread backtrace -c 2','-o','breakpoint delete -f','-o','continue'],{env:{...process.env,PATH:[bin,python,process.env.PATH].join(path.delimiter),PYTHONHOME:python}});
     await Promise.race([debug.done,new Promise((_,reject)=>setTimeout(()=>reject(Error('lldb timeout\n'+debug.text)),90000))]);await fs.writeFile(path.join(work,'lldb.txt'),debug.text);
     assert.match(debug.text,/stop reason = breakpoint/,debug.text);assert.match(debug.text,/Door::Start.*Door\.cpp:5/);assert.match(debug.text,/\(int\) local = 17/);
-    const code=await until(async()=>game.child.exitCode!==null?{code:game.child.exitCode}:null,'play after detach');assert.equal(code.code,0,game.text+await logs());
+    const code=await until(async()=>game.child.exitCode!==null?{code:game.child.exitCode}:null,'play after the breakpoint');assert.equal(code.code,0,game.text+await logs());
     debuggerProof=debug.text.split(/\r?\n/).filter(line=>/stop reason = breakpoint|local = 17/.test(line)).map(line=>line.trim());
   }
   // A crash in the running game names the C++ line in the play log.

@@ -44,7 +44,7 @@ export async function installedDebuggers(compiler){
 // Files belong to the engine's profile, never to the project: a person's own .vscode folder stays theirs and VS Code
 // still reads it, because the workspace opens the project folder.
 export async function writeCppDebugWorkspace({file,profile}){
-  const opened=await readProjectManifest(path.resolve(file)),{project,manifest}=opened,{nativeCompiler}=await import('./native-host.mjs'),{jsonInclude}=await import('./prepare-native.mjs');
+  const opened=await readProjectManifest(path.resolve(file)),{project,manifest}=opened,{nativeCompiler}=await import('./native-host.mjs'),{jsonInclude,prepareNative}=await import('./prepare-native.mjs');await prepareNative();
   await activatePlugins(opened);const files=await readNativeFiles(project),modules=await cppModules(project,files),directory=playLinkDirectory(profile,file),folder=path.dirname(path.resolve(file)),debuggers=await installedDebuggers(nativeCompiler);
   const includes=[path.join(root,'native/include'),path.resolve(root,jsonInclude),...new Set(['Source',...files.map(row=>path.posix.dirname(nativeDiskPath(row.path)))])].map(dir=>slash(path.isAbsolute(dir)?dir:path.join(folder,dir)));
   const rows=modules.map(entry=>({...entry,slug:moduleSlug(entry.headerPath)})),label=row=>path.posix.basename(row.headerPath).replace(/\.[^.]+$/,''),attach=(row,suffix)=>slash(path.join(directory,'attach-'+row.slug+suffix)),task=row=>'HBEngine: '+label(row)+' 플레이 기다리기',name=row=>'HBEngine C++: '+label(row);
