@@ -14,10 +14,11 @@ import {playerExecutable} from './mcp-play.mjs';
 let serial=0;
 export async function playerPicture(project,work,{frames=60,width=640,height=360,env={},png}={}){
   const player=playerExecutable();if(!player)throw Error('HBNativePlayer.exe가 없어요. node tools/build-desktop.mjs로 먼저 빌드하세요.');
-  const dir=path.join(work,'run-'+(++serial)),report=path.join(dir,'report.json'),job=path.join(dir,'job.json');await fs.mkdir(path.join(dir,'Profile'),{recursive:true});await fs.writeFile(job,JSON.stringify({overlay:{},frames,hold:frames,inputs:[]}));
-  let failure;await promisify(execFile)(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',path.dirname(player),'--editor-project',project,'--editor-profile',path.join(dir,'Profile'),'--editor-size',width+'x'+height],
-    {windowsHide:true,timeout:60000,maxBuffer:1<<26,env:{...process.env,HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/60),HB_USER_DATA_DIR:path.join(dir,'UserData'),HB_TRUST_DIR:path.join(dir,'Trust'),...env}}).catch(error=>{failure=error;});
-  if(!existsSync(report+'.rgba')){const logs=path.join(dir,'Profile/Sessions'),text=await fs.readdir(logs).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(logs,n),'utf8')))).join('\n')).catch(()=>'');throw Error('플레이어가 화면을 남기지 못했어요: '+(failure?.message||'')+'\n'+text.slice(-3000));}
+  // The profile is shared by the runs of one check: it keeps the compiled shaders.
+  const dir=path.join(work,'run-'+(++serial)),profile=path.join(work,'Profile'),report=path.join(dir,'report.json'),job=path.join(dir,'job.json');await fs.mkdir(dir,{recursive:true});await fs.mkdir(profile,{recursive:true});await fs.writeFile(job,JSON.stringify({overlay:{},frames,hold:frames,inputs:[]}));
+  let failure;await promisify(execFile)(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',path.dirname(player),'--editor-project',project,'--editor-profile',profile,'--editor-size',width+'x'+height],
+    {windowsHide:true,timeout:120000,maxBuffer:1<<26,env:{...process.env,HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/60),HB_USER_DATA_DIR:path.join(dir,'UserData'),HB_TRUST_DIR:path.join(dir,'Trust'),...env}}).catch(error=>{failure=error;});
+  if(!existsSync(report+'.rgba')){const logs=path.join(profile,'Sessions'),text=await fs.readdir(logs).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(logs,n),'utf8')))).join('\n')).catch(()=>'');throw Error('플레이어가 화면을 남기지 못했어요: '+(failure?.message||'')+'\n'+text.slice(-3000));}
   const stats=JSON.parse(await fs.readFile(report,'utf8')),rgba=await fs.readFile(report+'.rgba'),size=stats.capture||stats.canvas||[width,height];
   if(png)await fs.writeFile(png,encodePng(size[0],size[1],rgba));
   return {width:size[0],height:size[1],rgba,stats,renderer:stats.renderer,logs:stats.logic?.logs||[],

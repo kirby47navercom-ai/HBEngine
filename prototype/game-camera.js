@@ -25,7 +25,7 @@ export function cameraScreenRegion(p){
 }
 export function cameraScreenRect(region,width,height,ratio=1){const [x,y,w,h]=region,left=Math.round(x*width*ratio),top=Math.round(y*height*ratio),right=Math.round((x+w)*width*ratio),bottom=Math.round((y+h)*height*ratio);return {x:left/ratio,y:height-bottom/ratio,width:Math.max(1,right-left)/ratio,height:Math.max(1,bottom-top)/ratio};}
 function prepareCamera(selected,size,current){
-  let c=selected.camera;const p=selected.properties,aspect=typeof size==='number'?size:size.width/Math.max(1,size.height);
+  let c=selected.camera;const p=selected.properties,aspect=typeof size==='number'?size:size.aspect||size.width/Math.max(1,size.height);
   if(Boolean(c.isOrthographicCamera)!==(p.projection==='orthographic')){const previous=c,parent=c.parent;c=createGameCamera(p);c.position.copy(previous.userData.basePosition||previous.position);c.quaternion.copy(previous.quaternion);c.scale.copy(previous.scale);previous.removeFromParent();parent?.add(c);if(parent)parent.userData.gameCamera=c;}
   c.userData.cameraProperties=p;c.near=p.near;c.far=p.far;if(c.isPerspectiveCamera)c.fov=cameraFieldOfView(p);
   c.userData.pixelViewport=c.isOrthographicCamera&&p.pixelPerfect&&typeof size==='object'?pixelPerfectViewport(size.width,size.height,p):null;
@@ -56,7 +56,7 @@ export function selectGameCamera(objects,size,override,current,{single=false,pla
   return viewsOf(outputs,selected,size,current);
 }
 function viewsOf(outputs,selected,size,current){
-  const views=outputs.map(entry=>{const region=entry.region||cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3]};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region,polygon:entry.region?null:cameraScreenPolygon(entry.properties),overlay:!entry.region&&!!entry.properties.overlay};});
+  const views=outputs.map(entry=>{const region=entry.region||cameraScreenRegion(entry.properties),viewSize=typeof size==='number'?size*region[2]/region[3]:{width:size.width*region[2],height:size.height*region[3],...(size.aspect?{aspect:size.aspect*region[2]/region[3]}:{})};return {id:entry.object.id,camera:prepareCamera(entry,viewSize,current),region,polygon:entry.region?null:cameraScreenPolygon(entry.properties),overlay:!entry.region&&!!entry.properties.overlay};});
   const primary=views.find(v=>v.id===selected.object.id).camera;Object.defineProperty(primary.userData,'gameViews',{value:views,configurable:true,writable:true});return primary;
 }
 // Editor previews own their projection and world pose; rendering another viewport cannot change them.

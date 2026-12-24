@@ -17,7 +17,7 @@ cbuffer Ray:register(b0){
  uint4 shadowLights;// light index per mask channel, ~0 = none
  float4 pass;       // kernel specific
 };
-struct Record{uint vertices,indices,first,flags;float4 color,emissive,surface,uvX,uvY,emissiveX,emissiveY;uint4 maps;uint instances,program,pad0,pad1;};// program: first row in materialRows + 1
+struct Record{uint vertices,indices,first,flags;float4 color,emissive,surface,uvX,uvY,emissiveX,emissiveY;uint4 maps;uint instances,program,pad0,pad1;float4 loose;};// program: first row in materialRows + 1. loose.w: the drawn surface differs from the ray mesh, <0 by this many units (dense mesh stand-in), >0 by wind (lean at the top, natureRoot in xyz, pad0 = height bits)
 struct Light{float4 position,direction,color,cone;};
 RaytracingAccelerationStructure scene:register(t0);
 StructuredBuffer<Record> records:register(t1);
@@ -34,7 +34,7 @@ Texture2D<float4> textures[]:register(t0,space2);
 SamplerState wrapSampler:register(s0),clampSampler:register(s1);
 
 static const float PI=3.14159265;
-static const uint VertexColors=1,Blended=2,Unlit=4,BaseMap=8,EmissiveMap=16,RoughMap=32,MetalMap=64,InstanceRows=128,ClampBase=256;
+static const uint VertexColors=1,Blended=2,Unlit=4,BaseMap=8,EmissiveMap=16,RoughMap=32,MetalMap=64,InstanceRows=128,ClampBase=256,Masked=512;
 
 uint hash(uint v){v=v*747796405u+2891336453u;v=((v>>((v>>28)+4))^v)*277803737u;return (v>>22)^v;}
 struct Random{uint state;float next(){state=hash(state);return float(state>>8)/16777216.0;}};
@@ -97,11 +97,17 @@ float4 baseColor(Record r,uint row,Triangle t,float3 b,float lod,inout Point q){
  return base;
 }
 // Alpha test of a non-opaque candidate; blended surfaces are hit with the probability of their opacity.
-bool candidateHit(uint instance,uint row,uint primitive,float2 bary,float3 at,float3 direction,float chance){
- const Record r=records[instance];const float3 b=float3(1-bary.x-bary.y,bary);const Triangle t=loadTriangle(r,primitive,b);Point q;q.at=at;q.view=-direction;q.normal=normalize(t.n);const float alpha=baseColor(r,row,t,b,-20,q).a;
+bool candidateHit(uint instance,uint row,uint primitive,float2 bary,float3 at,float3 direction,float chance,float travelled,float3 local,float3x4 toWorld){
+ const Record r=records[instance];
+ // A ray leaving the drawn surface must not hit the ray mesh of the same object right behind or before it.
+ if(r.loose.w!=0){
+  const float scale=pow(abs(determinant((float3x3)toWorld)),1.0/3);float gap=-r.loose.w*scale;
+  if(r.loose.w>0){const float up=max(mul((float3x3)toWorld,local-r.loose.xyz).y,0),part=saturate(up/max(asfloat(r.pad0)*scale,1e-4));gap=up*sin(min(r.loose.w*part,1.5))+.02;}
+  if(travelled<gap)return false;if(!(r.flags&Masked))return true;}
+ const float3 b=float3(1-bary.x-bary.y,bary);const Triangle t=loadTriangle(r,primitive,b);Point q;q.at=at;q.view=-direction;q.normal=normalize(t.n);const float alpha=baseColor(r,row,t,b,-20,q).a;
  return r.flags&Blended?alpha>chance:alpha>=r.surface.z;
 }
-#define HB_TRACE(query,ray,chance) while(query.Proceed()){if(query.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE&&candidateHit(query.CandidateInstanceID(),query.CandidateInstanceContributionToHitGroupIndex(),query.CandidatePrimitiveIndex(),query.CandidateTriangleBarycentrics(),ray.Origin+ray.Direction*query.CandidateTriangleRayT(),ray.Direction,chance))query.CommitNonOpaqueTriangleHit();}
+#define HB_TRACE(query,ray,chance) while(query.Proceed()){if(query.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE&&candidateHit(query.CandidateInstanceID(),query.CandidateInstanceContributionToHitGroupIndex(),query.CandidatePrimitiveIndex(),query.CandidateTriangleBarycentrics(),ray.Origin+ray.Direction*query.CandidateTriangleRayT(),ray.Direction,chance,query.CandidateTriangleRayT(),query.CandidateObjectRayOrigin()+query.CandidateObjectRayDirection()*query.CandidateTriangleRayT(),query.CandidateObjectToWorld3x4()))query.CommitNonOpaqueTriangleHit();}
 bool visible(float3 from,float3 direction,float distance,float chance){
  RayDesc ray;ray.Origin=from;ray.Direction=direction;ray.TMin=0;ray.TMax=distance;
  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH|RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;q.TraceRayInline(scene,0,2,ray);HB_TRACE(q,ray,chance)

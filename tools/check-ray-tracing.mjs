@@ -33,7 +33,7 @@ try{
   // The fence: a 7 x 7 checker (odd, so the holes of front and back meet) in the opacity of a masked node material.
   const fence=path.join(project.dir,'Assets/Materials/M_Fence.hbmaterial.json'),material=JSON.parse(await fs.readFile(fence,'utf8'));
   material.graph={nodes:[{id:'c',key:'checker',title:'Checker',x:0,y:0,inputValues:{scale:[7,7]}},{id:'surface',key:'surface',title:'Surface',x:300,y:0}],edges:[{from:{node:'c',pin:'value'},to:{node:'surface',pin:'opacity'}}]};await fs.writeFile(fence,JSON.stringify(material));
-  const debug={HB_D3D12_DEBUG:'1'},shots={},shoot=async(name,runtime,options={})=>{await project.setRuntime({rayTracedReflections:false,rayTracedShadows:false,rayTracedGI:false,...runtime});const shot=shots[name]=await playerPicture(project.file,work,{width,height,...options,...(pictures?{png:path.join(pictures,'rt-'+name+'.png')}:{})});return shot;};
+  const debug={HB_D3D12_VALIDATION:'1'},shots={},shoot=async(name,runtime,options={})=>{await project.setRuntime({rayTracedReflections:false,rayTracedShadows:false,rayTracedGI:false,...runtime});const shot=shots[name]=await playerPicture(project.file,work,{width,height,...options,...(pictures?{png:path.join(pictures,'rt-'+name+'.png')}:{})});return shot;};
   const {rayTracing}=(await shoot('off',{},{env:debug})).renderer;if(!rayTracing.supported){assert.ok(rayTracing.reason);console.log(JSON.stringify({passed:false,skipped:'ray tracing unsupported here: '+rayTracing.reason}));process.exitCode=1;}
   else{
     const all={rayTracedReflections:true,rayTracedShadows:true,rayTracedGI:true};
@@ -42,7 +42,7 @@ try{
     project.scene.objects.push({...structuredClone(project.scene.objects.at(-1)),id:'Post Process',name:'Post Process',kind:'empty',components:[{id:'t',name:'Transform',type:'Transform',properties:{}},{id:'v',name:'PostProcessVolume',type:'PostProcessVolume',properties:{...(await import('../prototype/scene-components.js')).componentDefaults('PostProcessVolume'),ssrEnabled:true,bloomEnabled:false}}]});
     await shoot('ssr',{});project.scene.objects.pop();
 
-    for(const name of ['off','all'])assert.deepEqual(shots[name].renderer.debugErrors,[],name+': Direct3D 12 debug layer errors');
+    for(const name of ['off','all'])assert.deepEqual(shots[name].renderer.validation,[],name+': Direct3D 12 debug layer errors');
     // 1. Reflections: position and colour of what stands behind the camera.
     const red=c=>c[0]>c[1]*2&&c[0]>c[2]*2&&c[0]>60,yellow=c=>c[0]>c[2]*1.6&&c[1]>c[2]*1.5&&c[0]>60,magenta=c=>c[0]>c[1]*1.6&&c[2]>c[1]*1.6&&c[0]>50;
     const seen={sphere:[red,mirrored(0,2,9.4)],posts:[yellow,mirrored(1.3,1.5,8.8)],bar:[magenta,mirrored(-3,1.7,8.8)]};

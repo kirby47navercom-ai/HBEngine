@@ -85,7 +85,7 @@ export async function renderFrame(source,{seconds,inputs,played,scene,camera,wid
     if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}
     const stats=JSON.parse(await fs.readFile(report,'utf8')),[w,h]=stats.capture||stats.canvas||[width,height],{encodePng}=await import('./png-encode.mjs');
     const {rayTracing,upscaling}=stats.graphics||{};
-    return {width:w,height:h,...(rayTracing?.requested||(upscaling?.mode||'off')!=='off'?{graphics:{rayTracing,upscaling}}:{}),png:encodePng(w,h,pixels).toString('base64')};
+    return {width:w,height:h,...(rayTracing?.requested||(upscaling?.mode||'off')!=='off'?{graphics:{rayTracing,upscaling}}:{}),...(stats.renderer?.dense?{denseMeshes:{...stats.renderer.dense,gpuMs:stats.renderer.gpuTimeMs}}:{}),png:encodePng(w,h,pixels).toString('base64')};
   }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});}
 }
 

@@ -8,12 +8,16 @@ import {runtime as rayTracing} from './ray-tracing-runtime.js';
 import {runtime as upscaling} from './upscaling-runtime.js';
 import {runtime as outline} from './outline-runtime.js';
 import {runtime as http} from './http-runtime.js';
+import {runtime as localFog} from './local-fog-runtime.js';
+import {runtime as water} from './water-runtime.js';
+import {runtime as wind} from './wind-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
   characterMovement,
   http,
+  localFog,
   outline,
   rayTracing,
   splitScreen,
@@ -21,6 +25,8 @@ export const runtimes=[
   uiNavigation,
   upscaling,
   video,
+  water,
+  wind,
 ];
 let pluginRuntimes=[];
 export function setPluginRuntimes(list){pluginRuntimes=list;}

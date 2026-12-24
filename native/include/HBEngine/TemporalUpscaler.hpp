@@ -32,19 +32,19 @@ float4 historyAt(float2 uv){// Catmull-Rom from five bilinear reads
   const int2 k=clamp(q,0,int2(sizes.xy)-1);const float z=depthMap.Load(int3(k,0));if(z<closest){closest=z;front=k;}}
  const float3 now=sum/total;mean/=9;const float3 spread=sqrt(max(square/9-mean*mean,0));
  // Motion of the nearest surface, so edges move with their object.
- const float2 cell=(front+.5)/sizes.xy;const float4 motion=motionMap.Load(int3(front,0));float2 velocity=0;float oldDepth=closest;bool usable=options.x>.5;
+ const float2 cell=(front+.5)/sizes.xy;const float4 motion=motionMap.Load(int3(front,0));float2 velocity=0;float oldDepth=closest;bool usable=options.x>.5;const bool flowing=motion.a>3.5&&abs(motion.a-4-closest)<.002;// water: its light runs on faster than its points move
  if(motion.a>1.5&&abs(motion.a-2-closest)<.002){}
- else if(motion.a!=0&&closest<1&&abs(abs(motion.a)-closest)<.002){if(motion.a<0)usable=false;velocity=motion.xy-jitter.zw-(cell-jitter.xy);oldDepth=motion.z;}
+ else if(flowing||motion.a!=0&&closest<1&&abs(abs(motion.a)-closest)<.002){if(motion.a<0)usable=false;velocity=motion.xy-jitter.zw-(cell-jitter.xy);oldDepth=motion.z;}
  else{const float4 q=mul(previousVP,mul(inverseVP,float4(cell.x*2-1,1-cell.y*2,closest,1)));const float2 old=q.xy/q.w*float2(.5,-.5)+.5;oldDepth=q.z/q.w;velocity=old-jitter.zw-(cell-jitter.xy);if(q.w==0)usable=false;}
  const float2 oldUV=uv+velocity;if(any(oldUV<0)||any(oldUV>1))usable=false;
  if(usable&&closest<1){// Another, nearer surface was here before: the history shows that one.
   const int2 o=int2(floor((oldUV+jitter.zw)*sizes.xy));float best=1e9;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){const float z=previousDepth.Load(int3(clamp(o+int2(i,j),0,int2(sizes.xy)-1),0));best=min(best,options.z>.5?abs(z-oldDepth)*25:abs((1-oldDepth)/max(1-z,1e-7)-1));}
   if(best>.05)usable=false;}
  float4 result=float4(now,min(nearest,.5));
- if(usable){const float4 old=historyAt(oldUV);const float speed=length(velocity*sizes.zw),calm=saturate(1-speed*.5);float3 c=toYCoCg(old.rgb);
+ if(usable){const float4 old=historyAt(oldUV);const float speed=length(velocity*sizes.zw),calm=flowing?0:saturate(1-speed*.5);float3 c=toYCoCg(old.rgb);
   const float gamma=lerp(1,1.75,calm);const float3 from=max(mean-spread*gamma,low-.004),to=min(mean+spread*gamma,high+.004),clipped=clamp(c,from,to);
   // Clipped history is less trusted; still pixels collect more samples than moving ones.
-  const float doubt=saturate(length(c-clipped)*6);const float weight=min(old.a,lerp(4,14,calm))*(1-doubt*.6);result.rgb=lerp(clipped,now,nearest/max(weight+nearest,1e-4));result.a=weight+nearest;}
+  const float doubt=saturate(length(c-clipped)*6);const float weight=min(old.a,flowing?1.5:lerp(4,14,calm))*(1-doubt*.6);result.rgb=lerp(clipped,now,nearest/max(weight+nearest,1e-4));result.a=weight+nearest;}
  target[p]=float4(saturate(toRGB(result.rgb)),result.a);
 }
 [numthreads(8,8,1)]void Sharpen(uint3 id:SV_DispatchThreadID){

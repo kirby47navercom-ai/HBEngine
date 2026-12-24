@@ -18,6 +18,7 @@
 #include "TemporalUpscaler.hpp"
 #include "D3D12Particles.hpp"
 #include "TextureCompression.hpp"
+#include "DenseMesh.hpp"
 #if defined(_WIN32) && !defined(HB_COMPUTE_UNAVAILABLE)
 #include <d3d11shader.h>
 #include <map>
@@ -99,10 +100,13 @@ float3 toSrgb(float3 v){return lerp(12.92*v,1.055*pow(max(v,0),1.0/2.4)-.055,ste
 [numthreads(8,8,1)]void Down(uint3 id:SV_DispatchThreadID){if(any(id.xy>=info.xy))return;float4 c=source.SampleLevel(linearClamp,(id.xy+.5)/float2(info.xy),0);destination[id.xy]=info.z?float4(toSrgb(c.rgb),c.a):c;}
 )HLSL";
 
+}
+#include "VolumetricFog.hpp"
+namespace hb::gpu::d3d12 {
 class SceneMeshRenderer {
 public:
-    struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::uint64_t serial=0,revision=0;std::vector<SceneVertex> streamVertices;
-        std::uint64_t bufferBytes()const{return vertices.size+indices.size+uv1.size;}std::uint64_t cpuBytes()const{return std::uint64_t(streamVertices.capacity())*sizeof(SceneVertex);}};
+    struct Mesh {Buffer vertices,indices,uv1;UINT count=0,vertexCount=0;std::uint64_t serial=0,revision=0;std::vector<SceneVertex> streamVertices;std::shared_ptr<DenseClusters> dense;
+        std::uint64_t bufferBytes()const{return vertices.size+indices.size+uv1.size+(dense&&dense.use_count()==1?dense->bytes():0);}std::uint64_t cpuBytes()const{return std::uint64_t(streamVertices.capacity())*sizeof(SceneVertex);}};
     // Node material: graph PS (single target), surface PS (screen-effect MRT), shadow PS, float parameters in t7.
     struct Program {std::vector<unsigned char> ps,surface,shadow;Buffer parameters;std::vector<float> current;
         std::array<std::shared_ptr<detail::ShaderPreparationQueue::Job>,3> preparation{};
@@ -366,7 +370,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     std::vector<SceneLight> lights;std::uint64_t uploaded=~std::uint64_t(0);std::map<UINT,D3D12_GPU_VIRTUAL_ADDRESS> frameBuffers;Upload lightData{};
     // Shadow array: one DSV per layer, sampled as t24 with matrices in t25.
     d3d12::Texture shadowImage;Com<ID3D12DescriptorHeap> shadowTargets;UINT dsvStride=0;D3D12_CPU_DESCRIPTOR_HANDLE shadowView{},shadowDataView{};Buffer shadowBuffer;
-    std::vector<SceneShadow> shadows;UINT shadowWidth=0,shadowHeight=0;int activeShadow=-1;SceneFrame shadowFrame;
+    std::vector<float> natureData;VolumetricFog volumetric;ID3D12Resource* fogVolume=nullptr;std::vector<SceneShadow> shadows;UINT shadowWidth=0,shadowHeight=0;int activeShadow=-1;SceneFrame shadowFrame;
     // Light tiles: SceneLightTiles' compute shader, bits in t48, settings in b3.
     Com<ID3D12RootSignature> tileRoot;Com<ID3D12PipelineState> tilePipeline;Buffer tileBits;bool tilesActive=false;SceneLightTiles::Settings tileSettings{};
     // Probe filtering: SceneProbes' Prefilter/Integrate/Diffuse/Equirect kernels, BRDF LUT in t43.
@@ -409,7 +413,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
     std::array<std::string,6> stageVariants;
     // Multi-camera: each camera keeps its own temporal post state (exposure, TAA/denoise history), like SceneRenderer's per-camera BloomPass.
     struct CameraState {std::array<Image,2> exposure,history,denoiseHistory;Image denoisePreviousGuide;std::size_t exposureIndex=0,historyIndex=0,filterIndex=0;bool exposureValid=false,historyValid=false,filterValid=false;std::array<float,4> lastFilter{},lastDenoise{},lastLens{},lastGeometryRecords{},lastEye{};std::array<float,16> lastVP{};std::array<std::string,6> stageVariants;};
-    std::map<std::string,CameraState> cameraStates;std::string activeCamera;d3d12::Texture cameraComposite;std::vector<std::string> cameraSequence;std::size_t cameraIndex=0;std::array<UINT,4> cameraRect{};std::vector<std::array<float,2>> cameraPolygon;bool cameraOverlay=false;Com<ID3D12RootSignature> cameraMaskRoot;Com<ID3D12PipelineState> cameraMaskPipeline;std::vector<Image> hizLevels;Image hizAtlas;std::array<UINT,2> hizSize{};std::array<D3D12_CPU_DESCRIPTOR_HANDLE,4> nullTargets{};
+    std::map<std::string,CameraState> cameraStates;std::string activeCamera;d3d12::Texture cameraComposite;std::vector<std::string> cameraSequence;std::size_t cameraIndex=0;std::array<UINT,4> cameraRect{};std::vector<std::array<float,2>> cameraPolygon;bool cameraOverlay=false;Com<ID3D12RootSignature> cameraMaskRoot;Com<ID3D12PipelineState> cameraMaskPipeline;std::unique_ptr<DenseCulling> dense;std::size_t denseBatch=0;std::vector<Image> hizLevels;Image hizAtlas;std::array<UINT,2> hizSize{};std::array<D3D12_CPU_DESCRIPTOR_HANDLE,4> nullTargets{};
     const Texture *geometryScene=nullptr,*pathEnvironment=nullptr,*distanceField=nullptr;
     // Global probe atlas: t50 image, t51 records + spatial index, t52 SH. ponytail: any change rebuilds the whole atlas; port DX11's incremental paths if profiling asks.
     d3d12::Texture atlasImage;Buffer atlasTable,atlasSH;D3D12_CPU_DESCRIPTOR_HANDLE atlasView{},atlasTableView{},atlasSHView{};UINT atlasCount=0;bool atlasInfluence=false;
@@ -773,6 +777,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
             if(reg==1){std::memcpy(u.cpu,&settings,std::min<std::size_t>(size,sizeof(settings)));}
             if(reg==2){std::memcpy(u.cpu,probeData.data(),std::min<std::size_t>(size,sizeof(probeData)));}
             if(reg==3&&tilesActive){std::memcpy(u.cpu,&tileSettings,std::min<std::size_t>(size,sizeof(tileSettings)));}
+            if(reg==4&&!natureData.empty()){std::memcpy(u.cpu,natureData.data(),std::min<std::size_t>(size,natureData.size()*4));}
             frameBuffers[reg]=u.gpu;}
         lightData={};if(!lights.empty()){lightData=gpu.upload(lights.size()*sizeof(SceneLight),sizeof(SceneLight));std::memcpy(lightData.cpu,lights.data(),lights.size()*sizeof(SceneLight));
             // cone.w: shadow map index + 1, plus 4096 * (ray traced mask channel + 1).
@@ -780,6 +785,8 @@ float4 PS(float4 pixel : SV_Position) : SV_Target { return hud.Load(int3(int2(pi
         uploaded=gpu.submitted();
     }
 public:
+    // Water and wind numbers of the next frame (SceneNature.hpp b4 layout); empty turns them off.
+    void setNature(std::vector<float> values){if(values.size()*4>natureBytes)throw std::runtime_error("Scene nature data too large");natureData=std::move(values);}
     void updateOverlay(const std::vector<std::uint8_t>& pixels,UINT width,UINT height,const std::vector<OverlayRegion>* regions){
         if(!width||!height||pixels.size()!=std::uint64_t(width)*height*4)throw std::runtime_error("Direct3D12 HUD dimensions invalid");
         if(regions)for(const auto& r:*regions)if(!r.width||!r.height||r.x>=width||r.y>=height||r.width>width-r.x||r.height>height-r.y)throw std::runtime_error("Direct3D12 HUD region invalid");
@@ -832,6 +839,29 @@ public:
         if(dynamic){m.streamVertices=vertices;}
         return m;
     }
+    // Dense mesh: the cluster hierarchy lives on the GPU; count is the index count of its light stand-in, whose group ranges
+    // callers keep using to name materials.
+    Mesh createDenseMesh(DenseClusters&& info,const std::vector<SceneVertex>& vertices,const std::vector<std::uint32_t>& indices,const std::vector<DenseCluster>& clusters,std::vector<std::array<float,2>>&& uv1){record();
+        ++uploads_;Mesh m;m.dense=std::make_shared<DenseClusters>(std::move(info));auto& d=*m.dense;m.vertexCount=d.vertexCount;for(const auto& r:d.ranges)m.count=std::max(m.count,r.fallbackFirst+r.fallbackCount);
+        d.vertices=gpu.buffer(vertices.data(),vertices.size()*sizeof(SceneVertex),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);d.indices=gpu.buffer(indices.data(),indices.size()*4,D3D12_RESOURCE_STATE_INDEX_BUFFER);d.clusters=gpu.buffer(clusters.data(),clusters.size()*sizeof(DenseCluster),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        if(!uv1.empty())m.uv1=gpu.buffer(uv1.data(),uv1.size()*8,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);d.uv1=std::move(uv1);return m;
+    }
+    // The same dense mesh with its lightmap UV moved to one atlas place (scale xy, offset zw).
+    Mesh denseLightmapMesh(const Mesh& source,const std::array<float,4>& place){record();
+        if(!source.dense||source.dense->uv1.empty()||!SceneRenderer::finite(place))throw std::runtime_error("Dense mesh lightmap UV missing");
+        auto uv=source.dense->uv1;for(auto& v:uv)v={v[0]*place[0]+place[2],v[1]*place[1]+place[3]};Mesh m;m.dense=source.dense;m.count=source.count;m.vertexCount=source.vertexCount;m.uv1=gpu.buffer(uv.data(),uv.size()*8,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);return m;
+    }
+    // Chooses clusters for the pass that is open now (camera view, shadow layer or probe face). Then selectDense(i) + draw().
+    void prepareDense(const std::vector<DenseItem>& items){record();
+        if(!begun)throw std::runtime_error("Dense mesh pass invalid");const auto& r=frame.viewport;const bool custom=r[2]>0&&r[3]>0;const bool main=activeShadow<0&&!activeProbe;
+        if(items.empty()&&!dense)return;
+        if(!dense)dense=std::make_unique<DenseCulling>(gpu);
+        dense->select(items,frame.viewProjection,custom?r:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)},main,activeCamera);
+    }
+    bool selectDense(std::size_t index,bool late=false){const auto& b=dense->batches.at(index);denseBatch=index;return b.visible&&(!late||b.occlusion);}
+    bool prepareDenseLate(){record();return dense&&dense->selectLate(depth);}
+    void setDenseQuality(float pixels,bool occlusion){if(!std::isfinite(pixels)||pixels<.1f||pixels>64)throw std::runtime_error("Dense mesh pixel error invalid");if(!dense)dense=std::make_unique<DenseCulling>(gpu);dense->threshold=pixels;dense->occlusionEnabled=occlusion;}
+    const DenseCulling* denseCulling()const{return dense.get();}
     // Same packing as SceneRenderer::updateMeshVertices; the copy is ordered on the queue after earlier draws.
     void updateMeshVertices(Mesh& mesh,const std::vector<std::array<float,6>>& values){record();
         if(mesh.streamVertices.empty()||values.size()!=mesh.streamVertices.size()||std::any_of(values.begin(),values.end(),[](const auto& v){return !SceneRenderer::finite(v);}))throw std::runtime_error("Dynamic mesh vertex count/data invalid");
@@ -959,12 +989,18 @@ public:
         if(!ray)ray=std::make_unique<RayTracing>(gpu);ray->configure(raySettings);
     }
     // sceneRows/rows: CPU transforms when the draw is instanced by a host set; mask 1 = seen by reflections and bounces, 2 = casts shadows.
-    void addRayDraw(const Mesh& mesh,const Matrix& world,const SceneMaterial& material,const std::array<const Texture*,6>& maps,const std::array<std::uint32_t,6>& sampling,std::uint32_t first,std::uint32_t count,const Instances* instances,const std::vector<SceneInstance>* sceneRows,const Deformation* deformation,unsigned mask,const std::vector<std::array<float,4>>* program=nullptr,const std::vector<std::pair<std::uint32_t,RayTracing::Map>>* programMaps=nullptr){
-        RayTracing::Item i;i.mesh=mesh.serial;i.revision=mesh.revision;i.dynamic=!mesh.streamVertices.empty();i.vertices=mesh.vertices.get();i.indices=mesh.indices.get();i.vertexCount=mesh.vertexCount;i.first=first;i.count=count?count:mesh.count-first;i.world=world;i.material=&material;i.sampling=sampling;i.mask=mask;i.program=program;i.programMaps=programMaps;
+    void addRayDraw(const Mesh& mesh,const Matrix& world,const SceneMaterial& material,const std::array<const Texture*,6>& maps,const std::array<std::uint32_t,6>& sampling,std::uint32_t first,std::uint32_t count,const Instances* instances,const std::vector<SceneInstance>* sceneRows,const Deformation* deformation,unsigned mask,const std::vector<std::array<float,4>>* program=nullptr,const std::vector<std::pair<std::uint32_t,RayTracing::Map>>* programMaps=nullptr,float gap=0){
+        if(!mesh.vertices.value.p||!mesh.indices.value.p||material.nature[0]>0)return;// water is moved by its shader and lets light through
+        RayTracing::Item i;i.gap=gap;if(material.nature[1]>0&&natureData.size()>16)i.lean=windLean(material.nature[1]);i.mesh=mesh.serial;i.revision=mesh.revision;i.dynamic=!mesh.streamVertices.empty();i.vertices=mesh.vertices.get();i.indices=mesh.indices.get();i.vertexCount=mesh.vertexCount;i.first=first;i.count=count?count:mesh.count-first;i.world=world;i.material=&material;i.sampling=sampling;i.mask=mask;i.program=program;i.programMaps=programMaps;
         for(std::size_t k=0;k<6;k++)if(maps[k])i.maps[k]={maps[k]->get(),maps[k]->srv};
         if(instances){i.instances=instances->data.get();i.sceneRows=sceneRows?sceneRows->data():nullptr;i.rows=instances->rayRows.data();i.rowCount=sceneRows?UINT(std::min<std::size_t>(sceneRows->size(),instances->count)):UINT(std::min<std::size_t>(instances->rayRows.size(),instances->count));if(!i.rowCount)return;}
         if(deformation){if(deformation->current.empty())return;i.deformation=deformation->serial;i.pose=deformation->revision;i.skin=deformation->skin.get();i.morph=deformation->morph.get();i.poseData=deformation->pose.get();i.boneCount=deformation->boneCount;i.morphCount=deformation->morphCount;}
         rayItems.push_back(i);
+    }
+    // Strongest lean of a plant (hbSway in SceneNature.hpp), radians: global wind with its gusts plus the local volumes.
+    float windLean(float flexibility)const{
+        float speed=natureData[7]*(1+natureData[15]);for(std::size_t i=0;i<std::size_t(natureData[1])&&16+i*20+16<=natureData.size();i++){const float* v=&natureData[16+i*20+12];speed+=v[3]!=0?std::abs(v[3]):std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);}
+        return 1.2f*1.12f*(1-std::exp(-speed*flexibility*.05f));
     }
     static RayTracing::Map rayMap(const Texture& texture){return {texture.get(),texture.srv};}
     void setRaySky(const SceneMaterial& m){raySky={m.skyTop,m.skyHorizon,m.sunDirection,m.sunColor};raySky[0][3]=1;}
@@ -1230,8 +1266,8 @@ public:
         if(value.postProcess)for(const auto* row:{&value.postProcess->grade,&value.postProcess->filter,&value.postProcess->effects,&value.postProcess->vignette,&value.postProcess->vignetteColor,&value.postProcess->balance,&value.postProcess->lift,&value.postProcess->gamma,&value.postProcess->gain,&value.postProcess->lens,&value.postProcess->bokeh,&value.postProcess->focus,&value.postProcess->occlusion,&value.postProcess->lookup,&value.postProcess->camera,&value.postProcess->exposure,&value.postProcess->adapt})if(!SceneRenderer::finite(*row))throw std::runtime_error("Post-process non-finite value");
         if(value.postProcess&&value.postProcess->lookup[1]>0&&(!postLookup||value.postProcess->lookup[1]!=float(postLookup->height)))throw std::runtime_error("Post lookup size mismatch");
         if(!SceneRenderer::finite(value.viewProjection)||!SceneRenderer::finite(value.clear)||!SceneRenderer::finite(value.viewport)||!std::isfinite(value.exposure))throw std::runtime_error("Scene frame invalid");
-        upscaleReady=false;if(upscaler&&value.screenEffects&&(value.viewport[2]<=0||value.viewport[2]>=surfaceWidth-1.f&&value.viewport[3]>=surfaceHeight-1.f)){const auto& e=*value.screenEffects;upscaleReady=true;upscaleInverse=e.inverseVP;upscalePrevious=e.previousVP;upscaleJitter=e.jitter;upscaleHistory=e.temporal[3]>0;upscaleOrthographic=e.eye[3]>.5f;}
-        frame=value;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
+        upscaleReady=false;if(upscaler&&value.screenEffects&&(value.viewport[2]<=0||(value.viewport[2]>=surfaceWidth-1.f&&value.viewport[3]>=surfaceHeight-1.f))){const auto& e=*value.screenEffects;upscaleReady=true;upscaleInverse=e.inverseVP;upscalePrevious=e.previousVP;upscaleJitter=e.jitter;upscaleHistory=e.temporal[3]>0;upscaleOrthographic=e.eye[3]>.5f;}
+        frame=value;        if(dense)dense->used=false;frame=value;frame.fogRange[2]=frame.fogRange[3]=0;fogVolume=nullptr;begun=true;draws_=shadowDraws_=0;// per-frame counters, like SceneRenderer::begin
         gpu.transition(color,D3D12_RESOURCE_STATE_RENDER_TARGET);gpu.transition(depth,D3D12_RESOURCE_STATE_DEPTH_WRITE);
         gpu.list->ClearRenderTargetView(color.rtv,frame.clear.data(),0,nullptr);gpu.list->ClearDepthStencilView(depth.dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);tilesActive=false;uploadFrame();
         // Overlay camera view (Unity camera stack): draws over the views composed so far instead of the clear color.
@@ -1253,6 +1289,19 @@ public:
         cullLights(frame.viewport[2]>0?frame.viewport:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)});
         if(value.viewportClear){if(!background.count)background=createMesh({{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}},{0,1,2,0,2,3});SceneMaterial fill;fill.color=*value.viewportClear;fill.unlit=true;fill.toneMapped=false;fill.depthTest=fill.depthWrite=false;const auto vp=frame.viewProjection;frame.viewProjection=identity;draw(background,identity,identity,fill);frame.viewProjection=vp;}
     }
+    // Volumetric fog of this view, after its shadow maps and before its draws; nullptr turns it off. clearSky: no sky is
+    // drawn, so the fog also goes over the clear colour.
+    void prepareVolumetricFog(const VolumetricFogSettings* settings,bool clearSky){
+        fogVolume=nullptr;frame.fogRange[2]=frame.fogRange[3]=0;if(!settings){if(volumetric.report.active||volumetric.report.reason!="off")volumetric.clear(gpu);return;}
+        record();if(uploaded!=gpu.submitted())uploadFrame();if(shadowImage.value.p)gpu.transition(shadowImage,readable);
+        const auto area=frame.viewport[2]>0&&frame.viewport[3]>0?frame.viewport:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};Matrix plane=identity;
+        fogVolume=volumetric.render(gpu,SceneRenderer::shader,activeCamera,frame,*settings,area,lights,lightData,shadowView,shadowDataView,&plane);if(!fogVolume)return;
+        frame.fogRange[2]=settings->distance;frame.fogRange[3]=settings->global?1.f:0.f;
+        if(!clearSky||cameraOverlay)return;
+        SceneMaterial fill;fill.sky=true;fill.unlit=true;fill.toneMapped=false;fill.depthTest=fill.depthWrite=false;fill.doubleSided=true;fill.skyTop=frame.clear;if(frame.viewportClear)fill.skyTop=*frame.viewportClear;else for(std::size_t i=0;i<3;i++)fill.skyTop[i]=frame.clear[i]<=.04045f?frame.clear[i]/12.92f:std::pow((frame.clear[i]+.055f)/1.055f,2.4f);
+        fill.skyHorizon=fill.skyTop;if(!background.count)background=createMesh({{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}},{0,1,2,0,2,3});draw(background,plane,identity,fill);
+    }
+    const VolumetricFog::Report& volumetricFogReport()const{return volumetric.report;}
     void draw(const Mesh& mesh,const Matrix& world,const Matrix& normal,const SceneMaterial& material={},const std::array<const Texture*,6>& maps={},const std::array<std::uint32_t,6>& sampling={},std::uint32_t first=0,std::uint32_t count=0,const Program* program=nullptr,const std::vector<const Texture*>& programMaps={},const std::vector<std::uint32_t>& programSampling={},const Instances* instances=nullptr,const Deformation* deformation=nullptr,const Bindings2D* twoD=nullptr,const std::array<ProbeBinding,2>* probeBindings=nullptr,const Matrix* previousWorld=nullptr,float motionFlag=0,const Texture* lightmap=nullptr,bool globalProbes=false){record();
         if((previousWorld&&!SceneRenderer::finite(*previousWorld))||!std::isfinite(motionFlag)||(motionFlag!=-1&&motionFlag!=0&&motionFlag!=1&&motionFlag!=2))throw std::runtime_error("Object motion input invalid");
         if(lightmap&&!mesh.uv1.value.p)throw std::runtime_error("Baked lightmap texture or UV1 invalid");
@@ -1268,6 +1317,7 @@ public:
         if(program&&(!program->ready()||programMaps.size()>16||programMaps.size()!=programSampling.size()||std::any_of(programMaps.begin(),programMaps.end(),[](const Texture* t){return !t;})))throw std::runtime_error("Material program bindings invalid");
         if(!program&&(!programMaps.empty()||!programSampling.empty()))throw std::runtime_error("Material program bindings invalid");
         if(deformation&&(deformation->vertexCount!=mesh.vertexCount||deformation->current.empty()||(instances&&instances->positionsOnly())))throw std::runtime_error("Deformation draw binding invalid");
+        if(mesh.dense&&(instances||deformation||active2D||!dense||denseBatch>=dense->batches.size()))throw std::runtime_error("Dense mesh draw invalid");
         if(instances&&!instances->count)return;
         const auto blend=static_cast<std::size_t>(material.blend);
         if(!begun||!mesh.count||blend>=3||first>mesh.count||!SceneRenderer::finite(world)||!SceneRenderer::finite(normal))throw std::runtime_error("Direct3D12 scene draw invalid");
@@ -1303,6 +1353,7 @@ public:
         if(twoD){for(UINT i=0;i<8;i++)if(twoD->maps[i]){gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(31+i),twoD->maps[i]->srv,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);}}
         if(tilesActive&&activeShadow<0&&!activeProbe&&!active2D){mask|=8192u;structured(srvs,48,tileBits,4,UINT(tileBits.size/4));}
         if(activeProbe)mask|=2048u;
+        if(fogVolume&&activeShadow<0&&!activeProbe&&!active2D)gpu.device->CreateShaderResourceView(fogVolume,nullptr,srvs.cpuAt(53));
         const auto copy=[&](UINT slot,D3D12_CPU_DESCRIPTOR_HANDLE h){gpu.device->CopyDescriptorsSimple(1,srvs.cpuAt(slot),h,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);};
         for(UINT i=0;i<2;i++)if(bound[i]){copy(39+i,bound[i]->view);copy(41+i,bound[i]->irradiance);copy(43,brdfView);}
         if(sky){copy(46,skyProbe.view);copy(47,skyProbe.irradiance);copy(43,brdfView);}
@@ -1311,10 +1362,12 @@ public:
         if(transmissive){copy(44,transmissionView);copy(45,transmissionDepthView);mask|=4096u;}
         const bool toHDR=hdr.texture.value.p&&!activeProbe&&activeShadow<0&&!active2D;if(toHDR){mask|=128u;hdrPending=true;gpu.transition(hdr.texture,D3D12_RESOURCE_STATE_RENDER_TARGET);}
         if(rays()&&activeShadow<0&&!activeProbe&&!active2D&&material.blend==ParticleBlend::Opaque&&!material.transmission&&material.depthWrite){if(ray->shadowsReady()){mask|=2097152u;for(UINT i=0;i<RayTracing::MaskCount;i++)if(ray->mask(i).value.p)srvAt(srvs,57+i,ray->mask(i).get());}if(toHDR&&ray->wantsLighting()){if(raySettings.reflections)mask|=4194304u;if(raySettings.diffuse)mask|=8388608u;}}
+        if(material.nature[0]>0&&!natureData.empty()&&!active2D)mask|=natureWaterFlag;
+        if(material.nature[1]>0&&natureData.size()>7&&(natureData[1]>0||natureData[7]!=0)&&!active2D)mask|=natureWindFlag;
         if(lightmap){copy(49,lightmap->srv);mask|=32768u|(material.lightmapReflectionMix?262144u:0u);}
         const auto& rect=frame.viewport;const bool custom=rect[2]>0&&rect[3]>0;const std::array<float,4> area=custom?rect:std::array<float,4>{0,0,float(surfaceWidth),float(surfaceHeight)};
         const auto* screenSettings=frame.screenEffects?&*frame.screenEffects:nullptr;Matrix prior=identity;if(screenSettings&&motionFlag!=0)prior=SceneRenderer::multiplyMatrix(screenSettings->previousVP,previousWorld?*previousWorld:world);
-        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:toHDR&&frame.keepDisplayColors?-1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,deformation?deformation->morphCount:0,deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection};
+        Constants data{frame.viewProjection,world,normal,prior,{screenSettings?motionFlag:0,screenSettings?screenSettings->jitter[0]-screenSettings->jitter[2]:0,screenSettings?screenSettings->jitter[1]-screenSettings->jitter[3]:0,(mask&natureWaterFlag)&&upscaler?2.f:instances&&instances->previous.value.p?1.f:0.f},material.color,material.emissive,{material.roughness,material.metalness,material.alphaCutoff,material.unlit?1.f:0.f},frame.eye,frame.ambient,material.uvX,material.uvY,{float(mask),float(lights.size()),material.toneMapped?1.f:toHDR&&frame.keepDisplayColors?-1.f:0.f,material.sky?2.f:material.vertexColors?1.f:0.f},{material.normalScale[0],material.normalScale[1],frame.exposure,frame.time},frame.fog,frame.fogRange,frame.heightFog,material.skyTop,material.skyHorizon,material.sunDirection,material.sunColor,material.shotShape,material.physical,{material.volume[0],material.volume[1],float(surfaceWidth),float(surfaceHeight)},area,material.absorption,material.sheenColor,material.lobes,material.film,material.specular,material.scatter,material.scatterColor,material.hairTangent,{deformation?deformation->vertexCount:0,deformation?deformation->morphCount:0,deformation?deformation->boneCount:0,transmissionReady?transmissionMips-1:0},material.moonDirection,material.moonColor,frame.viewDirection,material.nature,material.natureRoot};
         data.shotShape[3]=material.lightmapIntensity;
         auto u=gpu.upload(std::max<std::size_t>(sizeof(data),cbuffers.at(0)),256);std::memset(u.cpu,0,std::max<std::size_t>(sizeof(data),cbuffers.at(0)));std::memcpy(u.cpu,&data,sizeof(data));
         const std::size_t raster=(SceneRenderer::orientation(world)<0?3:0)+(material.doubleSided||(instances&&instances->mirrored)?2:material.backSide?1:0);
@@ -1332,11 +1385,11 @@ public:
         else if(activeShadow<0){list->OMSetRenderTargets(1,toHDR?&hdr.rtv:&color.rtv,FALSE,&depth.dsv);}
         else{const D3D12_CPU_DESCRIPTOR_HANDLE layer=activeShadow==rayDepthPass?depth.dsv:D3D12_CPU_DESCRIPTOR_HANDLE{shadowTargets->GetCPUDescriptorHandleForHeapStart().ptr+SIZE_T(activeShadow)*dsvStride};list->OMSetRenderTargets(0,nullptr,FALSE,&layer);}
         list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
-        const UINT64 bytes=UINT64(mesh.vertexCount)*sizeof(SceneVertex);
-        const D3D12_VERTEX_BUFFER_VIEW buffers[2]={{mesh.vertices.address(),UINT(bytes),sizeof(SceneVertex)},mesh.uv1.value.p?D3D12_VERTEX_BUFFER_VIEW{mesh.uv1.address(),mesh.vertexCount*8,8}:D3D12_VERTEX_BUFFER_VIEW{mesh.vertices.address()+24,UINT(bytes-24),sizeof(SceneVertex)}};
-        const D3D12_INDEX_BUFFER_VIEW indexView{mesh.indices.address(),mesh.count*4,DXGI_FORMAT_R32_UINT};
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->IASetVertexBuffers(0,2,buffers);list->IASetIndexBuffer(&indexView);list->DrawIndexedInstanced(count,instances?instances->count:1,first,0,0);if(active2D)++draws2D_;else if(activeShadow<0)++draws_;else ++shadowDraws_;constantUploads_+=3;
-        for(auto* r:{mesh.vertices.get(),mesh.indices.get(),mesh.uv1.get(),lightmap?lightmap->get():nullptr,program?program->parameters.get():nullptr}){gpu.keep(r);}
+        const UINT64 bytes=UINT64(mesh.vertexCount)*sizeof(SceneVertex);const Buffer& vertexData=mesh.dense?mesh.dense->vertices:mesh.vertices;const Buffer& indexData=mesh.dense?mesh.dense->indices:mesh.indices;
+        const D3D12_VERTEX_BUFFER_VIEW buffers[2]={{vertexData.address(),UINT(bytes),sizeof(SceneVertex)},mesh.uv1.value.p?D3D12_VERTEX_BUFFER_VIEW{mesh.uv1.address(),mesh.vertexCount*8,8}:D3D12_VERTEX_BUFFER_VIEW{vertexData.address()+24,UINT(bytes-24),sizeof(SceneVertex)}};
+        const D3D12_INDEX_BUFFER_VIEW indexView{indexData.address(),(mesh.dense?mesh.dense->indexCount:mesh.count)*4,DXGI_FORMAT_R32_UINT};
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->IASetVertexBuffers(0,2,buffers);list->IASetIndexBuffer(&indexView);if(mesh.dense)dense->draw(dense->batches.at(denseBatch));else list->DrawIndexedInstanced(count,instances?instances->count:1,first,0,0);if(active2D)++draws2D_;else if(activeShadow<0)++draws_;else ++shadowDraws_;constantUploads_+=3;
+        for(auto* r:{vertexData.get(),indexData.get(),mesh.uv1.get(),lightmap?lightmap->get():nullptr,program?program->parameters.get():nullptr}){gpu.keep(r);}
         for(const auto* t:maps){if(t)gpu.keep(t->get());}
         for(const auto* t:programMaps){gpu.keep(t->get());}
         if(twoD){for(const auto* t:twoD->maps)if(t)gpu.keep(t->get());}

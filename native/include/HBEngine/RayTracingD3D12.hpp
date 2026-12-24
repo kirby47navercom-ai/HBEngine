@@ -22,6 +22,7 @@ public:
         ID3D12Resource* instances=nullptr;const std::array<float,12>* rows=nullptr;const SceneInstance* sceneRows=nullptr;UINT rowCount=0;
         std::uint64_t deformation=0,pose=0;const std::vector<std::array<float,4>>* program=nullptr;const std::vector<std::pair<std::uint32_t,Map>>* programMaps=nullptr;// node material rows; pairs of (row, texture)
         ID3D12Resource *skin=nullptr,*morph=nullptr,*poseData=nullptr;UINT boneCount=0,morphCount=0;
+        float gap=0,lean=0;// how far the drawn surface may lie off this mesh: dense mesh stand-in (object units); wind (radians at the top)
     };
     struct FrameInput {
         Matrix viewProjection=identity,previousVP=identity;std::array<float,4> area{},eye{},viewDirection{},jitter{},ambient{},clear{},fog{},fogRange{},heightFog{};
@@ -32,8 +33,8 @@ private:
     static constexpr D3D12_RESOURCE_STATES readable=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     static constexpr UINT Views=9,MaxInstances=262144;static constexpr std::uint64_t BuildTriangles=1500000,RefitTriangles=1000000;
     struct Constants {Matrix inverseVP,vp,previousVP;std::array<float,4> area,surfaceSize,eye,viewDirection,jitter,ambient,missColor,sky,skyExtra,fog,fogRange,heightFog;std::array<std::array<float,4>,4> drawnSky;std::array<std::uint32_t,4> counts,shadowLights;std::array<float,4> pass;};
-    struct Record {std::uint32_t vertices,indices,first,flags;std::array<float,4> color,emissive,surface,uvX,uvY,emissiveX,emissiveY;std::array<std::uint32_t,4> maps;std::uint32_t instances,program,pad[2];};
-    static_assert(sizeof(Record)==160,"HLSL ray record layout");
+    struct Record {std::uint32_t vertices,indices,first,flags;std::array<float,4> color,emissive,surface,uvX,uvY,emissiveX,emissiveY;std::array<std::uint32_t,4> maps;std::uint32_t instances,program,pad[2];std::array<float,4> loose;};
+    static_assert(sizeof(Record)==176,"HLSL ray record layout");
     struct Structure {Buffer result,deformed;std::uint64_t revision=0,used=0,updated=0,triangles=0;UINT refits=0;bool built=false;};
     using Key=std::array<std::uint64_t,4>;// mesh, deformation, first, count
     struct View {std::array<d3d12::Texture,2> reflections,diffuse;std::array<std::array<d3d12::Texture,2>,MaskCount> shadows;d3d12::Texture depth,normal;UINT index=0,shadowIndex=0;std::uint32_t frame=0;bool valid=false,shadowValid=false;std::array<std::uint32_t,LightsPerMask*MaskCount> lights{};std::uint64_t used=0;};
@@ -160,11 +161,11 @@ public:
             for(const auto& item:items){auto& s=structures.at(Key{item.mesh,item.deformation,item.first,item.count});if(!s.built)continue;gpu.keep(s.result.get());const auto& m=*item.material;Record r{};
                 auto* vertices=s.deformed.value.p?s.deformed.get():item.vertices;bufferBytes[vertices]=std::uint64_t(item.vertexCount)*sizeof(SceneVertex);bufferBytes[item.indices]=item.indices->GetDesc().Width;
                 r.vertices=bufferSlot(vertices);r.indices=bufferSlot(item.indices);r.first=item.first;r.color=m.color;r.emissive=m.emissive;r.surface={m.roughness,m.metalness,m.alphaCutoff,0};r.uvX=m.uvX[0];r.uvY=m.uvY[0];r.emissiveX=m.uvX[4];r.emissiveY=m.uvY[4];const bool blended=m.blend!=ParticleBlend::Opaque||m.transmission;
-                r.flags=(m.vertexColors?1u:0u)|(blended?2u:0u)|(m.unlit?4u:0u)|(item.maps[0].resource?8u:0u)|(item.maps[4].resource?16u:0u)|(item.maps[2].resource?32u:0u)|(item.maps[3].resource?64u:0u)|(item.instances?128u:0u)|(clampedMap(item.sampling[0])?256u:0u);
+                r.flags=(m.vertexColors?1u:0u)|(blended?2u:0u)|(m.unlit?4u:0u)|(item.maps[0].resource?8u:0u)|(item.maps[4].resource?16u:0u)|(item.maps[2].resource?32u:0u)|(item.maps[3].resource?64u:0u)|(item.instances?128u:0u)|(clampedMap(item.sampling[0])?256u:0u)|(blended||m.alphaCutoff>0?512u:0u);const bool loose=item.gap>0||item.lean>0;if(item.lean>0){r.loose={m.natureRoot[0],m.natureRoot[1],m.natureRoot[2],item.lean};std::memcpy(&r.pad[0],&m.nature[3],4);}else if(loose)r.loose[3]=-item.gap;
                 const int order[4]={0,4,2,3};for(int i=0;i<4;i++)if(item.maps[order[i]].resource)r.maps[i]=textureSlot(item.maps[order[i]]);if(item.instances){bufferBytes[item.instances]=item.instances->GetDesc().Width;r.instances=bufferSlot(item.instances);}
                 if(item.program&&!item.program->empty()){const auto known=programRow.find(item.program);if(known!=programRow.end())r.program=known->second;else{const auto start=UINT(materialRows.size());programRow.emplace(item.program,r.program=start+1);materialRows.insert(materialRows.end(),item.program->begin(),item.program->end());for(const auto& map:*item.programMaps)materialRows[start+map.first][0]=float(textureSlot(map.second));}}
                 const auto record=UINT(records.size());records.push_back(r);D3D12_RAYTRACING_INSTANCE_DESC d{};d.InstanceID=record;d.InstanceMask=item.mask;d.AccelerationStructure=s.result.address();
-                d.Flags=(m.doubleSided?D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE:m.backSide?D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE:D3D12_RAYTRACING_INSTANCE_FLAG_NONE)|(blended||m.alphaCutoff>0?D3D12_RAYTRACING_INSTANCE_FLAG_NONE:D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE);
+                d.Flags=(m.doubleSided?D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE:m.backSide?D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE:D3D12_RAYTRACING_INSTANCE_FLAG_NONE)|(blended||m.alphaCutoff>0||loose?D3D12_RAYTRACING_INSTANCE_FLAG_NONE:D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE);
                 const UINT count=item.instances?item.rowCount:1;for(UINT i=0;i<count;i++){if(next.size()>=MaxInstances){stats_.droppedInstances+=count-i;break;}transform(d,item,i);d.InstanceContributionToHitGroupIndex=i;next.push_back(d);}}
             std::uint64_t hash=next.size()+1;if(!next.empty())hash=mix(hash,next.data(),next.size()*sizeof(next[0]));
             if(!todo.empty()||hash!=topHash||!top.value.p)buildTop(next);topHash=hash;instances.swap(next);
