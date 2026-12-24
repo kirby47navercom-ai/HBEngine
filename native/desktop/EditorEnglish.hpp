@@ -15,6 +15,7 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"시작하기",L"Getting Started"},{L"단축키 목록",L"Keyboard Shortcuts"},{L"단축키 지정…",L"Assign Shortcut…"},{L"지정한 단축키 모두 지우기",L"Clear Custom Shortcuts"},{L"HBEngine 정보",L"About HBEngine"},
         // file
         {L"프로젝트 열기",L"Open Project"},{L"새 프로젝트",L"New Project"},{L"최근 프로젝트",L"Recent Projects"},{L"최근 프로젝트 없음",L"No Recent Projects"},{L"시작할 때 마지막 프로젝트 열기",L"Open Last Project on Startup"},
+        {L"2D 게임플레이",L"2D Gameplay"},{L"3D 게임플레이",L"3D Gameplay"},{L"2D 슈터",L"2D Shooter"},{L"정원",L"Garden"},{L"3D 예제 게임: 하늘 등대",L"3D Sample Game: Sky Lighthouse"},{L"2D 예제 게임: 별 토끼",L"2D Sample Game: Star Rabbit"},
         {L"새 에셋",L"New Asset"},{L"새 에셋…",L"New Asset…"},{L"새 C++ 클래스",L"New C++ Class"},{L"새 C++ 클래스…",L"New C++ Class…"},{L"C++ 클래스로 블루프린트 생성",L"Create Blueprint from C++ Class"},{L"소스를 외부 편집기에서 열기",L"Open Source in External Editor"},
         {L"새 폴더",L"New Folder"},{L"에셋 가져오기",L"Import Asset"},{L"선택한 에셋 이름 바꾸기",L"Rename Selected Asset"},{L"선택한 에셋 삭제 (휴지통)",L"Delete Selected Asset (Recycle Bin)"},{L"선택한 에셋을 다른 폴더로 이동",L"Move Selected Asset to Folder"},
         {L"문서 저장",L"Save"},{L"다른 이름으로 저장…",L"Save As…"},{L"모두 저장",L"Save All"},{L"문서 닫기",L"Close Document"},{L"닫은 탭 다시 열기",L"Reopen Closed Tab"},{L"저장 충돌 복구",L"Recover Save Conflict"},

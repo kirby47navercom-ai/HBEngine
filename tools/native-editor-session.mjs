@@ -90,7 +90,7 @@ const names = data => [
 ];
 const packPin = pin => ({id:pin.id, label:pin.label, color:typeColors[pin.type] || typeColors.any, type:(pin.type||'')+(pin.array?'[]':'')});
 const pointerPart = key => key.replaceAll('~','~0').replaceAll('/','~1');
-const fieldLabels = {surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
+const fieldLabels = {blueprintAsset:'블루프린트',surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
 
 export function nativeEditorSession(bridge) {
   let record, documents = new AssetDocuments(), viewport, build, buildJobs, lastBuild, layerNames=null;
@@ -194,7 +194,7 @@ export function nativeEditorSession(bridge) {
     const kind = assetKind(file);
     if (!assetSuffix[kind] && !editableText.test(file)) throw Error('이 파일은 전용 미리보기에서 열어야 해요.');
     if (!documents.items.has(file)) {
-      const source = await project().read(file);
+      const source = await project().read(file).catch(error=>{throw error.code==='ENOENT'?Error('파일이 없어요: '+file):error;});
       const text = await fs.readFile(source.file,'utf8');
       documents.open(file, assetSuffix[kind] ? kind : 'text', assetSuffix[kind] ? JSON.parse(text.replace(/^\uFEFF/, '')) : text);
     }
@@ -560,6 +560,8 @@ export function nativeEditorSession(bridge) {
     const defaults=component?componentDefaults(component.type):null;
     // Properties added to a component type after the scene was saved are listed with their defaults.
     if(defaults)data={...defaults,...data};
+    // The blueprint an object runs is always offered, so logic can be put on an object that is already placed.
+    const sceneObject=doc.kind==='scene'&&parts.length===2&&parts[0]==='objects';if(sceneObject){const {blueprint,blueprintAsset='',...rest}=data;data={...rest,blueprintAsset};}
     const layerChoices=component&&layerNames&&(componentDefinitions[component.type]?.properties?.layer||componentDefinitions[component.type]?.properties?.renderLayer)?Array.from({length:32},(_,i)=>[String(i),i+': '+(layerNames[i]||'레이어 '+i)]):null;
     const size=jsonList(doc,parts)&&Array.isArray(data)?[{key:'length',label:'개수',type:'number',control:{kind:'text',value:String(data.length)}}]:[];
     return size.concat(Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
@@ -574,7 +576,7 @@ export function nativeEditorSession(bridge) {
         : type === 'object' ? {kind:'button',text:Array.isArray(value) ? `열기 (${value.length})` : '열기'}
         : type === 'boolean' ? {kind:'checkbox',checked:value}
         : {kind:'text',value:String(value),disabled:key==='version' || type==='null'};
-      return {key, label, type, control, ...(definition?.type==='color'?{color:true}:{}),...(definition?.type==='asset'?{asset:definition.assetKind||''}:{}),...(defaults&&Object.hasOwn(defaults,key)&&JSON.stringify(value)!==JSON.stringify(defaults[key])?{changed:true}:{})};
+      return {key, label, type, control, ...(definition?.type==='color'?{color:true}:{}),...(definition?.type==='asset'?{asset:definition.assetKind||''}:sceneObject&&key==='blueprintAsset'?{asset:'blueprint'}:{}),...(defaults&&Object.hasOwn(defaults,key)&&JSON.stringify(value)!==JSON.stringify(defaults[key])?{changed:true}:{})};
     }));
   }
   const scene=()=>{
@@ -2025,6 +2027,11 @@ export function nativeEditorSession(bridge) {
         change(doc,next);return response(doc);
       }
       let owner=doc.data;for(const part of parts)owner=owner?.[part];const pointer = '/'+[...parts,key].map(pointerPart).join('/'),ops=[{op:owner&&Object.hasOwn(owner,key)?'replace':'add',path:pointer,value}];
+      if(doc.kind==='scene'&&parts.length===2&&parts[0]==='objects'&&key==='blueprintAsset'){
+        const name=value?await projectText(project(),value).then(text=>JSON.parse(text).name,()=>null):'';if(value&&(assetKind(value)!=='blueprint'||!name))throw Error('블루프린트 에셋을 고르세요: '+value);
+        const next=structuredClone(doc.data),chosen=[next.objects[Number(parts[1])],...next.objects.filter(o=>others.includes(o.id)&&!o.locked)];for(const o of chosen)if(value){o.blueprint=name;o.blueprintAsset=value;}else{delete o.blueprint;delete o.blueprintAsset;}
+        change(doc,next);return response(doc);
+      }
       // Multi-select: the same field on the other selected objects (components matched by type), one undo step.
       if(doc.kind==='scene'&&parts[0]==='objects'&&Array.isArray(others)&&others.length){const objects=doc.data.objects,source=objects[Number(parts[1])],component=parts[2]==='components'?source?.components?.[Number(parts[3])]:null;
         for(const id of others.slice(0,1000)){const index=objects.findIndex(o=>o.id===id);if(index<0||index===Number(parts[1])||objects[index].locked)continue;const next=[...parts];next[1]=String(index);

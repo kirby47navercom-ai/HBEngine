@@ -32,6 +32,7 @@ export function validRuntimeSettings(value){return value&&(value.renderBackend==
   &&(value.displayGamma===undefined||Number.isFinite(value.displayGamma)&&value.displayGamma>=.5&&value.displayGamma<=2.5)&&(value.displayBrightness===undefined||Number.isFinite(value.displayBrightness)&&value.displayBrightness>=.5&&value.displayBrightness<=2);}
 export const validSurface = value => !!value && /^#[0-9a-f]{6}$/i.test(value.color)
   && ['roughness','metalness'].every(k=>Number.isFinite(value[k])&&value[k]>=0&&value[k]<=1)
+  && (value.emissive===undefined||/^#[0-9a-f]{6}$/i.test(value.emissive))
   && Number.isFinite(value.light)&&value.light>=0&&value.light<=10;
 export function validScene(value) {
   return value && value.version === 1 && Array.isArray(value.objects)

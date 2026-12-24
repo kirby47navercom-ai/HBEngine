@@ -85,7 +85,7 @@ function buildObject(object) {
     case 'plane': box(g,[1.5,.08,1.5],surfaceMaterial,[0,.04,0]); break;
     case 'character': mesh(g,new THREE.CapsuleGeometry(.35,1.1,8,16),surfaceMaterial,[0,.9,0]);break;
   }
-  if(g.children.length&&object.materialSurface&&validSurface(object.materialSurface)){const m=new THREE.MeshStandardMaterial({color:object.materialSurface.color,roughness:object.materialSurface.roughness,metalness:object.materialSurface.metalness});(g.userData.resources??=new Set()).add(m);g.traverse(child=>{if(child.isMesh)child.material=m;});}
+  if(g.children.length&&object.materialSurface&&validSurface(object.materialSurface)){const m=new THREE.MeshStandardMaterial({color:object.materialSurface.color,roughness:object.materialSurface.roughness,metalness:object.materialSurface.metalness,...(object.materialSurface.emissive?{emissive:object.materialSurface.emissive,emissiveIntensity:object.materialSurface.emissiveIntensity??1}:{})});(g.userData.resources??=new Set()).add(m);g.traverse(child=>{if(child.isMesh)child.material=m;});}
   g.traverse(child => child.userData.objectId = object.id);
   return g;
 }

@@ -1,6 +1,7 @@
 // Editor session commands made for AI clients (tools/hb-mcp.mjs): search nodes and components from the live registries,
 // write a blueprint graph or many scene objects in one undoable edit, compact readable views, project validation.
 // `access` is the part of the editor session they need; every write is prepared on a copy and applied once.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import {catalog,defaultInputValue,effectivePins,basePins,fieldsFor,graphContext,makeDefinition,makeNode,nodeTitle,splitPin,validBlueprint,validValue,variableTypes,defaultsFor} from '../prototype/blueprint-model.js';
 import {connectAutomatic,nodeBounds} from '../prototype/blueprint-connections.js';
@@ -12,6 +13,8 @@ import {blueprintClasses} from '../prototype/class-types.js';
 import {createBlueprintResolver} from '../prototype/blueprint-inheritance.js';
 import {defaultSurface,validScene} from '../prototype/model.js';
 import {assetKind,assetReferences} from './project-service.mjs';
+import {describeWidget,editWidget} from './mcp-widgets.mjs';
+import {synthesizeSound} from '../prototype/sound-synth.js';
 
 // Node settings that are not pins. `inputs` accepts them next to pin values so a caller needs one place only.
 const nodeSettings={
@@ -19,6 +22,7 @@ const nodeSettings={
   inputAction:{action:'inputaction asset path',valueType:'bool|float|vec2|vec3'},
   inputAxis:{key:'key or axis name'},customEvent:{eventName:'event name used by callers'},
   getVariable:{variable:'blueprint variable name'},setVariable:{variable:'blueprint variable name'},
+  interfaceCall:{function:'name declared in interfaces, the same as the function in the other blueprint'},dispatcherCall:{dispatcher:'name declared in dispatchers'},dispatcherBind:{dispatcher:'name declared in dispatchers'},dispatcherUnbind:{dispatcher:'name declared in dispatchers'},
   callFunction:{function:'blueprint function name'},callMacro:{function:'blueprint macro name'},
   tick:{tickInterval:'seconds between calls, 0 = every frame'},
   sequence:{outputs:'number of exec outputs: first, second, then2, then3 …'},
@@ -26,8 +30,26 @@ const nodeSettings={
 const variableNodes=[
   {key:'getVariable',title:'Get Variable',ko:'변수 가져오기',group:'변수',keywords:'variable read get',inputs:[],outputs:[{id:'value',type:'any'}],ai:'Reads a blueprint variable.'},
   {key:'setVariable',title:'Set Variable',ko:'변수 설정',group:'변수',keywords:'variable write set store',inputs:[{id:'exec',type:'exec'},{id:'value',type:'any'}],outputs:[{id:'then',type:'exec'}],ai:'Stores a value in a blueprint variable.'},
-  {key:'callFunction',title:'Call Function',ko:'함수 호출',group:'함수',keywords:'function call blueprint',inputs:[],outputs:[],ai:'Calls a function of this blueprint; pins are its declared inputs and outputs.'},
+  {key:'callFunction',title:'Call Function',ko:'함수 호출',group:'함수',keywords:'function call blueprint',inputs:[],outputs:[],ai:'Calls a function of this blueprint; pins are its declared inputs and outputs. For a function of another object use interfaceCall.'},
+  {key:'interfaceCall',title:'Call Function On Another Object',ko:'다른 오브젝트의 함수 호출',group:'통신',keywords:'message interface communicate blueprint actor event send',inputs:[{id:'exec',type:'exec'},{id:'target',type:'object'}],outputs:[{id:'then',type:'exec'}],ai:'Runs a function of the blueprint on target and waits for its outputs. Declare it once in this blueprint with interfaces:[{name,inputs,outputs}], exactly as the target blueprint declares it in functions.'},
+  {key:'dispatcherCall',title:'Call Event Dispatcher',ko:'이벤트 디스패처 호출',group:'통신',keywords:'broadcast signal notify event',inputs:[{id:'exec',type:'exec'},{id:'target',type:'object'}],outputs:[{id:'then',type:'exec'}],ai:'Tells every object bound to this dispatcher of target that something happened. Declare dispatchers:[{name,inputs}] in both blueprints.'},
+  {key:'dispatcherBind',title:'Bind Event Dispatcher',ko:'이벤트 디스패처 연결',group:'통신',keywords:'subscribe listen signal event',inputs:[{id:'exec',type:'exec'},{id:'target',type:'object'},{id:'event',type:'string'}],outputs:[{id:'then',type:'exec'}],ai:'From now on runs the customEvent named event of this blueprint whenever target calls the dispatcher.'},
+  {key:'dispatcherUnbind',title:'Unbind Event Dispatcher',ko:'이벤트 디스패처 해제',group:'통신',keywords:'unsubscribe signal event',inputs:[{id:'exec',type:'exec'},{id:'target',type:'object'},{id:'event',type:'string'}],outputs:[{id:'then',type:'exec'}],ai:'Stops the binding made with Bind Event Dispatcher.'},
 ];
+// What the built-in nodes most often used in whole games need to be told (feature modules carry their own ai text).
+const coreHints={
+  componentEnabled:'target is a component, not an object: connect getComponent.return to it.',
+  customEvent:'Runs when a screen button, timer, dispatcher or callEvent uses its eventName on the same object.',
+  timer:'After duration seconds runs the customEvent named event of this blueprint. Timers wait while the game is paused.',
+  gamePaused:'Stops physics, tick and timers. Screens and their button events keep working.',
+  statGet:'A number kept between runs of the game (best score). 0 until it is set.',statSet:'Keeps a number between runs of the game (best score). Write max(old, new) for a best score.',
+  gameStateWrite:'JSON text that survives loading another scene or reloading this one, but not closing the game.',
+  reloadScene:'Starts the current scene from the beginning; blueprint variables return to their defaults.',
+  setCheckpoint:'Where respawnActor puts a player back.',respawnActor:'Moves target to the last setCheckpoint position, or to where it started, and stops it.',
+  tagHas:'The usual way to ask "is this the player?": give the player object tags:["Player"] and connect beginOverlap.other to target.',
+};
+const shapeSizes={cube:'1 x 1 x 1 m',sphere:'1.2 m across',cylinder:'0.9 m across, 1.2 m high',cone:'1.2 m across, 1.2 m high',capsule:'0.7 m across, 1.5 m high',sprite:'SpriteRenderer width x height metres; starts with a solid BoxCollider2D, pass solid:false for decoration'};
+const aiOf=n=>n.ai||coreHints[n.key];
 const synonyms={move:['translate','setposition'],actor:['target'],show:['visible'],hide:['visible'],remove:['destroy'],delete:['destroy'],create:['spawn'],position:['location'],text:['string'],log:['print'],if:['branch'],compare:['greater','less','equal'],press:['input'],keyboard:['key'],sound:['audio'],collide:['overlap','hit'],loop:['for'],wait:['delay'],timer:['delay'],body:['rigidbody'],player:['character'],enemy:['character'],score:['variable']};
 const short=(value,limit=120)=>{const text=JSON.stringify(value)??'null';return text.length>limit?text.slice(0,limit)+'…':text;};
 const typeOf=pin=>pin.type+(pin.array?'[]':'');
@@ -42,9 +64,9 @@ export function rank(rows,query,text){
   const most=Math.max(0,...scored.map(r=>r.hits)),sorted=scored.sort((a,b)=>b.hits-a.hits||b.score-a.score||a.length-b.length).map(r=>r.row);
   sorted.best=scored.filter(r=>r.hits===most).length;return sorted;
 }
-const nodeText=n=>({strong:[n.key,n.title,n.ko].join('\n'),weak:[n.keywords,n.group,n.ai,...n.inputs.map(p=>p.id),...n.outputs.map(p=>p.id)].join(' ')});
+const nodeText=n=>({strong:[n.key,n.title,n.ko].join('\n'),weak:[n.keywords,n.group,aiOf(n),...n.inputs.map(p=>p.id),...n.outputs.map(p=>p.id)].join(' ')});
 const pinText=(node,pin)=>pin.id+':'+typeOf(pin)+(pin.type==='exec'||pin.default===undefined&&!own(node.defaults,pin.id)?'':'='+short(own(node.defaults,pin.id)?node.defaults[pin.id]:pin.default,60));
-const nodeRow=n=>({key:n.key,title:n.title,...(n.ko?{ko:n.ko}:{}),group:n.group,...(n.kind==='event'?{event:true}:{}),in:n.inputs.map(p=>pinText(n,p)),out:n.outputs.map(p=>pinText(n,p)),...(own(nodeSettings,n.key)?{settings:nodeSettings[n.key]}:{}),...(n.arrayType?{typed:'set valueType to the element type'}:{}),...(n.ai?{ai:n.ai}:{})});
+const nodeRow=n=>({key:n.key,title:n.title,...(n.ko?{ko:n.ko}:{}),group:n.group,...(n.kind==='event'?{event:true}:{}),in:n.inputs.map(p=>pinText(n,p)),out:n.outputs.map(p=>pinText(n,p)),...(own(nodeSettings,n.key)?{settings:nodeSettings[n.key]}:{}),...(n.arrayType?{typed:'set valueType to the element type'}:{}),...(aiOf(n)?{ai:aiOf(n)}:{})});
 const propertyRow=(key,p)=>({key,type:p.assetKind?'asset:'+p.assetKind:p.objectReference?'object id':p.type,default:JSON.stringify(p.default)?.length>120?short(p.default):p.default,label:p.label,...(p.min!==undefined?{min:p.min}:{}),...(p.max!==undefined?{max:p.max}:{}),...(p.choices?{choices:p.choices.map(c=>Array.isArray(c)?c[0]:c)}:{}),...(p.ai?{ai:p.ai}:{})});
 const searchable=()=>[...catalog.filter(n=>!n.internal),...variableNodes.filter(n=>!catalog.some(c=>c.key===n.key))];
 
@@ -56,7 +78,7 @@ export function discover({kind='node',query='',limit=12}={}){
     rows=Object.entries(componentDefinitions).map(([type,c])=>({type,...c}));text=c=>({strong:[c.type,c.label].join('\n'),weak:[c.group,c.ai,...Object.entries(c.properties).map(([k,p])=>k+' '+p.label)].join(' ')});
     const exact=rows.find(c=>c.type.toLowerCase()===String(query).trim().toLowerCase());if(exact){rows=[exact];query=exact.type;}
     render=(c,all)=>({type:c.type,label:c.label,group:c.group,...(c.ai?{ai:c.ai}:{}),properties:all.length<=2?Object.entries(c.properties).map(([key,p])=>propertyRow(key,p)):Object.keys(c.properties).join(', ')});
-  }else if(kind==='object'){rows=placementCatalog;text=p=>({strong:[p.key,p.label].join('\n'),weak:p.category});render=p=>({kind:p.key,label:p.label,group:p.category});}
+  }else if(kind==='object'){rows=placementCatalog;text=p=>({strong:[p.key,p.label].join('\n'),weak:p.category});render=p=>({kind:p.key,label:p.label,group:p.category,...(shapeSizes[p.key]?{size:shapeSizes[p.key]}:{})});}
   else if(kind==='asset'){rows=Object.keys(assetSuffix).map(key=>({key,...assetTypes[key]}));text=a=>({strong:[a.key,a.label||''].join('\n'),weak:a.group||''});render=a=>({kind:a.key,label:a.label,suffix:assetSuffix[a.key]});}
   else if(kind==='class'){rows=Object.entries(blueprintClasses).map(([key,c])=>({key,...c}));text=c=>({strong:[c.key,c.label,c.ko].join('\n'),weak:c.components.join(' ')});render=c=>({parent:c.key,ko:c.ko,base:c.base,components:c.components,placeable:c.placeable});}
   else throw Error('kind는 node, component, object, asset, class 중에서 고르세요.');
@@ -82,8 +104,8 @@ function findPin(graph,node,direction,name){
   const pins=effectivePins(node,direction,graph),lower=name.toLowerCase();
   return pins.find(p=>p.id===name)||(list=>list.length===1?list[0]:null)(pins.filter(p=>p.id.toLowerCase()===lower||String(p.label||'').toLowerCase()===lower));
 }
-function endpoint(graph,text,direction,where){
-  const at=text.indexOf('.'),id=(at<0?text:text.slice(0,at)).trim(),name=at<0?'':text.slice(at+1).trim(),node=graph.nodes.find(n=>n.id===id);
+function endpoint(graph,text,direction,where,eventNode){
+  const at=text.indexOf('.'),id=(at<0?text:text.slice(0,at)).trim(),name=at<0?'':text.slice(at+1).trim(),node=graph.nodes.find(n=>n.id===id)||direction==='out'&&eventNode?.(id);
   if(!node)throw Error(where+': "'+id+'" 노드가 없어요. 있는 노드: '+graph.nodes.map(n=>n.id).slice(0,40).join(', '));
   if(!name){const exec=effectivePins(node,direction,graph).find(p=>p.type==='exec');if(!exec)throw Error(where+': "'+id+'"에는 실행 '+(direction==='out'?'출력':'입력')+'이 없어요. 핀을 적으세요. '+(direction==='out'?'출력':'입력')+' 핀: '+pinList(node,direction,graph));return {node:id,pin:exec.id,type:'exec'};}
   let pin=findPin(graph,node,direction,name);
@@ -95,13 +117,18 @@ function endpoint(graph,text,direction,where){
   return {node:id,pin:pin.id,type:pin.type};
 }
 function findVariable(root,name){const v=root.variables.find(v=>v.id===name)||root.variables.find(v=>v.name===name);return v;}
+const symbolNodes=['interfaceCall','dispatcherCall','dispatcherBind','dispatcherUnbind'];
 function applySettings(root,graph,node,row,where){
   const inputs={...row.inputs},settings=nodeSettings[node.key]||{},options={...node.options};
-  for(const key of ['valueType','variable','function','outputs'])if(row[key]!==undefined&&!own(inputs,key))inputs[key]=row[key];
+  for(const key of ['valueType','variable','function','dispatcher','outputs'])if(row[key]!==undefined&&!own(inputs,key))inputs[key]=row[key];
   const take=key=>{const value=inputs[key];delete inputs[key];return value;};
   if(node.key==='getVariable'||node.key==='setVariable'){
     const name=own(inputs,'variable')?take('variable'):node.variableId,variable=findVariable(root,name);
     if(!variable)throw Error(where+': 변수 "'+(name??'')+'"가 없어요. inputs.variable에 이름을 적으세요. 있는 변수: '+(root.variables.map(v=>v.name+':'+v.type).join(', ')||'없음'));node.variableId=variable.id;
+  }
+  if(symbolNodes.includes(node.key)){
+    const kind=node.key==='interfaceCall'?'interfaces':'dispatchers',field=kind==='interfaces'?'function':'dispatcher',list=root[kind]||[],name=own(inputs,field)?take(field):node.symbolId,d=list.find(d=>d.id===name||d.name===name);
+    if(!d)throw Error(where+': "'+(name??'')+'"가 '+kind+'에 없어요. 이 블루프린트의 '+kind+':[{name:"'+(name||'AddScore')+'",inputs:["points:int"]}]로 먼저 선언하세요. 있는 이름: '+(list.map(d=>d.name).join(', ')||'없음'));node.symbolId=d.id;
   }
   if(node.key==='callFunction'||node.key==='callMacro'){
     const list=root[node.key==='callFunction'?'functions':'macros']||[],name=own(inputs,'function')?take('function'):node.definitionId,d=list.find(d=>d.id===name||d.name===name);
@@ -113,8 +140,8 @@ function applySettings(root,graph,node,row,where){
   for(const key of Object.keys(settings))if(own(inputs,key)){const value=take(key);if(key==='tickInterval'?!(Number.isFinite(value)&&value>=0):typeof value!=='string'||!value)throw Error(where+': '+key+' 값을 확인하세요. '+settings[key]);options[key]=value;}
   if(Object.keys(options).length)node.options=options;
   if(node.key==='input'&&!node.options?.key)throw Error(where+': 어떤 키인지 inputs.key에 적으세요. 예: "Space"');
-  for(const [name,value] of Object.entries(inputs)){
-    const pin=findPin(graph,node,'in',name);
+  const taken=new Map();for(const [name,value] of Object.entries(inputs)){
+    const pin=findPin(graph,node,'in',name);if(pin&&taken.has(pin.id))throw Error(where+' ('+node.key+'): "'+taken.get(pin.id)+'"과 "'+name+'"은 같은 입력 '+pin.id+'이에요. 하나만 적으세요.');taken.set(pin?.id,name);
     if(!pin||pin.type==='exec')throw Error(where+' ('+node.key+'): 입력 "'+name+'"이 없어요. 넣을 수 있는 입력: '+([...effectivePins(node,'in',graph).filter(p=>p.type!=='exec').map(p=>p.id+':'+typeOf(p)),...Object.keys(settings)].join(', ')||'없음'));
     checkValue(where+'.'+pin.id,pin,value);(node.inputValues??={})[pin.id]=structuredClone(value);
   }
@@ -149,26 +176,39 @@ function declareVariables(root,rows,warnings){
     if(old)root.variables[root.variables.indexOf(old)]=next;else root.variables.push(next);
   }
 }
+const parsePorts=where=>(list,label)=>(list||[]).map(text=>{const [id,type='']=String(text).split(':').map(s=>s.trim()),array=type.endsWith('[]'),base=type.replace('[]','');if(!safeId.test(id)||!own(variableTypes,base)||base==='record')throw Error(where+' '+label+': "'+text+'"를 "이름:자료형"으로 적으세요. 자료형: '+Object.keys(variableTypes).filter(t=>t!=='record').join(', '));return {id,label:id,type:base,array};});
+// Signatures of functions on other objects (interfaces) and of events others can listen to (dispatchers).
+function declareSymbols(root,kind,rows){
+  if(!Array.isArray(rows))throw Error(kind+'는 [{name,inputs:["points:int"]}] 목록이에요.');
+  for(const row of rows){const where=kind+' "'+row?.name+'"',ports=parsePorts(where);if(typeof row?.name!=='string'||!row.name.trim()||row.name.length>80)throw Error(where+': name을 1~80자로 적으세요.');if(kind==='dispatchers'&&row.outputs?.length)throw Error(where+': 디스패처에는 outputs가 없어요.');
+    const list=root[kind]??=[],old=list.find(d=>d.name===row.name),next={id:old?.id||kind.slice(0,-1)+'_'+crypto.randomUUID().replaceAll('-',''),name:row.name,inputs:ports(row.inputs,'inputs'),outputs:ports(row.outputs,'outputs')};if(old)list[list.indexOf(old)]=next;else list.push(next);}
+}
 function declareFunctions(root,rows){
   if(!Array.isArray(rows))throw Error('functions는 [{name,inputs:["a:float"],outputs:["sum:float"]}] 목록이에요.');
   for(const row of rows){
-    const where='함수 "'+row?.name+'"',ports=(list,label)=>(list||[]).map(text=>{const [id,type='']=String(text).split(':').map(s=>s.trim()),array=type.endsWith('[]'),base=type.replace('[]','');if(!safeId.test(id)||!own(variableTypes,base)||base==='record')throw Error(where+' '+label+': "'+text+'"를 "이름:자료형"으로 적으세요. 자료형: '+Object.keys(variableTypes).filter(t=>t!=='record').join(', '));return {id,label:id,type:base,array};});
-    if([...(root.functions||[]),...(root.macros||[])].some(d=>d.name===row?.name))throw Error(where+'가 이미 있어요. view에 이름을 적어 고치세요.');
+    const where='함수 "'+row?.name+'"',ports=parsePorts(where);
+    if([...(root.functions||[]),...(root.macros||[])].some(d=>d.name===row?.name)){if(row.nodes||row.connections)continue;throw Error(where+'가 이미 있어요. nodes와 connections를 함께 적어 고치세요.');}
     const made=makeDefinition(root,'function',row?.name);if(!made.ok)throw Error(where+': '+made.reason);
     const d=made.definition,[entry,exit]=d.graph.nodes;d.inputs.push(...ports(row.inputs,'inputs'));d.outputs.push(...ports(row.outputs,'outputs'));entry.id='entry';exit.id='return';d.graph.edges=[{from:{node:'entry',pin:'exec'},to:{node:'return',pin:'then'}}];
   }
 }
 const viewId=(root,view)=>{if(view===undefined||view==='event')return 'event';if(view==='construction'&&root.construction)return view;const d=[...(root.functions||[]),...(root.macros||[])].find(d=>d.id===view||d.name===view);if(!d)throw Error('그래프 "'+view+'"가 없어요. 있는 그래프: '+['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)].join(', '));return d.id;};
-export function editBlueprint(root,{view,variables,functions,components,nodes=[],connections=[],disconnect=[],remove=[]}={}){
+export function editBlueprint(root,{view,variables,functions,interfaces,dispatchers,components,nodes=[],connections=[],disconnect=[],remove=[]}={}){
   const warnings=[],inserted=[],replaced=[];
   for(const [name,list] of Object.entries({nodes,connections,disconnect,remove}))if(!Array.isArray(list)||list.length>1000)throw Error(name+'는 1000개 이하 목록이에요.');
   if(variables!==undefined)declareVariables(root,variables,warnings);
   if(functions!==undefined)declareFunctions(root,functions);
+  if(interfaces!==undefined)declareSymbols(root,'interfaces',interfaces);
+  if(dispatchers!==undefined)declareSymbols(root,'dispatchers',dispatchers);
+  // A function can be written with its body in the same call; all names exist by now, so bodies may call each other.
+  for(const row of functions||[])if(row.nodes||row.connections){try{warnings.push(...editBlueprint(root,{view:row.name,nodes:row.nodes,connections:row.connections}).warnings||[]);}catch(error){throw Error('함수 "'+row.name+'": '+error.message);}}
   if(components!==undefined)applyComponents(root,components,'블루프린트');
   const id=viewId(root,view),graph=graphContext(root,id);
   for(const node of remove){if(!graph.nodes.some(n=>n.id===node))throw Error('지울 노드 "'+node+'"가 없어요. 있는 노드: '+graph.nodes.map(n=>n.id).slice(0,40).join(', '));}
   if(remove.length){const gone=new Set(remove);graph.nodes=graph.nodes.filter(n=>!gone.has(n.id));graph.edges=graph.edges.filter(e=>!gone.has(e.from.node)&&!gone.has(e.to.node));if(graph.comments?.length)graph.comments=graph.comments.map(c=>({...c,nodeIds:c.nodeIds.filter(n=>!gone.has(n))}));if(root.watches)root.watches=root.watches.filter(w=>w.view!==id||!gone.has(w.node));}
   const fresh=[],seen=new Set();
+  // Event nodes need no declaration: writing "beginOverlap -> hit" is enough.
+  const eventNode=key=>{if(id!=='event'||!catalog.some(n=>n.key===key&&n.kind==='event'&&!n.internal&&(key==='tick'||!own(nodeSettings,key))))return null;const node={...makeNode(key),id:key};graph.nodes.push(node);fresh.push(key);return node;};
   for(const row of nodes){
     const where='노드 "'+row?.id+'"';if(typeof row?.id!=='string'||!safeId.test(row.id))throw Error(where+': id는 영문·숫자·_·- 로 1~100자예요.');
     if(seen.has(row.id))throw Error(where+': 같은 id를 두 번 썼어요.');seen.add(row.id);
@@ -180,16 +220,18 @@ export function editBlueprint(root,{view,variables,functions,components,nodes=[]
   }
   const parse=text=>{const parts=String(text).split('->').map(s=>s.trim());if(parts.length!==2||parts.some(p=>!p))throw Error('연결 "'+text+'": "노드.핀 -> 노드.핀" 형식으로 적으세요.');return parts;};
   for(const text of disconnect){const [a,b]=parse(text),before=graph.edges.length,same=(end,name)=>end.node+'.'+end.pin===name;graph.edges=graph.edges.filter(e=>!(same(e.from,a)&&same(e.to,b)));if(graph.edges.length===before)throw Error('끊을 연결 "'+text+'"이 없어요. 있는 연결: '+graph.edges.slice(0,40).map(edgeText).join(', '));}
+  // "a -> b -> c" chains nodes in execution order.
+  const pairs=connections.flatMap(text=>{const parts=String(text).split('->').map(s=>s.trim());if(parts.length<3)return [text];const middle=parts.slice(1,-1).find(p=>p.includes('.'));if(middle)throw Error('연결 "'+text+'": 여러 노드를 이어 쓸 때 가운데에는 핀 없이 노드 이름만 적으세요("'+middle+'").');return parts.slice(1).map((p,i)=>parts[i]+' -> '+p);});
   const mine=new Set();
-  for(const text of connections){
-    const where='연결 "'+text+'"',[a,b]=parse(text),from=endpoint(graph,a,'out',where),to=endpoint(graph,b,'in',where),outKey='o:'+from.node+'.'+from.pin,inKey='i:'+to.node+'.'+to.pin;
+  for(const text of pairs){
+    const where='연결 "'+text+'"',[a,b]=parse(text),from=endpoint(graph,a,'out',where,eventNode),to=endpoint(graph,b,'in',where),outKey='o:'+from.node+'.'+from.pin,inKey='i:'+to.node+'.'+to.pin;
     if(from.type==='exec'&&mine.has(outKey))throw Error(where+': 실행 출력 하나는 한 곳에만 이어져요. sequence 노드로 나누거나 차례로 이으세요.');
     if(to.type!=='exec'&&mine.has(inKey))throw Error(where+': 입력 "'+to.node+'.'+to.pin+'"에 이미 다른 값을 이었어요.');
     const old=graph.edges.filter(e=>(from.type==='exec'&&e.from.node===from.node&&e.from.pin===from.pin||to.type!=='exec'&&e.to.node===to.node&&e.to.pin===to.pin)&&!(e.from.node===from.node&&e.from.pin===from.pin&&e.to.node===to.node&&e.to.pin===to.pin));
     const result=connectAutomatic(graph,{node:from.node,pin:from.pin},{node:to.node,pin:to.pin});
     if(!result.ok)throw Error(where+': '+result.reason+' (출력 '+pinList(graph.nodes.find(n=>n.id===from.node),'out',graph)+' / 입력 '+pinList(graph.nodes.find(n=>n.id===to.node),'in',graph)+')');
     if(result.node){fresh.push(result.node.id);inserted.push(result.node.key+' for '+text);}
-    if(mine.size<100000)mine.add(outKey).add(inKey);replaced.push(...old.filter(e=>!graph.edges.some(x=>edgeText(x)===edgeText(e))).map(edgeText));
+    if(mine.size<100000)mine.add(outKey).add(inKey);replaced.push(...old.filter(e=>edgeText(e)!=='entry.exec -> return.then'&&!graph.edges.some(x=>edgeText(x)===edgeText(e))).map(edgeText));
   }
   layoutNodes(graph,fresh);
   if(!validBlueprint(root))throw Error('블루프린트 규칙에 맞지 않아요. 노드 설정(valueType, options)과 이름 길이를 확인하세요.');
@@ -200,14 +242,14 @@ const edgeText=e=>e.from.node+'.'+e.from.pin+' -> '+e.to.node+'.'+e.to.pin;
 // A node with exec input that nothing runs is the most common wiring mistake.
 export function graphWarnings(graph){
   const rows=[],isEvent=n=>effectivePins(n,'in',graph).every(p=>p.type!=='exec');
-  for(const n of graph.nodes){const inputs=effectivePins(n,'in',graph),exec=inputs.filter(p=>p.type==='exec');if(exec.length&&!graph.edges.some(e=>e.to.node===n.id&&exec.some(p=>p.id===e.to.pin)))rows.push({node:n.id,message:'노드 "'+n.id+'" ('+n.key+')에 실행 연결이 없어 실행되지 않아요.'});}
+  for(const n of graph.nodes){const inputs=effectivePins(n,'in',graph),exec=inputs.filter(p=>p.type==='exec');if(exec.length&&!graph.edges.some(e=>e.to.node===n.id&&exec.some(p=>p.id===e.to.pin))&&!(n.key==='functionOutput'&&inputs.length===1))rows.push({node:n.id,message:'노드 "'+n.id+'" ('+n.key+')에 실행 연결이 없어 실행되지 않아요.'});}
   if(graph.nodes.length&&!graph.nodes.some(isEvent))rows.push({node:'',message:'이벤트 노드가 없어 아무것도 실행되지 않아요. beginPlay, tick, input 중 하나로 시작하세요.'});
   return rows;
 }
 export function describeBlueprint(root,view){
   const id=viewId(root,view),graph=graphContext(root,id);
   const nodes=graph.nodes.map(n=>{const linked=new Set(graph.edges.filter(e=>e.to.node===n.id).map(e=>e.to.pin)),values=Object.fromEntries(basePins(n,'in',graph).filter(p=>p.type!=='exec'&&!linked.has(p.id)&&!(n.splitPins||[]).includes('in:'+p.id)).map(p=>[p.id,defaultInputValue(n,p)])),variable=n.variableId&&root.variables.find(v=>v.id===n.variableId)?.name;
-    return {id:n.id,key:n.key,title:nodeTitle(n,graph),...(variable?{variable}:{}),...(n.options?n.options:{}),...(n.valueType?{valueType:n.valueType}:{}),...(Object.keys(values).length?{inputs:values}:{}),...(n.enabled===false?{enabled:false}:{})};});
+    return {id:n.id,key:n.key,title:nodeTitle(n,graph),...(variable?{variable}:{}),...(symbol=>symbol?{[n.key==='interfaceCall'?'function':'dispatcher']:symbol}:{})([...(root.interfaces||[]),...(root.dispatchers||[])].find(d=>d.id===n.symbolId)?.name),...(n.options?n.options:{}),...(n.valueType?{valueType:n.valueType}:{}),...(Object.keys(values).length?{inputs:values}:{}),...(n.enabled===false?{enabled:false}:{})};});
   return {view:id==='event'?'event':view,parentClass:root.settings?.parentClass,graphs:['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)],
     variables:root.variables.map(v=>v.name+':'+v.type+(v.container==='array'?'[]':'')+'='+short(v.value,60)),components:root.components.map(c=>c.type),nodes,connections:graph.edges.map(edgeText),...(rows=>rows.length?{warnings:rows.map(r=>r.message)}:{})(graphWarnings(graph))};
 }
@@ -238,7 +280,8 @@ export function findObject(objects,ref){
   if(named.length)throw Error('이름이 "'+ref+'"인 오브젝트가 '+named.length+'개예요. id로 고르세요: '+named.slice(0,10).map(o=>o.id).join(', '));
   throw Error('오브젝트 "'+ref+'"가 없어요. 있는 오브젝트: '+objects.slice(0,40).map(o=>o.name===o.id?o.id:o.name+' ('+o.id+')').join(', '));
 }
-const objectKeys=['id','name','kind','asset','parent','position','rotation','scale','visible','tags','blueprint','material','color','components','removeComponents'];
+const objectKeys=['id','name','kind','asset','parent','position','rotation','scale','visible','tags','blueprint','material','color','glow','solid','components','removeComponents'];
+const isCollider=c=>/Collider(2D)?$/.test(c.type);
 async function applyObject(scene,object,row,where,access,doc){
   for(const key of ['position','rotation','scale'])if(row[key]!==undefined){const value=key==='scale'&&Number.isFinite(row[key])?[row[key],row[key],row[key]]:row[key];if(!Array.isArray(value)||value.length!==3||!value.every(Number.isFinite))throw Error(where+'.'+key+': [x,y,z] 숫자 세 개로 적으세요.');object[key]=[...value];}
   if(row.name!==undefined){if(typeof row.name!=='string'||!row.name.trim()||row.name.length>200)throw Error(where+'.name을 1~200자로 적으세요.');object.name=row.name.trim();}
@@ -250,8 +293,9 @@ async function applyObject(scene,object,row,where,access,doc){
     else{const data=await access.readAsset(row.blueprint,'blueprint',where+'.blueprint');object.blueprint=data.name;object.blueprintAsset=row.blueprint;}
   }
   if(row.material){await access.readAsset(row.material,['material','materialinstance'],where+'.material');await access.placeAsset(scene,doc,row.material,object,[0,0,0]);}
-  if(row.color!==undefined){if(!/^#[0-9a-f]{6}$/i.test(row.color))throw Error(where+'.color는 "#rrggbb"예요.');object.materialSurface={...defaultSurface,...object.materialSurface,color:row.color};}
+  for(const [key,field] of [['color','color'],['glow','emissive']])if(row[key]!==undefined){if(!/^#[0-9a-f]{6}$/i.test(row[key]))throw Error(where+'.'+key+'는 "#rrggbb"예요.');object.materialSurface={...defaultSurface,...object.materialSurface,[field]:row[key]};}
   if(row.removeComponents!==undefined)for(const name of [].concat(row.removeComponents)){const list=objectComponents(object),component=list.find(c=>c.id===name)||list.find(c=>c.type===name);if(!component||component.type==='Transform')throw Error(where+'.removeComponents: "'+name+'"를 제거할 수 없어요. 있는 컴포넌트: '+list.map(c=>c.type).join(', '));object.components=list.filter(c=>c!==component);}
+  if(row.solid!==undefined){if(row.solid!==false)throw Error(where+'.solid: 통과할 수 있는 장식일 때만 false로 적으세요. 부딪히게 하려면 components에 BoxCollider나 BoxCollider2D를 적으세요.');object.components=objectComponents(object).filter(c=>!isCollider(c));}
   if(row.components!==undefined)applyComponents(object,row.components,where);
 }
 export async function editScene(scene,{add=[],modify=[],remove=[]},access,doc){
@@ -267,7 +311,7 @@ export async function editScene(scene,{add=[],modify=[],remove=[]},access,doc){
     let object;
     if(row.asset){const id=await access.placeAsset(scene,doc,row.asset,null,row.position||[0,0,0]);object=scene.objects.find(o=>o.id===id);if(row.id&&!object.prefabLink){object.id=row.id;for(const o of scene.objects)if(o.parent===id)o.parent=row.id;}else if(row.id)throw Error(where+': 프리팹에는 id를 정할 수 없어요. name을 쓰세요.');}
     else{if(!placementCatalog.some(p=>p.key===row.kind))throw Error(where+': kind "'+row.kind+'"가 없어요. 비슷한 종류: '+suggest(placementCatalog,row.kind,p=>({strong:p.key+'\n'+p.label,weak:p.category}),p=>p.key));object=createPlacedObject(row.kind,{position:[0,0,0],...(row.id?{id:row.id}:{})});scene.objects.push(object);}
-    pending.push([object,row,where]);added.push(object);
+    if(row.id&&row.name===undefined)object.name=row.id;pending.push([object,row,where]);added.push(object);
   }
   for(const [object,row,where] of pending){const {position,...rest}=row;await applyObject(scene,object,row.asset&&object.prefabLink?rest:{...rest,...(position?{position}:{})},where,access,doc);}
   for(const [index,row] of modify.entries()){
@@ -275,7 +319,9 @@ export async function editScene(scene,{add=[],modify=[],remove=[]},access,doc){
     const object=findObject(scene.objects,row.object);if(object.locked)throw Error(where+': 잠긴 오브젝트예요. 편집기에서 잠금을 푸세요.');await applyObject(scene,object,row,where,access,doc);changed.push(object);
   }
   if(doc.kind==='scene'&&!validScene(scene))throw Error('장면 규칙에 맞지 않아요. 위치는 ±1000000, 크기 축은 0이 아닌 ±10000, 이름은 200자까지예요.');
-  return {added:added.map(o=>({id:o.id,name:o.name,components:o.components?.map(c=>c.type)})),modified:changed.map(o=>o.name),removed,objects:scene.objects.length};
+  // Shapes and sprites come with a collider; say so, or scenery silently blocks the player.
+  const solid=pending.filter(([o,row])=>row.solid===undefined&&!row.asset&&!Object.keys(row.components||{}).some(type=>isCollider({type}))&&objectComponents(o).some(c=>isCollider(c)&&!c.properties?.trigger)).map(([o])=>o.name);
+  return {added:added.map(o=>o.name===o.id?o.id:{id:o.id,name:o.name}),...(solid.length?{solidByDefault:solid.slice(0,8).join(', ')+(solid.length>8?' and '+(solid.length-8)+' more':'')+'. These block the player; pass solid:false for decoration.'}:{}),modified:changed.map(o=>o.name),removed,objects:scene.objects.length};
 }
 export function describeScene(scene,{objects,query}={}){
   const brief=o=>({id:o.id,...(o.name!==o.id?{name:o.name}:{}),kind:o.kind,...(o.parent?{parent:o.parent}:{}),position:o.position,...(o.rotation.some(Boolean)?{rotation:o.rotation}:{}),...(o.scale.some(v=>v!==1)?{scale:o.scale}:{}),...(o.visible===false?{visible:false}:{}),...(o.blueprintAsset?{blueprint:o.blueprintAsset}:{}),...(o.tags?.length?{tags:o.tags}:{}),components:(o.components||[]).map(c=>c.type).filter(t=>t!=='Transform')});
@@ -286,10 +332,16 @@ export function describeScene(scene,{objects,query}={}){
 
 // ---- session commands ----
 export function authoringMethods(access){
-  const {project,record,documents,load,change,response,editGraph,placeAsset}=access;
+  const {project,record,documents,load,change,editGraph,placeAsset}=access;
   const read=async file=>documents().get(file)?.data??JSON.parse((await access.text(file)).replace(/^\uFEFF/,''));
   const readAsset=async(file,kinds,where)=>{if(typeof file!=='string'||![].concat(kinds).includes(assetKind(file)))throw Error(where+': '+[].concat(kinds).join('/')+' 에셋 경로를 적으세요. 받은 값: '+short(file));try{return await read(file);}catch{throw Error(where+': 파일이 없어요: '+file);}};
   const helpers={readAsset,placeAsset};
+  // A new file from bytes or text; an existing one is never replaced here.
+  const newFile=async(file,extensions,bytes)=>{
+    if(typeof file!=='string'||!/^(Assets|Source)\/./.test(file)||!extensions.test(file))throw Error('새 파일 경로는 Assets/ 또는 Source/로 시작하고 '+extensions.source.replace(/[\\$()]|\?:/g,'').replaceAll('|',', ')+' 중 하나로 끝나야 해요. 받은 값: '+short(file));
+    if(await project().read(file).then(()=>true,()=>false))throw Error('이미 있는 파일이에요: '+file);
+    await project().mkdir(path.posix.dirname(file));return project().import(path.posix.dirname(file),path.posix.basename(file),bytes);
+  };
   const target=async(file,kind,create)=>{
     if(typeof file!=='string'||!file.startsWith('Assets/'))throw Error('path는 Assets/로 시작하는 프로젝트 경로예요. 예: Assets/'+(kind==='scene'?'Scenes/Level1':'Blueprints/BP_Player')+assetSuffix[kind]);
     if(!file.endsWith(assetSuffix[kind])){if(/\.[a-z]+(\.json)?$/i.test(file))throw Error('이 경로는 '+kind+' 에셋이 아니에요: '+file);file+=assetSuffix[kind];}
@@ -298,7 +350,7 @@ export function authoringMethods(access){
     if(create)return {file,exists,folder:path.posix.dirname(file),name:path.posix.basename(file).slice(0,-assetSuffix[kind].length)};
     const near=(await project().files()).map(f=>f.path).filter(p=>assetKind(p)===kind).slice(0,20);throw Error('파일이 없어요: '+file+'. 새로 만들려면 create:true를 넣으세요. 있는 '+kind+': '+(near.join(', ')||'없음'));
   };
-  const summary=async doc=>{const r=await response(doc);return {path:doc.path,revision:r.revision,dirty:doc.dirty,undoSteps:doc.history.length};};
+  const summary=doc=>({path:doc.path,undoSteps:doc.history.length});
   const makeFile=async(t,kind,parent)=>{await project().mkdir(t.folder).catch(()=>{});return (await project().create(t.folder,kind,t.name,parent)).path;};
   return {
     'ai.discover':discover,
@@ -311,16 +363,26 @@ export function authoringMethods(access){
         if(!own(blueprintClasses,parent)&&!String(parent).endsWith(assetSuffix.blueprint))throw Error('parent는 '+Object.keys(blueprintClasses).join(', ')+' 또는 블루프린트 경로예요.');
         const starter=root=>{const used=new Set([...(edit.nodes||[]).map(n=>n?.id),...(edit.connections||[]).flatMap(c=>String(c).split('->').map(s=>s.trim().split('.')[0]))]);root.nodes=root.nodes.filter(n=>used.has(n.id));return root;};
         editBlueprint(starter(createAsset('blueprint',t.name,parent)),edit); // refuse a bad graph before any file exists
-        const doc=await load(await makeFile(t,'blueprint',parent)),result=await editGraph(doc,root=>editBlueprint(starter(root),edit));return {created:true,...await summary(doc),...result};
+        const doc=await load(await makeFile(t,'blueprint',parent)),result=await editGraph(doc,root=>editBlueprint(starter(root),edit));return {created:true,...summary(doc),...result};
       }
-      const doc=await load(t.file),result=await editGraph(doc,root=>editBlueprint(root,edit));return {...await summary(doc),...result};
+      const doc=await load(t.file),result=await editGraph(doc,root=>editBlueprint(root,edit));return {...summary(doc),...result};
     },
     'ai.sceneRead':async({path:file,...options})=>{const prefab=String(file).endsWith(assetSuffix.prefab),t=await target(file??record().manifest.startupScene,prefab?'prefab':'scene'),doc=await load(t.file);return {path:doc.path,...describeScene(doc.data,options)};},
     'ai.sceneWrite':async({path:file,create=false,...edit})=>{
       const prefab=String(file).endsWith(assetSuffix.prefab),t=await target(file??record().manifest.startupScene,prefab?'prefab':'scene',create);
       if(!t.exists)await editScene(createAsset('scene',t.name),edit,helpers,{kind:'scene',path:t.file});
       const doc=await load(t.exists?t.file:await makeFile(t,'scene')),next=structuredClone(doc.data),result=await editScene(next,edit,helpers,doc);change(doc,next);
-      return {...(t.exists?{}:{created:true}),...await summary(doc),...result};
+      return {...(t.exists?{}:{created:true}),...summary(doc),...result};
+    },
+    'ai.widgetRead':async({path:file})=>{const t=await target(file,'widget'),doc=await load(t.file);return {path:doc.path,...describeWidget(doc.data)};},
+    'ai.widgetWrite':async({path:file,create=false,...edit})=>{
+      const t=await target(file,'widget',create);if(!t.exists)editWidget({...createAsset('widget',t.name),scaleMode:'scale'},edit);
+      const doc=await load(t.exists?t.file:await makeFile(t,'widget')),next=structuredClone(doc.data);if(!t.exists)next.scaleMode='scale';const result=editWidget(next,edit);change(doc,next);return {...(t.exists?{}:{created:true}),...summary(doc),...result};
+    },
+    'ai.fileCreate':async({path:file,text})=>{if(typeof text!=='string')throw Error('text에 파일 내용을 적으세요.');await newFile(file,/\.(?:svg|h|hpp|cpp|hlsl|csv|txt|md)$/i,Buffer.from(text));return {path:file,created:true};},
+    'ai.soundWrite':async({path:file,sound})=>{
+      const {bytes,seconds}=synthesizeSound(sound);if(!/\.wav$/i.test(String(file)))throw Error('path는 Assets/Audio/Jump.wav처럼 .wav로 끝나는 경로예요.');
+      const exists=typeof file==='string'&&await project().read(file).then(r=>r.file,()=>null);if(exists)await fs.writeFile(exists,bytes);else await newFile(file,/\.wav$/i,Buffer.from(bytes));return {path:file,seconds:Math.round(seconds*100)/100,...(exists?{replaced:true}:{created:true})};
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;
