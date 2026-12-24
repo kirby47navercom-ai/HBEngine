@@ -17,7 +17,7 @@ export class MovementComponents {
       if(rotating){o.rotation=o.rotation.map((v,i)=>wrap(v+(Number(rotating.rotationRate[i])||0)*dt));update?.(o);}
       const projectile=props(o,'ProjectileMovement');
       if(projectile)await this.projectile(o,objects,projectile,dt,trace,update);
-      const health=props(o,'Health');if(health)regenerate(o,health,dt,time);
+      const health=props(o,'Health');if(health&&!o.netFollows)regenerate(o,health,dt,time);
       const arm=props(o,'SpringArm');
       if(arm)await this.arm(o,objects,arm,dt,trace,update);
     }

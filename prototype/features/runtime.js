@@ -19,6 +19,7 @@ import {runtime as softBody} from './soft-body-runtime.js';
 import {runtime as destruction} from './destruction-runtime.js';
 import {runtime as controlRig} from './control-rig-runtime.js';
 import {runtime as worldPartition} from './world-partition-runtime.js';
+import {runtime as multiplayer} from './multiplayer-runtime.js';
 import {runtime as proceduralPlacement} from './procedural-placement-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
@@ -43,6 +44,7 @@ export const runtimes=[
   water,
   wind,
   worldPartition,
+  multiplayer, // last: it reads and smooths what all others wrote this frame
 ];
 let pluginRuntimes=[];
 export function setPluginRuntimes(list){pluginRuntimes=list;}

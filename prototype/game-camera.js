@@ -40,7 +40,7 @@ function prepareCamera(selected,size,current){
 export function selectGameCamera(objects,size,override,current,{single=false,players=null}={}){
   // players: split screen views [{id: camera object, region}], drawn first; other screen output cameras (minimap, HUD) follow.
   if(players)override=null;const entries=[];let selected;
-  for(const object of candidatesOf(objects)){
+  for(const object of candidatesOf(objects)){if(object.netRemote)continue;
     if(object.visible===false)continue;const authored=object.components?enabledComponent(object,'Camera'):null;if(object.components&&!authored)continue;
     // With an override, an authored camera that is neither the override nor a screen output takes no part: no group lookup.
     if(override&&object.id!==override&&authored&&!authored.screenOutput)continue;

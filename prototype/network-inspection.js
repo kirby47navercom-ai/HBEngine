@@ -12,3 +12,5 @@ export function inspectNetworkWorld(world,{kind='replicas',offset=0,limit=32,que
  }
  return {kind,offset,limit,query,count:needle?count:source.size,items,readOnly:true,status:world.status,generation:world.generation,authority:world.authority,peer:world.peer,counts:{replicas:world.replicas.size,remote:world.remote.size,removals:world.removals.size,failures:world.failedSpawns.size,replacements:world.replacements?.size||0,replacing:world.replacing?.size||0}};
 }
+// One line for Show Stats.
+export const networkLine=s=>'\nNET '+(s.world?.rttMs??0)+' ms  ↑'+(s.sentPerSecond/1000).toFixed(1)+' ↓'+(s.receivedPerSecond/1000).toFixed(1)+' KB/s  '+s.players+'P'+(s.world?.corrections?'  fix '+s.world.corrections.count+' / '+s.world.corrections.largest.toFixed(2)+' m':'');

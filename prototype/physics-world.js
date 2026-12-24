@@ -1,3 +1,4 @@
+import {characterVelocity} from './character-velocity.js';
 import {objectRevision,touchComponents,objectMapOf,objectsWhere,touchTransform,revisionTrust,revisionConfig,revisionSnapshot,sameRevision,reportRevisionMismatch,subscribeObjectChanges,unsubscribeObjectChanges,listVersion,watchObjectList} from './object-revision.js';
 import {JointRuntimeRecords} from './joint-runtime-records.js';
 import {validActorScale} from './transform-scale.js';
@@ -81,8 +82,9 @@ export function createRigidPhysics(objects,options={}){
     const type=dim===2?'Rigidbody2D':'Rigidbody',movement=enabledComponent(o,dim===2?'CharacterMovement2D':'CharacterMovement');
     const rb=enabledComponent(o,type),other=enabledComponent(o,dim===2?'Rigidbody':'Rigidbody2D');
     if(rb&&other)throw Error(o.name+': 한 오브젝트에는 한 차원의 Rigidbody만 사용할 수 있어요.');
-    if(rb)return {...rb,movement};
-    return movement?{...componentDefaultValues(type),movement}:null;
+    // netProxy: moved by the network (network-world.js), so forces and gravity must not pull it away.
+    if(rb)return o.netProxy?{...rb,movement,bodyType:'kinematic',isKinematic:true}:{...rb,movement};
+    return movement?{...componentDefaultValues(type),movement,...(o.netProxy?{bodyType:'kinematic',isKinematic:true}:{})}:null;
   };
   const typeOf=p=>options.queryOnly||!p?'static':p.isKinematic?'kinematic':p.bodyType||'dynamic';
   const record=(o,dim)=>spaces.get(dim)?.bodies.get(o.id);
@@ -392,16 +394,20 @@ export function createRigidPhysics(objects,options={}){
     const now=sceneWorldPosition(ground,objects),old=rides.get(o),same=old?.ground===ground,moved=same?now.map((v,i)=>(v-old.position[i])/step):[0,0,0],velocity=Math.hypot(...moved)>50?[0,0,0]:moved,before=same?old.velocity:[0,0,0];
     rides.set(o,{ground,position:now,velocity});return {velocity,before};
   }
+  // Commands of network characters (object id -> {direction,jump}) replace local input for the next fixed steps.
+  const commands=new Map();
+  const characterSpeed=(o,move)=>o.swimming?Math.min(o.navigationControl?.speed??Infinity,o.swimming.speed):o.crouched&&move.crouchSpeed!==undefined?Math.min(o.navigationControl?.speed??Infinity,move.crouchSpeed):o.navigationControl?.speed??move.speed;
+  const characterAxes=(o,r,top)=>top||o.navigationControl&&r?.dim===2?[0,1]:r?.dim===2?[0]:[0,2];
+  const mover=o=>enabledComponent(o,'TopDownMovement2D')||enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement')||enabledComponent(o,'PawnMovement');
   function movement(step){
     let changedPose=characterRequests();if(changedPose)sync();changedPose=rootMotionStep(step);
     // Movement owners come from the sync that runs right before movement (objects without these components never move here).
     for(const o of movementObjects){if(o.poolActive===false||rootDriven.has(o))continue;const move=enabledComponent(o,'TopDownMovement2D')||enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement')||enabledComponent(o,'PawnMovement');if(!move)continue;
       const r=record(o,2)?.p?record(o,2):record(o,3),top=!!enabledComponent(o,'TopDownMovement2D'),controller=objectMapOf(objects).get(state.gameplay?.controller),control=controller&&enabledComponent(controller,'PlayerController'),allow=!control||control.inputEnabled,controlled=state.gameplay?.pawn===o.id||move.autoPossess;
-      const stick=key=>{const v=keys.get(key)||0;return Math.abs(v)<.2?0:v;},keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0)+stick('gamepad_leftx'),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0)+stick('gamepad_lefty'):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)-stick('gamepad_lefty')]:[0,0,0],direction=o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),length=Math.hypot(...direction),maxSpeed=o.swimming?Math.min(o.navigationControl?.speed??Infinity,o.swimming.speed):o.crouched&&move.crouchSpeed!==undefined?Math.min(o.navigationControl?.speed??Infinity,move.crouchSpeed):o.navigationControl?.speed??move.speed,target=direction.map(v=>v/Math.max(1,length)*maxSpeed),velocity=r?.p?array(r.body.linvel()):o.velocity??[0,0,0],blend=(o.navigationControl?.instant?1:Math.min(1,move.acceleration*step))*(launched.has(o)?launched.get(o)===0||!length?0:move.launchControl??1:1);
+      const command=commands.get(o.id),stick=key=>{const v=keys.get(key)||0;return Math.abs(v)<.2?0:v;},keyboard=controlled&&allow?[(keys.get('d')||keys.get('arrowright')||0)-(keys.get('a')||keys.get('arrowleft')||0)+stick('gamepad_leftx'),top?(keys.get('w')||keys.get('arrowup')||0)-(keys.get('s')||keys.get('arrowdown')||0)+stick('gamepad_lefty'):0,top?0:(keys.get('s')||keys.get('arrowdown')||0)-(keys.get('w')||keys.get('arrowup')||0)-stick('gamepad_lefty')]:[0,0,0],direction=command?.direction||o.navigationControl?.direction||new Vector3(...(inputs.get(o.id)||[0,0,0])).add(new Vector3(...keyboard)).toArray(),before=r?.p?array(r.body.linvel()):o.velocity??[0,0,0];
       const ride=!top&&r?.body.isDynamic()?rideVelocity(o,step):null;
-      for(const i of top||o.navigationControl&&r?.dim===2?[0,1]:r?.dim===2?[0]:[0,2]){const own=velocity[i]-(ride?.before[i]??0);velocity[i]=own+(target[i]-own)*blend+(ride?.velocity[i]??0);}if(ride?.velocity[1]<0&&!launched.has(o))velocity[1]=Math.min(velocity[1],ride.velocity[1]);
-      if(jumps.has(o.id)&&move.jumpSpeed!==undefined&&o.grounded&&!o.crouched)velocity[1]=move.jumpSpeed;
-      if(r&&!!o.swimming!==!!r.swam){r.swam=!!o.swimming;r.configuration=undefined;}if(o.swimming&&!top)velocity[1]=swimVelocity(o.swimming,velocity[1],sceneWorldPosition(o,objects)[1],controlled&&allow?keys:null,jumps.has(o.id),step);
+      const wantsJump=command?command.jump:jumps.has(o.id),velocity=characterVelocity({move,velocity:before,direction,maxSpeed:characterSpeed(o,move),axes:characterAxes(o,r,top),step,ride,launch:launched.get(o),instant:!command&&!!o.navigationControl?.instant,jump:wantsJump&&o.grounded&&!o.crouched});
+      if(r&&!!o.swimming!==!!r.swam){r.swam=!!o.swimming;r.configuration=undefined;}if(o.swimming&&!top)velocity[1]=swimVelocity(o.swimming,velocity[1],sceneWorldPosition(o,objects)[1],controlled&&allow&&!command?keys:null,wantsJump,step);
       if(r?.body.isDynamic())r.body.setLinvel(xyz(constrained(r,velocity)),true);else if(!r?.p){setSceneWorldPosition(o,sceneWorldPosition(o,objects).map((v,i)=>v+velocity[i]*step),objects);o.velocity=velocity;options.update?.(o);changedPose=true;}
     }
     return changedPose;
@@ -462,6 +468,24 @@ export function createRigidPhysics(objects,options={}){
     input(key,value){keys.set(key.toLowerCase(),value);if((key===' '||/^gamepad_facebutton_bottom$/i.test(key))&&value&&state.gameplay?.pawn)jumps.add(state.gameplay.pawn);},releaseInput(){keys.clear();inputs.clear();jumps.clear();},
     rootMotion(o,motion,duration){alive();if(options.queryOnly||!objects.includes(o)||o.poolActive===false)return;if(!Number.isFinite(duration)||duration<0||duration>86400||!motion||motion.length!==7||!Array.from(motion).every(Number.isFinite)||Array.from(motion.slice(0,3)).some(v=>Math.abs(v)>1000000)||Math.abs(Math.hypot(...motion.slice(3))-1)>.001)throw Error('루트 모션 이동량·시간 오류');if(!duration)return;let state=rootMotions.get(o);if(!state){state={segments:[]};rootMotions.set(o,state);}const pending=state.segments.reduce((v,s)=>v+s.remaining,0),accepted=Math.max(0,Math.min(duration,dt*maxSubsteps-pending));if(!accepted)return;const transform=pose(o,objects),position=new Vector3(...motion.slice(0,3)).multiply(transform.scale).applyQuaternion(transform.rotation),rotation=new Quaternion().fromArray(motion,3).premultiply(transform.rotation).multiply(transform.rotation.clone().invert());state.segments.push({position,rotation,duration,remaining:accepted});},
     clearRootMotion(o){if(!rootMotions.has(o))return;rootMotions.delete(o);const r=record(o,2)?.p?record(o,2):record(o,3);if(r?.body.isDynamic()){const v=array(r.body.linvel()),move=enabledComponent(o,'CharacterMovement2D')||enabledComponent(o,'CharacterMovement'),axes=r.dim===2?[0,1]:[0,1,2];for(const i of axes)if(i!==1||!move||move.movementMode==='flying'||enabledComponent(o,'TopDownMovement2D'))v[i]=0;r.body.setLinvel(xyz(v),true);}else if(!r?.p)o.velocity=[0,0,0];},
+    commands,
+    // What a locally controlled character was told to do since the last fixed step: Add Movement Input, held keys, jump, crouch.
+    characterIntent(o){
+      const move=mover(o),top=!!enabledComponent(o,'TopDownMovement2D'),controller=objectMapOf(objects).get(state.gameplay?.controller),control=controller&&enabledComponent(controller,'PlayerController'),key=name=>keys.get(name)||0,stick=name=>Math.abs(key(name))<.2?0:key(name);
+      const held=move&&(!control||control.inputEnabled)&&(state.gameplay?.pawn===o.id||move.autoPossess),up=(key('w')||key('arrowup'))-(key('s')||key('arrowdown'))+stick('gamepad_lefty'),typed=held?[(key('d')||key('arrowright'))-(key('a')||key('arrowleft'))+stick('gamepad_leftx'),top?up:0,top?0:-up]:[0,0,0];
+      const direction=o.navigationControl?.direction?[...o.navigationControl.direction]:typed.map((v,i)=>v+(inputs.get(o.id)?.[i]||0)),length=Math.max(1,Math.hypot(...direction));
+      return {direction:direction.map(v=>v/length),jump:jumps.has(o.id),crouch:crouches.get(o)?.wanted===true};
+    },
+    // Everything that decides how a character moves in the next step. ground: the object it stands on.
+    characterState(o){const r=record(o,2)?.p?record(o,2):record(o,3);return {position:r?.p?array(r.body.translation()):sceneWorldPosition(o,objects),velocity:r?.p?array(r.body.linvel()):[...(o.velocity||[0,0,0])],grounded:!!o.grounded,crouched:!!o.crouched,launched:launched.get(o)??-1,ground:standing.get(o)?.id||''};},
+    setCharacterState(o,s){
+      alive();const r=record(o,2)?.p?record(o,2):record(o,3);if(s.launched>=0)launched.set(o,s.launched);else launched.delete(o);o.grounded=s.grounded;
+      setSceneWorldPosition(o,s.position,objects);o.velocity=[...s.velocity];touchTransform(o);
+      if(r?.p){r.body.setTranslation(xyz(s.position),true);r.body.setLinvel(xyz(s.velocity),true);const p=pose(o,objects);r.pose=p;r.lastPose=poseValues(p);r.poseKey=r.lastPose;if(!o.parentId&&!o.parent)r.poseInput=[...o.position,...o.rotation,...o.scale];mirror(r);}
+      (options.moved||options.update)?.(o);
+    },
+    characterMove(o){const move=mover(o),r=record(o,2)?.p?record(o,2):record(o,3);return move?{move,record:r?.p?r:null,maxSpeed:characterSpeed(o,move),axes:characterAxes(o,r,!!enabledComponent(o,'TopDownMovement2D')),gravity,step:dt,flying:move.movementMode==='flying'}:null;},
+    collides(dim,a,b){const space=spaces.get(dim);return !!space&&pairAllowed(space,a,b);},
     movement(o,direction,value=1){if(!vector(direction)||!Number.isFinite(value))throw Error('이동 입력을 확인하세요.');inputs.set(o.id,new Vector3(...(inputs.get(o.id)||[0,0,0])).addScaledVector(new Vector3(...direction),value).toArray());},jump(o){jumps.add(o.id);},
     crouch(o,wanted){alive();if(!characterOf(o))throw Error((o.name||o.id)+': 웅크리기에는 Character Movement 컴포넌트가 필요해요.');if(!crouchCollider(o))throw Error((o.name||o.id)+': 웅크리기에는 Capsule 또는 Box 충돌이 필요해요.');const state=crouches.get(o);if(state)state.wanted=wanted;else if(wanted)crouches.set(o,{wanted});},
     launch(o,velocity,horizontal=false,vertical=false){if(!vector(velocity)||velocity.some(v=>Math.abs(v)>10000))throw Error('발사 속도를 확인하세요 (축마다 ±10000 m/s).');if(!['CharacterMovement','CharacterMovement2D','TopDownMovement2D','PawnMovement'].some(t=>enabledComponent(o,t)))throw Error((o.name||o.id)+': 발사에는 캐릭터·폰 이동 컴포넌트가 필요해요.');dynamic(o);if(launches.length<1000)launches.push({o,velocity:[...velocity],horizontal,vertical});},

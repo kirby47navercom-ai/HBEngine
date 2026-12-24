@@ -23,6 +23,7 @@ import {feature as softBody} from './soft-body.js';
 import {feature as destruction} from './destruction.js';
 import {feature as controlRig} from './control-rig.js';
 import {feature as worldPartition} from './world-partition.js';
+import {feature as multiplayer} from './multiplayer.js';
 import {feature as proceduralPlacement} from './procedural-placement.js';
 export const features=[
   spline,
@@ -46,6 +47,7 @@ export const features=[
   water,
   wind,
   worldPartition,
+  multiplayer,
 ];
 export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
 export const featureComponents=(list=features)=>Object.fromEntries(list.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));
