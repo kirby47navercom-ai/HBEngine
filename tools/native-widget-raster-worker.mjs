@@ -45,7 +45,7 @@ export class NativeWidgetRasterWorker {
   }
   for(const key of this.views.keys())if(!live.has(key)){this.readySnapshots.delete(this.views.get(key));this.nodeSnapshots.delete(this.views.get(key));this.views.delete(key);}
   const reference=hit=>hit?{key:viewKey(hit.view),id:hit.node.id,...hit.row?{row:{list:hit.row.node.id,index:hit.row.index}}:{}}:null;
-  const job=this.request({type:'draw',width,height,pixelRatio,rows,flashes:[...(layer.flashes||[])],down:reference(layer.down),hover:reference(layer.hover),focus:reference(layer.focus),rings:layer.navigation.rings().map(reference),listDrop:layer.listDrop?{...reference(layer.listDrop.hit),y:layer.listDrop.y,h:layer.listDrop.h}:null,touch:layer.touch,touches:[...layer.touches].map(([source,hit])=>[source,reference(hit)]),layout:Array.isArray(layer.layout)});this.queued?.();
+  const job=this.request({type:'draw',width,height,pixelRatio,rows,flashes:[...(layer.flashes||[])],down:reference(layer.down),hover:reference(layer.hover),focus:reference(layer.focus),rings:layer.navigation.rings().map(reference),mounts:layer.pack.content?.mounts()||[],listDrop:layer.listDrop?{...reference(layer.listDrop.hit),y:layer.listDrop.y,h:layer.listDrop.h}:null,touch:layer.touch,touches:[...layer.touches].map(([source,hit])=>[source,reference(hit)]),layout:Array.isArray(layer.layout)});this.queued?.();
   const result=await job;this.active=true;this.animated=result.animated;
   const lookup=(key,id)=>{const view=this.views.get(key),node=view?.data.nodes.find(node=>node.id===id);return view&&node?{view,node}:null;};
   const hit=row=>{

@@ -15,6 +15,7 @@ import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
 import {feature as platform} from './platform.js';
 import {feature as updates} from './updates.js';
+import {feature as packs} from './packs.js';
 import {feature as localFog} from './local-fog.js';
 import {feature as water} from './water.js';
 import {feature as wind} from './wind.js';
@@ -36,6 +37,7 @@ export const features=[
   outline,
   platform,
   updates,
+  packs,
   destruction,
   ragdoll,
   softBody,

@@ -50,6 +50,7 @@ import {readDistribution} from './distribution.mjs';
 import {openPlatform} from './steam-platform.mjs';
 import {localLobbies} from './local-lobbies.mjs';
 import {createGameUpdates} from './game-updates.mjs';
+import {openContentPacks} from './content-packs.mjs';
 
 import {installCrashReports} from './crash-report.mjs';
 export async function nativeGameMain(options){
@@ -103,9 +104,11 @@ export async function nativeGameMain(options){
   if(!editor)stats.legacySaveMigration=await migrateLegacyGameSaves(stateDirectory,pack.manifest.id);
   // Steam starts before the renderer opens its device, so its overlay can attach.
   const distribution=await readDistribution(pack),storage=nativeGameStorage(stateDirectory);
-  try{platform=await openPlatform({settings:distribution,storage,lobbies:localLobbies(path.join(stateDirectory,'Lobbies')),session:String(process.pid),send:(call,data={})=>send('steam',{call,...data}),library:editor?path.join(pack.project.root,...steamLibraryPath.split('/')):path.join(pack.root,'steam_api64.dll'),allowRestart:!editor,log:message=>{editor?console.error(message):gameLog?.(message);}});}
+  const packs=editor?null:await openContentPacks({root:pack.root,manifest:pack.manifest,content:pack.content,stateDirectory,owned:id=>platform.ownsDlc(id),log:gameLog});
+  try{platform=await openPlatform({settings:distribution,storage,installed:id=>!packs||packs.installed(id),lobbies:localLobbies(path.join(stateDirectory,'Lobbies')),session:String(process.pid),send:(call,data={})=>send('steam',{call,...data}),library:editor?path.join(pack.project.root,...steamLibraryPath.split('/')):path.join(pack.root,'steam_api64.dll'),allowRestart:!editor,log:message=>{editor?console.error(message):gameLog?.(message);}});}
   catch(error){if(error.restart)return stats;throw error;}
   for(const row of platformEarly.splice(0))platform.receive?.(row);
+  await packs?.start();
   // A game from Steam is updated by Steam.
   const updates=editor||platform.info().provider==='steam'?null:createGameUpdates({root:pack.root,manifest:pack.manifest,stateDirectory,log:gameLog,trial:!!process.env.HB_UPDATE_TRIAL}),keepVersion=()=>updates?.confirm().catch(error=>gameLog?.('업데이트 정리 실패: '+error.message));
   if(updates&&distribution.update?.url&&distribution.update.checkOnStart)void updates.check();
@@ -116,7 +119,7 @@ export async function nativeGameMain(options){
   await write({op:'ready',timingReport:!!options.report,compactFrameResponses:!options.report,rate:pack.manifest.targetFrameRate||120,displaySync,uncapped});
   // Debugger attach files and hot reload requests of this Play (<profile>/Play/<session> is the state folder).
   if(editor)playLink=await openPlayLink({profile:path.dirname(path.dirname(path.resolve(options['editor-state']))),projectFile:editor,host:editorHost}).catch(error=>{console.error('C++ 디버깅 연결을 준비하지 못했어요: '+error.message);return null;});
-  const result=await runProject(editor||path.join(pack.root,'game.hbpack.json'),{interactive:true,platformServices:platform,updates,onRestart:editor?undefined:()=>{void send('relaunch').catch(()=>{});},developerRun:!!editor,...(playtest?{frames:playtest.frames}:{}),lazyPhysics:true,partitionDeterministic:process.env.HB_FIXED_DELTA&&process.env.HB_PARTITION_BUDGET!=='1'?'all':false,viewportSize:()=>outputSize(),onWindow:async settings=>{if(settings.maxFps!==undefined){maxFps=settings.maxFps;return;}if(settings.cursorImage!==undefined){return send('window',{cursorImage:settings.cursorImage?await cursorPixels(settings.cursorImage):null});}if(settings.screenshot){screenshotPending=true;return;}return send('window',settings);},onRumble:settings=>send('rumble',settings),onLoading:(active,scene)=>send('loading',{active,text:pack.manifest.loadingText||'불러오는 중…'}),onLog:editor?message=>console.error('[print] '+String(message).slice(0,2000)):gameLog?message=>gameLog(message?.text??message):undefined,captureState:!!options.report,profile:!!options.report,storage,nativeHost:pack.host||editorHost,openProject:async()=>pack,saveDirectory:path.join(stateDirectory,'Saves'),
+  const result=await runProject(editor||path.join(pack.root,'game.hbpack.json'),{interactive:true,platformServices:platform,updates,packs,onRestart:editor?undefined:()=>{void send('relaunch').catch(()=>{});},developerRun:!!editor,...(playtest?{frames:playtest.frames}:{}),lazyPhysics:true,partitionDeterministic:process.env.HB_FIXED_DELTA&&process.env.HB_PARTITION_BUDGET!=='1'?'all':false,viewportSize:()=>outputSize(),onWindow:async settings=>{if(settings.maxFps!==undefined){maxFps=settings.maxFps;return;}if(settings.cursorImage!==undefined){return send('window',{cursorImage:settings.cursorImage?await cursorPixels(settings.cursorImage):null});}if(settings.screenshot){screenshotPending=true;return;}return send('window',settings);},onRumble:settings=>send('rumble',settings),onLoading:(active,scene)=>send('loading',{active,text:pack.manifest.loadingText||'불러오는 중…'}),onLog:editor?message=>console.error('[print] '+String(message).slice(0,2000)):gameLog?message=>gameLog(message?.text??message):undefined,captureState:!!options.report,profile:!!options.report,storage,nativeHost:pack.host||editorHost,openProject:async()=>pack,saveDirectory:path.join(stateDirectory,'Saves'),
    debugBreakpoint:editor?((vm,node,scope)=>{
     if(debugTarget&&vm.debugTarget!==debugTarget){vm.debugTarget=debugTarget;if(vm.debugSkips(scope)){vm.continue();return;}} // a new world keeps the chosen object
     pausedVM=vm;

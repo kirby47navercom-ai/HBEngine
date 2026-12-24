@@ -76,7 +76,7 @@ import {placementLevel,bakedRows} from './placement.mjs';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 import {partitionFields} from '../prototype/partition-settings.js';
 import {worldEditor} from './world-editor.mjs';
-import {distributionRows,distributionLabels,distributionChoices} from '../prototype/distribution-settings.js';
+import {distributionError,distributionRows,distributionLabels,distributionChoices} from '../prototype/distribution-settings.js';
 import {boundsReader} from './world-cells.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
@@ -581,6 +581,7 @@ export function nativeEditorSession(bridge) {
     change(doc,next);
   }
   // The list of a component's JSON property (Spline points, collider paths): the details form shows its size as a field.
+  let publishing=null;
   const jsonList=(doc,parts)=>{if(doc.kind==='distribution')return parts.length===1&&Object.hasOwn(distributionRows,parts[0]);if(doc.kind!=='scene'||parts.length!==6||parts[0]!=='objects'||parts[2]!=='components'||parts[4]!=='properties')return false;return componentDefinitions[doc.data.objects[parts[1]]?.components?.[parts[3]]?.type]?.properties[parts[5]]?.type==='json';};
   function fieldsFor(doc, parts) {
       if (doc.kind === 'text' || graphKind(doc)&&!gameplayGraphs.has(doc.kind)) throw Error('속성 편집 문서를 선택하세요.');
@@ -662,6 +663,18 @@ export function nativeEditorSession(bridge) {
     },
     // Store platform, achievements, updates and content packs of the project: one settings asset, made on first use.
     'project.distribution': async ()=>{project();return {path:await (await import('./distribution.mjs')).ensureDistribution(record)};},
+    'project.distributionWrite': async ({settings})=>{
+      if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('바꿀 배포 설정을 객체로 적어 주세요.');const {path}=await methods['project.distribution'](),doc=await loadDocument(path),next=structuredClone(doc.data);
+      for(const [key,value] of Object.entries(settings)){if(!Object.hasOwn(next,key)||['version','name'].includes(key))throw Error('배포 설정에 없는 항목이에요: '+key+'. 있는 항목: '+Object.keys(next).slice(2).join(', '));next[key]=Object.hasOwn(distributionRows,key)&&Array.isArray(value)?value.map((row,i)=>({...distributionRows[key](i+1),...row})):value&&typeof value==='object'&&!Array.isArray(value)?{...next[key],...value}:value;}
+      const problem=distributionError(next);if(problem)throw Error(problem);change(doc,next);await methods['document.save']({path,expectedRevision:await revision(doc)});return {path,settings:next};
+    },
+    // Update key, update files, content packs and the store folder (tools/publish.mjs); long ones are read with publishStatus.
+    'project.publish': async params=>{
+      project();if(publishing?.status==='running')throw Error('이미 배포 파일을 만들고 있어요.');if(!['status','key'].includes(params.action)&&tabs().some(doc=>doc.dirty))throw Error('배포 파일을 만들기 전에 변경한 문서를 저장하세요.');
+      const {publish}=await import('./publish.mjs'),target=record;if(['status','key'].includes(params.action)){const settings=target.manifest.distribution;if(params.action==='key'&&tabs().some(doc=>doc.path===settings&&doc.dirty))throw Error('배포 설정을 먼저 저장하세요.');const made=await publish(target,params);if(params.action==='key'&&settings){const open=documents.items.get(settings);if(open&&!open.dirty)await methods['document.reload']({path:settings,expectedRevision:await revision(open)});}return made;}
+      const job=publishing={status:'running',action:params.action,row:params.action==='pack'?'pack:'+params.pack:params.action,step:''};void publish(target,params,{onProgress:step=>{job.step=step;}}).then(result=>Object.assign(job,{status:'done',result}),error=>Object.assign(job,{status:'error',error:error.message}));return job;
+    },
+    'project.publishStatus': ()=>publishing||{status:'idle'},
     'project.buildProfiles': async ()=>{
       project();
       const {readBuildProfiles}=await import('./build-game.mjs');

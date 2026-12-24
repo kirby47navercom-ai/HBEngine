@@ -11,6 +11,7 @@ import {runtime as outline} from './outline-runtime.js';
 import {runtime as http} from './http-runtime.js';
 import {runtime as platform} from './platform-runtime.js';
 import {runtime as updates} from './updates-runtime.js';
+import {runtime as packs} from './packs-runtime.js';
 import {runtime as localFog} from './local-fog-runtime.js';
 import {runtime as water} from './water-runtime.js';
 import {runtime as wind} from './wind-runtime.js';
@@ -33,6 +34,7 @@ export const runtimes=[
   outline,
   platform,
   updates,
+  packs,
   destruction,
   ragdoll,
   softBody,
