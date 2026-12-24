@@ -2,7 +2,7 @@
 // optional navigation mesh. Same numbers in, same level out.
 import {createWorldAsset,terrainMesh,terrainHeight} from '../prototype/world-assets.js';
 import {bakeNavigationMesh} from '../prototype/navigation-mesh.js';
-import {place} from './native-shot.mjs';
+import {place,sunRotation} from './native-shot.mjs';
 
 export function largeLevel({size=2048,resolution=257,props=4000,plants=20000,crates=60,seed=1,origin=[0,0,0],navigation=false,settings={}}={}){
   let state=seed>>>0;const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296),half=size/2,hill=(x,z)=>Math.sin(x/90)*7+Math.cos(z/130)*9+Math.sin((x+z)/37)*1.5;
@@ -12,7 +12,7 @@ export function largeLevel({size=2048,resolution=257,props=4000,plants=20000,cra
   const spot=()=>{const x=(random()-.5)*(size-20),z=(random()-.5)*(size-20);return [x,terrainHeight(terrain,x,z),z];},world=p=>p.map((v,i)=>v+origin[i]);
   const foliage={...createWorldAsset('foliage','Bushes'),mesh:'Assets/Bush.hbmesh.json',instances:Array.from({length:plants},(_,i)=>({id:'b'+i,position:spot(),rotation:[0,random()*360,0],scale:[1,1,1].map(()=>.7+random()*.8)}))};
   const colors=['#8d8478','#6f7a68','#a08e70','#7b6a5c'],files={'Assets/Land.hbterrain.json':terrain,'Assets/Bush.hbmesh.json':plant,'Assets/Bushes.hbfoliage.json':foliage};
-  const objects=[place('directionalLight',{id:'sun',rotation:[-50,30,0]},{DirectionalLight:{intensity:3}}),
+  const objects=[place('directionalLight',{id:'sun',rotation:sunRotation([.4,1,.6])},{DirectionalLight:{intensity:3}}),
     place('cube',{id:'land',name:'Land',position:[...origin],asset:'Assets/Land.hbterrain.json'},{MeshRenderer:{mesh:'Assets/Land.hbterrain.json'},WorldCollision:{}}),
     place('cube',{id:'bushes',name:'Bushes',position:[...origin],asset:'Assets/Bushes.hbfoliage.json',materialSurface:{light:3.2,color:'#3f6d2c',metalness:0,roughness:1}},{MeshRenderer:{mesh:'Assets/Bushes.hbfoliage.json'}})];
   for(let i=0;i<props;i++){const p=spot(),h=1+random()*6;objects.push(place('cube',{id:'block'+i,position:world([p[0],p[1]+h/2-.3,p[2]]),rotation:[0,random()*360,0],scale:[1+random()*3,h,1+random()*3],materialSurface:{light:3.2,color:colors[i%4],metalness:0,roughness:.9}},{BoxCollider:{}}));}

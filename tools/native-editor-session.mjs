@@ -69,6 +69,8 @@ import {scriptMethods} from './editor-scripts.mjs';
 import {readOnly} from './ai-bridge.mjs';
 import {vfxGraphModel,vfxGraphInputs,editVfxGraph} from '../prototype/vfx-editing.js';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
+import {partitionFields} from '../prototype/partition-settings.js';
+import {worldEditor} from './world-editor.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
 const vfxGraph=doc=>doc.kind==='vfx';
@@ -99,7 +101,7 @@ const names = data => [
 ];
 const packPin = pin => ({id:pin.id, label:pin.label, color:typeColors[pin.type] || typeColors.any, type:(pin.type||'')+(pin.array?'[]':'')});
 const pointerPart = key => key.replaceAll('~','~0').replaceAll('/','~1');
-const fieldLabels = {blueprintAsset:'블루프린트',surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',rayTracedReflections:'레이 트레이싱 반사',rayTracedShadows:'레이 트레이싱 그림자',rayTracedGI:'레이 트레이싱 전역 조명',upscaling:'업스케일 모드',upscaler:'업스케일 방식',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',denseMesh:'고밀도 메시',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
+const fieldLabels = {...Object.fromEntries(Object.entries(partitionFields).map(([key,f])=>[key,f.label])),blueprintAsset:'블루프린트',surface:'표면 머테리얼',runtime:'실행 설정',quality:'그래픽 품질',displayGamma:'화면 감마',displayBrightness:'화면 밝기',hdrOutput:'HDR 출력',rayTracedReflections:'레이 트레이싱 반사',rayTracedShadows:'레이 트레이싱 그림자',rayTracedGI:'레이 트레이싱 전역 조명',upscaling:'업스케일 모드',upscaler:'업스케일 방식',renderScale:'화면 해상도 비율(%)',dynamicResolution:'동적 해상도',minRenderScale:'최소 해상도 비율(%)',pivot:'기준점',settings:'설정',denseMesh:'고밀도 메시',convertUnits:'파일 단위 변환',sourceUnit:'원본 단위',sourceUp:'원본 위 축',flipForward:'앞 방향 뒤집기',translation:'이동',name:'이름',sceneName:'레벨 이름',objects:'오브젝트',environment:'환경',position:'위치',rotation:'회전',scale:'크기',parent:'부모 에셋',clip:'오디오 클립',volume:'볼륨',pitch:'피치',loop:'반복',friction:'마찰',restitution:'반발력',density:'밀도',parameters:'매개변수',surfaceOverrides:'표면 오버라이드'};
 
 export function nativeEditorSession(bridge) {
   let record, documents = new AssetDocuments(), viewport, build, buildJobs, lastBuild, layerNames=null;
@@ -144,6 +146,7 @@ export function nativeEditorSession(bridge) {
   };
   const conditionOps=type=>type==='trigger'?['true']:type==='bool'?['true','false']:type==='enum'?['eq','ne']:['eq','ne','gt','ge','lt','le'];
   const revision = doc => documentRevision(doc.data);
+  const worldParts=worldEditor({project,documents:()=>documents.items,text:file=>projectText(project(),file),source:doc=>assetDocumentSource(doc)});
   const response = async doc => ({...summary(doc), revision:await revision(doc), tabs:tabs(), text:doc.kind === 'text' ? doc.data : JSON.stringify(doc.data, null, 2), graph:graphKind(doc), form:doc.kind !== 'text' && !graphKind(doc)});
   const check = async (doc, expected) => {
     if (await revision(doc) !== expected) throw Object.assign(Error('문서가 변경됐어요. 다시 읽으세요.'), {code:'REVISION_CONFLICT'});
@@ -1585,10 +1588,10 @@ export function nativeEditorSession(bridge) {
         if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
         let view=sceneViews.get(params.surface);
         if(!view){view=nativeEditorViewport(bridge,params.surface);sceneViews.set(params.surface,view);}
-        return view.draw(doc.data,project(),params);
+        return view.draw(await worldParts.view(doc),project(),params);
       }
       viewport??=nativeEditorViewport(bridge);
-      return viewport.draw(scene().data,project(),params);
+      return viewport.draw(await worldParts.view(scene()),project(),params);
     },
     // data: the PNG as base64 (AI clients) instead of a file in Saved/Screenshots.
     'scene.screenshot': async ({data=false}={})=>{
@@ -2104,6 +2107,11 @@ export function nativeEditorSession(bridge) {
       return response(doc);
     },
     // Console r.* commands: set one scene runtime setting, adding keys older scenes do not have yet.
+    // World partition: the cells of a level, and region "all" | [x0,z0,x1,z1] | object: the part the viewport loads.
+    'world.map': async ({path,...options}={}) => {
+      const doc=path===undefined?scene():await loadDocument(path);if(doc.kind!=='scene')throw Error('레벨 문서를 선택하세요.');
+      return worldParts.map(doc,options);
+    },
     'scene.runtimeSet': async ({path,key,value,expectedRevision}) => {
       const doc=targetDocument(path);await check(doc,expectedRevision);
       if(doc.kind!=='scene'||!Object.hasOwn(defaultRuntimeSettings,key))throw Error('바꿀 수 있는 장면 실행 설정이 아니에요.');
