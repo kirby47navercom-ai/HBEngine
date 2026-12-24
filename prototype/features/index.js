@@ -11,6 +11,7 @@ import {feature as splitScreen} from './split-screen.js';
 import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
 import {feature as testing} from './testing.js';
+import {feature as vfx} from './vfx.js';
 export const features=[
   spline,
   characterMovement,
@@ -19,6 +20,7 @@ export const features=[
   splitScreen,
   testing,
   uiNavigation,
+  vfx,
   video,
 ];
 export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));

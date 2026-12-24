@@ -7,7 +7,9 @@
 #if defined(_WIN32) && !defined(HB_COMPUTE_UNAVAILABLE)
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
+#include <cstdio>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 
 namespace hb::gpu::d3d12 {
@@ -135,13 +137,15 @@ public:
 
     explicit Device(DeviceDriver driver=DeviceDriver::Automatic,bool validation=false,std::uint64_t uploadBytesPerFrame=8u<<20,UINT descriptorsPerFrame=16384){
         auto& dll=detail::libraries();auto& dll12=detail::libraries12();
-        if(validation){
+        // HB_D3D12_VALIDATION=1 turns the debug layer on in the player and the editor, for checks; 2 also validates on the GPU.
+        if(validation||GetEnvironmentVariableW(L"HB_D3D12_VALIDATION",nullptr,0)){
             Com<ID3D12Debug> layer;const auto getDebug=dll.symbol<decltype(&D3D12GetDebugInterface)>(dll12.d3d,"D3D12GetDebugInterface");
-            if(SUCCEEDED(getDebug(__uuidof(ID3D12Debug),reinterpret_cast<void**>(&layer.p)))){layer->EnableDebugLayer();debug=true;}
+            if(SUCCEEDED(getDebug(__uuidof(ID3D12Debug),reinterpret_cast<void**>(&layer.p)))){layer->EnableDebugLayer();debug=true;wchar_t level[4]{};Com<ID3D12Debug1> deep;if(GetEnvironmentVariableW(L"HB_D3D12_VALIDATION",level,4)&&level[0]==L'2'&&SUCCEEDED(layer->QueryInterface(__uuidof(ID3D12Debug1),reinterpret_cast<void**>(&deep.p))))deep->SetEnableGPUBasedValidation(TRUE);}
         }
         const auto create=dll.symbol<decltype(&D3D12CreateDevice)>(dll12.d3d,"D3D12CreateDevice");const auto createFactory=dll.symbol<decltype(&CreateDXGIFactory2)>(dll12.dxgi,"CreateDXGIFactory2");
         check(createFactory(0,__uuidof(IDXGIFactory4),reinterpret_cast<void**>(&factory.p)),"Direct3D12 DXGI factory");
         HRESULT hardware=E_FAIL;
+        if(GetEnvironmentVariableW(L"HB_D3D12_SOFTWARE",nullptr,0))driver=DeviceDriver::Software;
         if(driver!=DeviceDriver::Software){
             for(UINT index=0;;++index){
                 Com<IDXGIAdapter1> candidate;
@@ -161,6 +165,7 @@ public:
             Com<IDXGIAdapter1> adapter1;
             if(SUCCEEDED(warp->QueryInterface(__uuidof(IDXGIAdapter1),reinterpret_cast<void**>(&adapter1.p))))adapter1->GetDesc1(&adapter);
         }
+        if(debug){Com<ID3D12InfoQueue1> info;if(SUCCEEDED(device->QueryInterface(__uuidof(ID3D12InfoQueue1),reinterpret_cast<void**>(&info.p))))info->RegisterMessageCallback(validationMessage,D3D12_MESSAGE_CALLBACK_FLAG_NONE,this,&validationCookie);}
         D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
         check(device->CreateCommandQueue(&q,__uuidof(ID3D12CommandQueue),reinterpret_cast<void**>(&queue.p)),"Direct3D12 command queue");
         check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,__uuidof(ID3D12Fence),reinterpret_cast<void**>(&fence.p)),"Direct3D12 frame fence");
@@ -180,7 +185,13 @@ public:
         rtvs.create(device.p,D3D12_DESCRIPTOR_HEAP_TYPE_RTV,256);dsvs.create(device.p,D3D12_DESCRIPTOR_HEAP_TYPE_DSV,64);
         event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event)throw std::runtime_error("Direct3D12 fence event creation failed");
     }
-    ~Device(){try{waitIdle();}catch(...){}if(ring.p)ring->Unmap(0,nullptr);if(event)CloseHandle(event);}
+    // Debug-layer errors since the last call, also printed as they happen; always empty without the debug layer.
+    std::vector<std::string> validationErrors(){std::lock_guard<std::mutex> lock(validationMutex);auto out=std::move(validation);validation.clear();return out;}
+    static void __stdcall validationMessage(D3D12_MESSAGE_CATEGORY,D3D12_MESSAGE_SEVERITY severity,D3D12_MESSAGE_ID,const char* text,void* context){
+        if(severity>D3D12_MESSAGE_SEVERITY_ERROR)return;std::fprintf(stderr,"D3D12 validation: %s\n",text);std::fflush(stderr);auto* gpu=static_cast<Device*>(context);std::lock_guard<std::mutex> lock(gpu->validationMutex);if(gpu->validation.size()<20)gpu->validation.emplace_back(text);
+    }
+    std::mutex validationMutex;std::vector<std::string> validation;DWORD validationCookie=0;
+    ~Device(){try{waitIdle();}catch(...){}if(debug){Com<ID3D12InfoQueue1> info;if(validationCookie&&SUCCEEDED(device->QueryInterface(__uuidof(ID3D12InfoQueue1),reinterpret_cast<void**>(&info.p))))info->UnregisterMessageCallback(validationCookie);}if(ring.p)ring->Unmap(0,nullptr);if(event)CloseHandle(event);}
     Device(const Device&)=delete;Device& operator=(const Device&)=delete;
 
     UINT frameIndex()const{return frame;}

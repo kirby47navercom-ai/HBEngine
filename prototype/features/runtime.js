@@ -7,6 +7,7 @@ import {runtime as splitScreen} from './split-screen-runtime.js';
 import {runtime as outline} from './outline-runtime.js';
 import {runtime as http} from './http-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
+import {runtime as vfx} from './vfx-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -16,6 +17,7 @@ export const runtimes=[
   splitScreen,
   testing,
   uiNavigation,
+  vfx,
   video,
 ];
 let pluginRuntimes=[];
