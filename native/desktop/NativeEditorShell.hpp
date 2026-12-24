@@ -254,6 +254,8 @@ class NativeEditorShell {
         DeleteAsset=static_cast<Command>(902),ScaleAuto=static_cast<Command>(910),Scale100=static_cast<Command>(911),Scale125=static_cast<Command>(912),Scale150=static_cast<Command>(913),Scale175=static_cast<Command>(914),Scale200=static_cast<Command>(915),CopyActor=static_cast<Command>(907),PasteActor=static_cast<Command>(908),MoveAsset=static_cast<Command>(909),SnapToggle=static_cast<Command>(916),SnapGridFirst=static_cast<Command>(917),SnapGridLast=static_cast<Command>(921),SnapAngleFirst=static_cast<Command>(922),SnapAngleLast=static_cast<Command>(925),HierarchySearch=static_cast<Command>(930),DockTabs=static_cast<Command>(931),CreateItem=static_cast<Command>(932),FindAsset=static_cast<Command>(933),ToolMove=static_cast<Command>(934),ToolRotate=static_cast<Command>(935),ToolScale=static_cast<Command>(936),QuickCube=static_cast<Command>(937),QuickSphere=static_cast<Command>(938),QuickLight=static_cast<Command>(939),RenameActor=static_cast<Command>(940),DetachActor=static_cast<Command>(941),OpenAsset=static_cast<Command>(942),RevealAsset=static_cast<Command>(943),CopyAssetPath=static_cast<Command>(944),PrefabApply=static_cast<Command>(903),PrefabRevert=static_cast<Command>(904),PrefabRefresh=static_cast<Command>(905),PrefabUnpack=static_cast<Command>(906);
     static constexpr Command ToggleFps=static_cast<Command>(950),CameraSpeedFirst=static_cast<Command>(1110),CameraSpeedLast=static_cast<Command>(1129),ConsoleInput=static_cast<Command>(960),GameViewToggle=static_cast<Command>(961),GridToggle=static_cast<Command>(962),ViewLit=static_cast<Command>(963),ViewUnlit=static_cast<Command>(964),ViewWireframe=static_cast<Command>(965),QuadToggle=static_cast<Command>(966),SpaceToggle=static_cast<Command>(967),SurfaceSnapToggle=static_cast<Command>(968),DropToFloor=static_cast<Command>(969),PilotToggle=static_cast<Command>(970),ShowHistory=static_cast<Command>(971),ShowProfiler=static_cast<Command>(977),ProjectSettings=static_cast<Command>(974),PivotToggle=static_cast<Command>(975),CommandPalette=static_cast<Command>(976),BakeLighting=static_cast<Command>(978),NavigationToggle=static_cast<Command>(979),BakeNavMesh=static_cast<Command>(980),SaveNamedLayout=static_cast<Command>(981),ShowSource=static_cast<Command>(983),RebindShortcut=static_cast<Command>(984),ResetShortcuts=static_cast<Command>(985),CollisionToggle=static_cast<Command>(986),SelectAllActors=static_cast<Command>(991),SaveAllDocuments=static_cast<Command>(994),ResetPosition=static_cast<Command>(996),DetailsSearch=static_cast<Command>(1001),DuplicateAsset=static_cast<Command>(1002),HideSelected=static_cast<Command>(1003),ShowAllHidden=static_cast<Command>(1004),IsolateSelected=static_cast<Command>(1005),BusyCancel=static_cast<Command>(1006),CollisionLayers=static_cast<Command>(1007),PlayFromHere=static_cast<Command>(1008),FrameAll=static_cast<Command>(1009),CopyTransform=static_cast<Command>(1011),PasteTransform=static_cast<Command>(1012),ShowReferences=static_cast<Command>(1013),OpenLastToggle=static_cast<Command>(1014),CloseOtherTabs=static_cast<Command>(1015),CloseTabsRight=static_cast<Command>(1016),CloseAllTabs=static_cast<Command>(1017),ReopenClosedTab=static_cast<Command>(1018),MaximizeViewport=static_cast<Command>(1027),ViewportScreenshot=static_cast<Command>(1028),ShowAbout=static_cast<Command>(1029),LightThemeToggle=static_cast<Command>(1030),LanguageKorean=static_cast<Command>(1031),LanguageEnglish=static_cast<Command>(1032),ShowTabList=static_cast<Command>(1061),CollapseToFunction=static_cast<Command>(1062),SimulateScene=static_cast<Command>(1068),Autosave30=static_cast<Command>(1069),Autosave60=static_cast<Command>(1070),Autosave300=static_cast<Command>(1071),AutosaveOff=static_cast<Command>(1072),SnapScaleFirst=static_cast<Command>(1073),SnapScaleLast=static_cast<Command>(1076),ShowPanelFirst=static_cast<Command>(1077),ShowPanelLast=static_cast<Command>(1083),CutActor=static_cast<Command>(1085),ClearRecent=static_cast<Command>(1086),OpenDocsFirst=static_cast<Command>(1087),OpenDocsLast=static_cast<Command>(1089),ExitEditor=static_cast<Command>(1090),PreviewShapeFirst=static_cast<Command>(1091),PreviewShapeLast=static_cast<Command>(1095),NewScene=static_cast<Command>(1096),SelectChildren=static_cast<Command>(1097),FindReferences=static_cast<Command>(1098),ShowBoundsToggle=static_cast<Command>(1099),ContentDrawer=static_cast<Command>(1101),CameraTransform=static_cast<Command>(1100),CollapseToMacro=static_cast<Command>(1063),AlignNodesLeft=static_cast<Command>(1064),AlignNodesTop=static_cast<Command>(1065),DistributeNodesH=static_cast<Command>(1066),DistributeNodesV=static_cast<Command>(1067),MoveToFolder=static_cast<Command>(1033),RemoveFromFolder=static_cast<Command>(1034),ExpandAllOutliner=static_cast<Command>(1035),CollapseAllOutliner=static_cast<Command>(1036),SelectSimilar=static_cast<Command>(1037),SnapSelectionToGrid=static_cast<Command>(1038),BatchRename=static_cast<Command>(1039),FavoriteToggle=static_cast<Command>(1040),ReplaceWithAsset=static_cast<Command>(1041),FindInBlueprints=static_cast<Command>(1042),PlaySize720=static_cast<Command>(1043),PlaySize1080=static_cast<Command>(1044),PlaySize540=static_cast<Command>(1045),PlaySize360=static_cast<Command>(1046),MeasureSelection=static_cast<Command>(1047),NextTab=static_cast<Command>(1048),PreviousTab=static_cast<Command>(1049),BrowseToAsset=static_cast<Command>(1050),EditActorAsset=static_cast<Command>(1051),EditorFullscreen=static_cast<Command>(1052),FocusSearch=static_cast<Command>(1053),RefreshContent=static_cast<Command>(1054),GridSmaller=static_cast<Command>(1055),GridLarger=static_cast<Command>(1056),ViewPerspective=static_cast<Command>(1057),ViewFront=static_cast<Command>(1058),ViewTop=static_cast<Command>(1059),ViewSide=static_cast<Command>(1060),SortByName=static_cast<Command>(1019),SortByKind=static_cast<Command>(1020),SortByModified=static_cast<Command>(1021),SortBySize=static_cast<Command>(1022),TileSmall=static_cast<Command>(1023),TileMedium=static_cast<Command>(1024),TileLarge=static_cast<Command>(1025),TileHuge=static_cast<Command>(1026),GroupSelection=static_cast<Command>(1010),ResetRotation=static_cast<Command>(997),ResetScale=static_cast<Command>(998),SaveDocumentAs=static_cast<Command>(995),DeselectActors=static_cast<Command>(992),InvertSelection=static_cast<Command>(993),GenerateLods=static_cast<Command>(987),StreamingToggle=static_cast<Command>(988),ParticlePlayToggle=static_cast<Command>(989),ParticleRestart=static_cast<Command>(990),LoadNamedLayout=static_cast<Command>(982),PauseGame=static_cast<Command>(972),StepGameFrame=static_cast<Command>(973);
     HWND busyBar=nullptr,busyCancel=nullptr;Command busyCommand=Command(0);int busyJobs=0;
+    // Blueprint authoring and debugging: 1130-1145.
+    static constexpr Command AddLocalVariable=static_cast<Command>(1130),EditVariables=static_cast<Command>(1131);
     static constexpr Command MeshAtlasStart=static_cast<Command>(149),MeshAtlasCancel=static_cast<Command>(148);
     static constexpr UINT redockMessage=WM_APP+41;
     HMENU recentMenu=nullptr;
@@ -626,6 +628,8 @@ class NativeEditorShell {
         AppendMenuW(edit,MF_STRING,WidgetMobile,L"모바일 조작 추가");
         AppendMenuW(edit,MF_STRING,RefreshMaterialFunction,L"머테리얼 함수 핀 갱신");
         AppendMenuW(edit,MF_STRING,AddVariable,L"블루프린트 변수 추가");
+        AppendMenuW(edit,MF_STRING,AddLocalVariable,L"함수 로컬 변수 추가");
+        AppendMenuW(edit,MF_STRING,EditVariables,L"블루프린트 변수 편집");
         {HMENU prefs=CreatePopupMenu(),autosave=CreatePopupMenu();AppendMenuW(autosave,MF_STRING,Autosave30,L"30초");AppendMenuW(autosave,MF_STRING,Autosave60,L"1분");AppendMenuW(autosave,MF_STRING,Autosave300,L"5분");AppendMenuW(autosave,MF_STRING,AutosaveOff,L"끄기");
             AppendMenuW(prefs,MF_POPUP,UINT_PTR(autosave),L"자동 저장 간격");AppendMenuW(prefs,MF_STRING,LightThemeToggle,L"밝은 테마 (다시 시작하면 적용)");AppendMenuW(prefs,MF_STRING,OpenLastToggle,L"시작할 때 마지막 프로젝트 열기");AppendMenuW(prefs,MF_STRING,RebindShortcut,L"단축키 지정…");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);AppendMenuW(edit,MF_POPUP,UINT_PTR(prefs),L"편집기 환경 설정");AppendMenuW(edit,MF_SEPARATOR,0,nullptr);}
         AppendMenuW(edit,MF_STRING,AddFunction,L"블루프린트 함수 추가");AppendMenuW(edit,MF_STRING,CollapseToFunction,L"선택 노드를 함수로 접기");AppendMenuW(edit,MF_STRING,CollapseToMacro,L"선택 노드를 매크로로 접기");
@@ -2923,6 +2927,43 @@ class NativeEditorShell {
         if(DialogBoxIndirectParamW(instance,&layout.value,owner?owner:window,searchProcedure,reinterpret_cast<LPARAM>(&input))==-1)
             throw std::runtime_error("Windows 검색 창을 열 수 없어요.");
     }
+    // Variables of the open blueprint: the open function's local variables first, then class variables, then other functions.
+    std::optional<Json> pickVariable(const std::wstring& probe={}){
+        const auto members=request("blueprint.members");
+        SearchDialog input{L"블루프린트 변수",instance,{},{},probe};std::vector<Json> rows;
+        const auto add=[&](const Json& list,const std::wstring& section){for(const auto& v:list){
+            const bool text=v.at("value").is_string();auto value=text?wide(v.at("value")):wide(v.at("value").dump());if(value.size()>60)value=value.substr(0,60)+L"…";
+            input.labels.push_back(section+L" · "+wide(v.at("name"))+L" : "+wide(v.at("type"))+(v.value("container",std::string())=="array"?L"[]":L"")+L" = "+value);
+            input.keys.push_back(wide(v.at("id")));rows.push_back(v);}};
+        const auto locals=members.value("locals",Json::array());
+        for(const bool open:{true,false}){
+            for(const auto& group:locals)if((group.at("view")==view)==open)add(group.at("variables"),L"로컬 변수 · "+wide(group.at("name")));
+            if(open)add(members.at("variables"),L"변수");
+        }
+        if(rows.empty())throw std::runtime_error("변수가 없어요. 편집 메뉴에서 변수를 추가하세요.");
+        showSearch(input,window);
+        return input.result?std::optional<Json>(rows.at(*input.result)):std::nullopt;
+    }
+    void editVariables(){
+        if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
+        const auto variable=pickVariable();if(!variable)return;
+        const auto action=chooseMenu({L"이름 변경",L"자료형 변경",L"기본값",L"변수 삭제"});if(!action)return;
+        const bool array=variable->value("container",std::string())=="array",text=variable->at("type")=="string"&&!array;
+        Json edit={{"id",variable->at("id")},{"expectedRevision",document.at("revision")}};
+        if(*action==0){const auto name=inputName(L"변수 이름",wide(variable->at("name")));if(name.empty())return;edit.update({{"action","rename"},{"name",utf8(name)}});}
+        else if(*action==1){
+            const auto members=request("blueprint.members");const auto& types=members.at("types");std::vector<std::wstring> labels;for(const auto& type:types)labels.push_back(wide(type.at("label")));
+            const auto type=chooseMenu(labels);if(!type)return;const auto container=chooseMenu({L"단일 값",L"배열"});if(!container)return;
+            edit.update({{"action","type"},{"type",types.at(*type).at("id")},{"array",*container==1}});
+        }else if(*action==2){
+            const auto entered=inputName(L"변수 기본값",text?wide(variable->at("value")):wide(variable->at("value").dump()),4000);if(entered.empty())return; // "" clears a string
+            const auto value=text?Json(entered==L"\"\""?std::string():utf8(entered)):Json::parse(utf8(entered),nullptr,false);if(value.is_discarded())throw std::runtime_error("기본값을 확인하세요. 예: 1.5, true, [0,1,0]");
+            edit.update({{"action","value"},{"value",value}});
+        }else edit["action"]="delete";
+        auto changed=request("blueprint.variableEdit",edit);const int nodes=changed.value("removedNodes",0),links=changed.value("removedConnections",0);
+        showDocument(std::move(changed));
+        if(nodes||links)statusText((L"변수를 바꿨어요 · 지운 노드 "+std::to_wstring(nodes)+L"개, 끊긴 연결 "+std::to_wstring(links)+L"개").c_str());
+    }
     void searchGraph(Json event,EditorGraphPanel& panel,const Json& graphModel,const std::string& selection,HWND owner){
         const bool find=event.at("event")=="find";
         const auto& rows=graphModel.at(find?"nodes":"palette");
@@ -4497,11 +4538,12 @@ class NativeEditorShell {
             showDocument(request("blueprint.symbolPorts",{{"id",symbol.at("id")},{"direction",field},{"ports",std::move(ports)},{"expectedRevision",document.at("revision")}}));
             return;
         }
-        case AddVariable:case AddFunction:case AddMacro:case AddDispatcher:case AddInterface:{
+        case EditVariables:editVariables();return;
+        case AddVariable:case AddLocalVariable:case AddFunction:case AddMacro:case AddDispatcher:case AddInterface:{
             if(document.value("kind",std::string())!="blueprint"||sourceMode)return;
             const auto members=request("blueprint.members");
             Json type="float";
-            if(command==AddVariable){
+            if(command==AddVariable||command==AddLocalVariable){
                 const auto& types=members.at("types");const auto menu=CreatePopupMenu();
                 for(std::size_t i=0;i<types.size();++i)AppendMenuW(menu,MF_STRING,i+1,wide(types.at(i).at("label")).c_str());
                 POINT at{};GetCursorPos(&at);
@@ -4510,8 +4552,9 @@ class NativeEditorShell {
                 if(!choice)return;
                 type=types.at(choice-1).at("id");
             }
-            const auto name=inputName(command==AddVariable?L"변수 이름":command==AddFunction?L"함수 이름":command==AddMacro?L"매크로 이름":command==AddDispatcher?L"디스패처 이름":L"인터페이스 이름");
+            const auto name=inputName(command==AddVariable?L"변수 이름":command==AddLocalVariable?L"로컬 변수 이름":command==AddFunction?L"함수 이름":command==AddMacro?L"매크로 이름":command==AddDispatcher?L"디스패처 이름":L"인터페이스 이름");
             if(name.empty())return;
+            if(command==AddLocalVariable){showDocument(request("blueprint.variableEdit",{{"action","add"},{"local",true},{"view",view},{"name",utf8(name)},{"type",type},{"expectedRevision",document.at("revision")}}));return;}
             auto changed=request("blueprint.memberAdd",{{"kind",command==AddVariable?"variable":command==AddFunction?"function":command==AddMacro?"macro":command==AddDispatcher?"dispatcher":"interface"},{"name",utf8(name)},{"type",type},{"expectedRevision",document.at("revision")}});
             if(command==AddFunction||command==AddMacro){view=changed.at("view");graph.resetView();graphSelection.clear();}
             showDocument(std::move(changed));return;

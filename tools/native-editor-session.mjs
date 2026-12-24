@@ -17,6 +17,7 @@ import {AssetDocuments, assetDocumentSource, assetValidationError, assetSuffix, 
 import {documentRevision, patchAsset} from '../prototype/automation.js';
 import {blueprintClipboard, catalog, collapseNodes, defaultInputValue, defaultsFor, effectivePins, graphContext, makeComment, makeDefinition, makeNode, nodeTitle, pasteNodes, sampleTimeline, timelineLength, typeColors, variableTypes} from '../prototype/blueprint-model.js';
 import {connectAutomatic} from '../prototype/blueprint-connections.js';
+import {editBlueprintVariable} from '../prototype/blueprint-variables.js';
 import {connectMaterial, copyMaterialNodes, disconnectMaterial, evaluateMaterial, resolveMaterialAsset, makeMaterialFunctionCall, makeMaterialNode, materialCatalog, materialFunctionDependencies, materialFunctionTypes, materialGraph, materialLiteralDefault, materialPins, materialPortName, newMaterialLayer, normalizedMaterialEdges, pasteMaterialNodes, refreshMaterialFunctionCall, removeMaterialNodes, resolveMaterialPreview, validMaterialLayer} from '../prototype/material-runtime.js';
 import {blueprintClasses} from '../prototype/class-types.js';
 import {blueprintClassDefinition,blueprintClassKind} from '../prototype/blueprint-class-defaults.js';
@@ -346,7 +347,7 @@ export function nativeEditorSession(bridge) {
       : !['surface','functionInput','functionOutput'].includes(row.key)))
       .map(row => ({id:row.key, title:row.title}));
     if(bp){
-      for(const variable of data.variables)for(const prefix of ['get','set'])palette.push({id:prefix+'Variable:'+variable.id,title:(prefix==='get'?'Get ':'Set ')+variable.name});
+      for(const variable of graph.variables)for(const prefix of ['get','set'])palette.push({id:prefix+'Variable:'+variable.id,title:(prefix==='get'?'Get ':'Set ')+variable.name});
       for(const [kind,items] of [['callFunction',data.functions],['callMacro',data.macros]])for(const definition of items||[])if(definition.id!==view)palette.push({id:kind+':'+definition.id,title:definition.name});
       const symbolActions={dispatcherCall:'Call',dispatcherBind:'Bind',dispatcherUnbind:'Unbind',dispatcherEvent:'Event',interfaceCall:'Message'};
       for(const [kind,items] of [['dispatcher',data.dispatchers],['interface',data.interfaces]])for(const symbol of items||[]){
@@ -2129,7 +2130,9 @@ export function nativeEditorSession(bridge) {
       const index=doc.data[key].findIndex(row=>row.id===id);
       return index<0?[]:[key,String(index)];
     },
+    // Members of the open blueprint; `locals` lists every function's own variables.
     'blueprint.members': () => ({
+      locals:(assetOfKind('blueprint').data.functions||[]).filter(d=>d.localVariables?.length).map(d=>({view:d.id,name:d.name,variables:d.localVariables})),
       types:Object.entries(variableTypes).filter(([id])=>id!=='record').map(([id,label])=>({id,label})),
       variables:assetOfKind('blueprint').data.variables,
       dispatchers:assetOfKind('blueprint').data.dispatchers||[],interfaces:assetOfKind('blueprint').data.interfaces||[]
@@ -2153,6 +2156,11 @@ export function nativeEditorSession(bridge) {
         graph.edges=graph.edges.filter(edge=>!(ids.has(edge.from.node)&&changed.has(edge.from.pin.split('.')[0])||ids.has(edge.to.node)&&changed.has(edge.to.pin.split('.')[0])));
       }
       change(doc,next);return response(doc);
+    },
+    // action: add (view + local:true = local variable of that function), rename, type, value (default), delete.
+    'blueprint.variableEdit': async ({path,action,id,view,local=false,name,type,array,value,expectedRevision})=>{
+      const doc=assetOfKind('blueprint',targetDocument(path));await check(doc,expectedRevision);let result;await editGraph(doc,root=>{result=editBlueprintVariable(root,{action,id,view,local,name,type,array,value});});
+      return {...await response(doc),variable:result.variable,local:result.local,removedNodes:action==='delete'?result.nodes:0,removedConnections:result.connections||0};
     },
     'blueprint.memberAdd': async ({kind,name,type,inputs=[],outputs=[],expectedRevision})=>{
       const doc=assetOfKind('blueprint');

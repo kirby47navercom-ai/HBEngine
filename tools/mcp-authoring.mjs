@@ -2,8 +2,9 @@
 // write a blueprint graph or many scene objects in one undoable edit, compact readable views, project validation.
 // `access` is the part of the editor session they need; every write is prepared on a copy and applied once.
 import path from 'node:path';
-import {catalog,defaultInputValue,effectivePins,basePins,fieldsFor,graphContext,makeDefinition,makeNode,nodeTitle,splitPin,validBlueprint,validValue,variableTypes,defaultsFor} from '../prototype/blueprint-model.js';
+import {catalog,defaultInputValue,effectivePins,basePins,fieldsFor,graphContext,localVariableOwner,localVariablesOf,makeDefinition,makeNode,nodeTitle,splitPin,validBlueprint,validValue,variableTypes,defaultsFor} from '../prototype/blueprint-model.js';
 import {connectAutomatic,nodeBounds} from '../prototype/blueprint-connections.js';
+import {editBlueprintVariable} from '../prototype/blueprint-variables.js';
 import {addSceneComponent,componentDefinitions,componentDefaults,editComponentProperty,objectComponents,physicsGeometryError,validComponentProperties} from '../prototype/scene-components.js';
 import {createPlacedObject,placementCatalog} from '../prototype/placement-catalog.js';
 import {removeSceneObjects,validParent} from '../prototype/scene-editor.js';
@@ -94,14 +95,15 @@ function endpoint(graph,text,direction,where){
   if(!pin)throw Error(where+': "'+id+'" ('+node.key+')에 '+(direction==='out'?'출력':'입력')+' 핀 "'+name+'"이 없어요. 있는 핀: '+pinList(node,direction,graph));
   return {node:id,pin:pin.id,type:pin.type};
 }
-function findVariable(root,name){const v=root.variables.find(v=>v.id===name)||root.variables.find(v=>v.name===name);return v;}
+// Inside a function its local variables win over a class variable of the same name.
+function findVariable(graph,name){const locals=graph.localVariables||[];return locals.find(v=>v.name===name)||graph.variables.find(v=>v.id===name)||graph.variables.find(v=>v.name===name);}
 function applySettings(root,graph,node,row,where){
   const inputs={...row.inputs},settings=nodeSettings[node.key]||{},options={...node.options};
   for(const key of ['valueType','variable','function','outputs'])if(row[key]!==undefined&&!own(inputs,key))inputs[key]=row[key];
   const take=key=>{const value=inputs[key];delete inputs[key];return value;};
   if(node.key==='getVariable'||node.key==='setVariable'){
-    const name=own(inputs,'variable')?take('variable'):node.variableId,variable=findVariable(root,name);
-    if(!variable)throw Error(where+': 변수 "'+(name??'')+'"가 없어요. inputs.variable에 이름을 적으세요. 있는 변수: '+(root.variables.map(v=>v.name+':'+v.type).join(', ')||'없음'));node.variableId=variable.id;
+    const name=own(inputs,'variable')?take('variable'):node.variableId,variable=findVariable(graph,name);
+    if(!variable)throw Error(where+': 변수 "'+(name??'')+'"가 없어요. inputs.variable에 이름을 적으세요. 있는 변수: '+(graph.variables.map(v=>v.name+':'+v.type).join(', ')||'없음'));node.variableId=variable.id;
   }
   if(node.key==='callFunction'||node.key==='callMacro'){
     const list=root[node.key==='callFunction'?'functions':'macros']||[],name=own(inputs,'function')?take('function'):node.definitionId,d=list.find(d=>d.id===name||d.name===name);
@@ -138,15 +140,24 @@ export function layoutNodes(graph,ids){
     top=bottom+50;
   }
 }
-function declareVariables(root,rows,warnings){
-  if(!Array.isArray(rows))throw Error('variables는 [{name,type,value}] 목록이에요.');
+// rows: {name,type,array,value} makes or changes, {name,rename} renames, {name,remove:true} deletes with its nodes. view: the function whose local variables they are.
+function declareVariables(root,rows,warnings,view){
+  if(!Array.isArray(rows))throw Error((view?'locals':'variables')+'는 [{name,type,value}] 목록이에요.');
+  const owner=view&&localVariableOwner(root,view);if(view&&!owner)throw Error('로컬 변수(locals)는 함수 그래프에만 있어요. view에 함수 이름을 적으세요.');
+  const list=()=>owner?owner.localVariables??=[]:root.variables;
   for(const row of rows){
-    const name=String(row?.name||'').trim(),where='변수 "'+name+'"';if(!name||name.length>80)throw Error('변수 이름을 1~80자로 적으세요.');
-    const old=root.variables.find(v=>v.name===name),type=row.type??old?.type;if(!own(variableTypes,type)||type==='record')throw Error(where+': type은 '+Object.keys(variableTypes).filter(t=>t!=='record').join(', ')+' 중에서 고르세요.');
-    const array=row.array??(old?.container==='array'),value=row.value??(old&&old.type===type&&(old.container==='array')===array?old.value:array?[]:defaultsFor(type));checkValue(where,{type,array},value);
-    if(old&&(old.type!==type||(old.container==='array')!==array))warnings.push(where+'의 자료형을 바꿨어요. 이 변수를 쓰던 연결을 확인하세요.');
-    const next={...old,id:old?.id||(safeId.test(name)&&!root.variables.some(v=>v.id===name)?name:'var_'+crypto.randomUUID().replaceAll('-','')),name,type,container:array?'array':'single',value:structuredClone(value)};
-    if(old)root.variables[root.variables.indexOf(old)]=next;else root.variables.push(next);
+    const name=String(row?.name||'').trim(),where=(view?'로컬 변수 "':'변수 "')+name+'"';if(!name||name.length>80)throw Error('변수 이름을 1~80자로 적으세요.');
+    const old=list().find(v=>v.name===name);
+    if(row.remove===true||row.rename!==undefined){
+      if(!old)throw Error(where+'가 없어요. 있는 변수: '+(list().map(v=>v.name).join(', ')||'없음'));
+      if(row.remove===true){const gone=editBlueprintVariable(root,{action:'delete',id:old.id});if(gone.nodes)warnings.push(where+'와 이 변수를 쓰던 노드 '+gone.nodes+'개, 연결 '+gone.connections+'개를 지웠어요.');continue;}
+      editBlueprintVariable(root,{action:'rename',id:old.id,name:row.rename});if(row.type===undefined&&row.array===undefined&&row.value===undefined)continue;
+    }
+    const type=row.type??old?.type;if(!own(variableTypes,type)||type==='record')throw Error(where+': type은 '+Object.keys(variableTypes).filter(t=>t!=='record').join(', ')+' 중에서 고르세요.');
+    const array=row.array??(old?.container==='array'),same=old&&old.type===type&&(old.container==='array')===array;if(row.value!==undefined)checkValue(where,{type,array},row.value);
+    if(!old){const made=editBlueprintVariable(root,{action:'add',view,local:!!view,name,type,array,value:row.value});if(!view&&safeId.test(name)&&![...root.variables,...(root.functions||[]).flatMap(d=>d.localVariables||[])].some(v=>v.id===name))made.variable.id=name;continue;}
+    if(!same){const changed=editBlueprintVariable(root,{action:'type',id:old.id,type,array});if(changed.nodes)warnings.push(where+'의 자료형을 바꿨어요. 이 변수를 쓰던 연결 '+changed.connections+'개가 끊겼어요.');}
+    if(row.value!==undefined)editBlueprintVariable(root,{action:'value',id:old.id,value:row.value});
   }
 }
 function declareFunctions(root,rows){
@@ -156,16 +167,18 @@ function declareFunctions(root,rows){
     if([...(root.functions||[]),...(root.macros||[])].some(d=>d.name===row?.name))throw Error(where+'가 이미 있어요. view에 이름을 적어 고치세요.');
     const made=makeDefinition(root,'function',row?.name);if(!made.ok)throw Error(where+': '+made.reason);
     const d=made.definition,[entry,exit]=d.graph.nodes;d.inputs.push(...ports(row.inputs,'inputs'));d.outputs.push(...ports(row.outputs,'outputs'));entry.id='entry';exit.id='return';d.graph.edges=[{from:{node:'entry',pin:'exec'},to:{node:'return',pin:'then'}}];
+    if(row.locals!==undefined)declareVariables(root,row.locals,[],d.id);
   }
 }
 const viewId=(root,view)=>{if(view===undefined||view==='event')return 'event';if(view==='construction'&&root.construction)return view;const d=[...(root.functions||[]),...(root.macros||[])].find(d=>d.id===view||d.name===view);if(!d)throw Error('그래프 "'+view+'"가 없어요. 있는 그래프: '+['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)].join(', '));return d.id;};
-export function editBlueprint(root,{view,variables,functions,components,nodes=[],connections=[],disconnect=[],remove=[]}={}){
+export function editBlueprint(root,{view,variables,locals,functions,components,nodes=[],connections=[],disconnect=[],remove=[]}={}){
   const warnings=[],inserted=[],replaced=[];
   for(const [name,list] of Object.entries({nodes,connections,disconnect,remove}))if(!Array.isArray(list)||list.length>1000)throw Error(name+'는 1000개 이하 목록이에요.');
   if(variables!==undefined)declareVariables(root,variables,warnings);
   if(functions!==undefined)declareFunctions(root,functions);
   if(components!==undefined)applyComponents(root,components,'블루프린트');
-  const id=viewId(root,view),graph=graphContext(root,id);
+  const id=viewId(root,view);if(locals!==undefined)declareVariables(root,locals,warnings,id);
+  const graph=graphContext(root,id);
   for(const node of remove){if(!graph.nodes.some(n=>n.id===node))throw Error('지울 노드 "'+node+'"가 없어요. 있는 노드: '+graph.nodes.map(n=>n.id).slice(0,40).join(', '));}
   if(remove.length){const gone=new Set(remove);graph.nodes=graph.nodes.filter(n=>!gone.has(n.id));graph.edges=graph.edges.filter(e=>!gone.has(e.from.node)&&!gone.has(e.to.node));if(graph.comments?.length)graph.comments=graph.comments.map(c=>({...c,nodeIds:c.nodeIds.filter(n=>!gone.has(n))}));if(root.watches)root.watches=root.watches.filter(w=>w.view!==id||!gone.has(w.node));}
   const fresh=[],seen=new Set();
@@ -204,12 +217,13 @@ export function graphWarnings(graph){
   if(graph.nodes.length&&!graph.nodes.some(isEvent))rows.push({node:'',message:'이벤트 노드가 없어 아무것도 실행되지 않아요. beginPlay, tick, input 중 하나로 시작하세요.'});
   return rows;
 }
+const variableText=v=>v.name+':'+v.type+(v.container==='array'?'[]':'')+'='+short(v.value,60);
 export function describeBlueprint(root,view){
   const id=viewId(root,view),graph=graphContext(root,id);
-  const nodes=graph.nodes.map(n=>{const linked=new Set(graph.edges.filter(e=>e.to.node===n.id).map(e=>e.to.pin)),values=Object.fromEntries(basePins(n,'in',graph).filter(p=>p.type!=='exec'&&!linked.has(p.id)&&!(n.splitPins||[]).includes('in:'+p.id)).map(p=>[p.id,defaultInputValue(n,p)])),variable=n.variableId&&root.variables.find(v=>v.id===n.variableId)?.name;
+  const nodes=graph.nodes.map(n=>{const linked=new Set(graph.edges.filter(e=>e.to.node===n.id).map(e=>e.to.pin)),values=Object.fromEntries(basePins(n,'in',graph).filter(p=>p.type!=='exec'&&!linked.has(p.id)&&!(n.splitPins||[]).includes('in:'+p.id)).map(p=>[p.id,defaultInputValue(n,p)])),variable=n.variableId&&graph.variables.find(v=>v.id===n.variableId)?.name;
     return {id:n.id,key:n.key,title:nodeTitle(n,graph),...(variable?{variable}:{}),...(n.options?n.options:{}),...(n.valueType?{valueType:n.valueType}:{}),...(Object.keys(values).length?{inputs:values}:{}),...(n.enabled===false?{enabled:false}:{})};});
   return {view:id==='event'?'event':view,parentClass:root.settings?.parentClass,graphs:['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.name),...(root.macros||[]).map(d=>d.name)],
-    variables:root.variables.map(v=>v.name+':'+v.type+(v.container==='array'?'[]':'')+'='+short(v.value,60)),components:root.components.map(c=>c.type),nodes,connections:graph.edges.map(edgeText),...(rows=>rows.length?{warnings:rows.map(r=>r.message)}:{})(graphWarnings(graph))};
+    variables:root.variables.map(variableText),...(localVariableOwner(root,id)?{locals:localVariablesOf(root,id).map(variableText)}:{}),components:root.components.map(c=>c.type),nodes,connections:graph.edges.map(edgeText),...(rows=>rows.length?{warnings:rows.map(r=>r.message)}:{})(graphWarnings(graph))};
 }
 
 // ---- scene ----

@@ -24,6 +24,7 @@ export const guide=`# Building a game in HBEngine through MCP
 - Object pins take "self", an object id, or a connection. A blueprint attached to an object runs once per object, and "self" is that object.
 - Connections are written "tick.then -> move.exec". "tick -> move" is the same for exec pins. One field of a vector pin is "pos.return.x".
 - int/float/bool to string and int to float are converted automatically.
+- A function can have local variables (hbengine_blueprint_write view + locals). Every call starts from their defaults, recursive calls included.
 - Multiply speeds by the tick delta so movement does not depend on the frame rate.
 
 ## Recipes

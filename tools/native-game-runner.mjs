@@ -11,7 +11,7 @@ import {NativeModelInstances} from './native-model-instances.mjs';
 import {NativePresentationQueue} from './native-presentation-queue.mjs';
 import {openNativeUIPipe} from './native-ui-pipe.mjs';
 import {NativeInputQueue} from './native-input-queue.mjs';
-import {basePins,blueprintGraphView,fieldsFor,graphContext,nodeTitle} from '../prototype/blueprint-model.js';
+import {basePins,blueprintGraphView,fieldsFor,graphContext,localVariablesOf,nodeTitle} from '../prototype/blueprint-model.js';
 import readline from 'node:readline';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -69,7 +69,7 @@ function nativeBreakpointSnapshot(vm,node,frame){
  }
  return {file,view,node:current?.node||node.id,actor:b.self,title:nodeTitle(node,g).slice(0,256),
   stack:stack.slice(-16).map(row=>row.slice(0,100)),watched,
-  variables:root.variables.slice(0,32).map(row=>({title:row.name.slice(0,100),value:display(b.variables.get(row.id))}))};
+  variables:[...localVariablesOf(root,view).filter(row=>frame.locals?.has(row.id)).slice(0,32).map(row=>({title:'로컬 · '+row.name.slice(0,100),value:display(frame.locals.get(row.id))})),...root.variables.slice(0,32).map(row=>({title:row.name.slice(0,100),value:display(b.variables.get(row.id))}))]};
 }
 import {installCrashReports} from './crash-report.mjs';
 export async function nativeGameMain(options){

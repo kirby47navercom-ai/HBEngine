@@ -133,7 +133,7 @@ export function overrideBlueprintFunction(root,id){
   if(!blueprintOverrideAllowed(root,parent))throw Error('Public 또는 Protected 부모 함수를 선택하세요. Private 함수는 재정의할 수 없어요.');
   const data=serializeBlueprint(root),entry={...makeNode('functionInput',40,50),definitionId:id},exit={...makeNode('functionOutput',720,50),definitionId:id},call={...makeNode('callParent',360,50),parentFunctionId:id};
   const definition={...copy(parent),graph:{nodes:[entry,call,exit],edges:[...parent.inputs.map(p=>({from:{node:entry.id,pin:p.id},to:{node:call.id,pin:p.id}})),...parent.outputs.map(p=>({from:{node:call.id,pin:p.id},to:{node:exit.id,pin:p.id}}))],comments:[]}};
-  delete definition.parentImplementation;data.functions??=[];data.functions.push(definition);return data;
+  delete definition.parentImplementation;delete definition.localVariables;data.functions??=[];data.functions.push(definition);return data;
 }
 
 export function authoredGraphContext(root,view='event'){
