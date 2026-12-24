@@ -1,15 +1,9 @@
 import {registerDeferredTexture} from '../prototype/deferred-texture-source.js';
-import {closeNativeRuntime} from './native-runtime-close.mjs';
-import {openNativeContent} from './native-package-content.mjs';
-import {packagedModuleError} from './packaged-module-error.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {createHash} from 'node:crypto';
 import {createCanvas,loadImage,ImageData,GlobalFonts} from '@napi-rs/canvas';
 import * as THREE from 'three';
-import {nativeModuleKey} from '../prototype/native-entry.js';
-import {NativeHost} from './native-host.mjs';
 import {AudioRouting} from '../prototype/audio-mixer.js';
 import {openNativeWavStream,openNativeAudioStream} from './native-wav-stream.mjs';
 import {isCompressedAudio,openCompressedFormat} from './native-compressed-stream.mjs';
@@ -18,14 +12,7 @@ import {AudioWorkletNode} from 'node-web-audio-api';
 import {readProjectManifest} from './project-manifest.mjs';
 import {projectBytes} from './project-bytes.mjs';
 
-// The package is the only file authority. No local HTTP server, DOM or browser.
-export async function openNativePackage(directory){
- const content=await openNativeContent(directory),{root,project,manifest,url,resolve,readBytes,stream,locate,modulePath:confined}=content;
- const host=new NativeHost(),aot=new Map();
- for(const row of manifest.nativeModules||[]){try{aot.set(row.signature,host.registerBinary(await confined(row.binary),row.metadata));}catch(error){const failure=packagedModuleError(path.join(root,row.binary),error);await closeNativeRuntime([()=>host.close(),()=>content.close()],failure);throw failure;}}
- host.build=async(header,source,entry={})=>{const key=createHash('sha256').update(nativeModuleKey(header,source,entry)).digest('hex'),built=aot.get(key);if(!built)throw Error('미리 컴파일한 C++ 모듈이 없어요. 게임을 다시 빌드하세요.');return built;};
- let closeJob;return {root,project,manifest,host,url,resolve,readBytes,stream,locate,close:()=>closeJob??=closeNativeRuntime([()=>host.close(),()=>content.close()])};
-}
+export {openNativePackage} from './native-package.mjs';
 
 export async function openNativeEditorProject(file,{scene,width,height,rate,spawn}){
  const record=await readProjectManifest(file),{project}=record;
