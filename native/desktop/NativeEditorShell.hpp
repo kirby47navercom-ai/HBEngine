@@ -5282,7 +5282,8 @@ private:
             // Three players in one go: the first window hosts, two hidden ones join, all end together.
             showDocument(request("document.open",{{"path","Assets/Scenes/NativeCameras.hbscene.json"}}));
             auto playersReport=smoke;playersReport+=L".players.json";command(static_cast<Command>(PlayPlayers1+2));
-            startPlay(playersReport);const int peers=peerCount;waitForPlaySmoke();command(PlayPlayers1);
+            const auto breaks=playBreaks;const auto debugged=playDebug; // the report below tells these of the breakpoint run
+            startPlay(playersReport);const int peers=peerCount;waitForPlaySmoke();command(PlayPlayers1);playBreaks=breaks;playDebug=debugged;
             const auto network=Json::parse(read(playersReport)).value("network",Json::object());
             JOBOBJECT_BASIC_ACCOUNTING_INFORMATION left{};for(int i=0;i<300;++i){QueryInformationJobObject(peerJob,JobObjectBasicAccountingInformation,&left,sizeof(left),nullptr);if(!left.ActiveProcesses)break;Sleep(100);}
             if(peers!=2||network.value("players",Json::array()).size()!=3||network.value("state",std::string())!="playing"||left.ActiveProcesses)throw std::runtime_error("Native play with several players failed: "+std::to_string(peers)+" "+std::to_string(left.ActiveProcesses)+" "+network.dump());
