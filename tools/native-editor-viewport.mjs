@@ -19,6 +19,8 @@ import {denseMeshSource} from '../prototype/dense-mesh-source.js';
 import {installNativeAssets} from './native-game-platform.mjs';
 import {projectBytes,projectText} from './project-bytes.mjs';
 import {editorEffects} from './native-editor-effects.mjs';
+import {ragdollLines} from './native-editor-physics.mjs';
+import {generateRagdoll} from '../prototype/ragdoll-asset.js';
 import {defaultViewportSettings} from '../prototype/viewport-controls.js';
 import {applyViewportDirection,fitViewportSelection,viewportDirections} from '../prototype/viewport-presentation.js';
 
@@ -69,7 +71,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   let selection='', gizmo, handles, models=new Set(), groups=new Map(), owners=new Map();
   let editorHiddenApplied=new Set(),solidGizmo=null,collisionView=null,particleClock=0,particleRestartSeen=0,effects=null;const streamingRings=new Map();
   const ringMaterials=[new THREE.LineBasicMaterial({color:0x7bdc8a,depthTest:false,transparent:true,opacity:.9}),new THREE.LineBasicMaterial({color:0xf0a35a,depthTest:false,transparent:true,opacity:.9})];
-  let splineLine=null,splineKey='';
+  let splineLine=null,splineKey='';let ragdollView=null,ragdollData=null,ragdollKey='';
   const unitRing=new THREE.BufferGeometry().setFromPoints(Array.from({length:64},(_,i)=>new THREE.Vector3(Math.cos(i/64*Math.PI*2),0,Math.sin(i/64*Math.PI*2))));
   let previewTransform,worldOutline,outlineKey;
   // The last gizmo drag draft stays on screen across redraws until the drag commits or cancels (no snap-back frames).
@@ -110,7 +112,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   const releaseVisual=()=>{
     if (!world) return;
     if(worldOutline){worldOutline.geometry.dispose();worldOutline.material.dispose();worldOutline=null;}
-    outlineKey=null;if(splineLine){splineLine.geometry.dispose();splineLine.material.dispose();splineLine=null;}
+    ragdollView?.geometry.dispose();ragdollView?.material.dispose();ragdollView=null;ragdollKey='';outlineKey=null;if(splineLine){splineLine.geometry.dispose();splineLine.material.dispose();splineLine=null;}
     gizmo?.geometry.dispose();gizmo?.material.dispose();gizmo=null;
     handles?.geometry.dispose();handles?.material.dispose();handles=null;
     effects?.dispose();effects=null;
@@ -528,6 +530,11 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     if(gizmo.parent!==world)world.add(gizmo);
     // Show Collision (Unreal Alt+C): every collider's shape as wire lines, triggers in yellow.
     if(showCollision){collisionView??=new CollisionPreview(world);if(collisionView.group.parent!==world)world.add(collisionView.group);collisionView.update(data.objects,new Set(selection?[selection]:[]),{all:true,visible:!gameView});}else collisionView?.update([],new Set(),{visible:false});
+    // Show Collision also shows the bodies of the selected ragdoll on its bones.
+    {const p=group&&showCollision&&!gameView?enabledComponent(data.objects.find(o=>o.id===selection)||{},'Ragdoll'):null,key=p?selection+'|'+p.asset:'';
+      if(key!==ragdollKey){ragdollKey=key;ragdollData=null;if(p){try{const asset=p.asset?await read(p.asset):null;ragdollData=asset?.bodies?.length?asset:generateRagdoll(group);}catch{}}}
+      if(ragdollView){ragdollView.removeFromParent();ragdollView.geometry.dispose();ragdollView.material.dispose();ragdollView=null;}
+      if(ragdollData&&group){ragdollView=ragdollLines(group,ragdollData);world.add(ragdollView);}}
     // Level streaming ranges (Unreal streaming volumes): load radius green, unload radius orange, around each LevelStreaming object.
     const ringsUsed=new Set();
     if(showStreaming&&!gameView)for(const object of data.objects){const root=groups.get(object.id);if(!root||object.visible===false)continue;for(const c of object.components||[]){if(c.type!=='LevelStreaming'||c.properties?.enabled===false)continue;const center=root.getWorldPosition(new THREE.Vector3());
@@ -667,7 +674,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     }finally{for(const n of hiddenForFrame)n.visible=true;if(pane)delete active.userData.gameViews;}
     const {backend,shaderPreparation,calls,cameraViews,upscales,ldrAntiAliasingPasses,dense,gpuTimeMs}=renderer.hbDiagnostics();denseMeshes.drawn=dense?{...dense,gpuMs:gpuTimeMs}:null;
     const ms=(a,b)=>Math.round((timing[b]-timing[a])*100)/100;
-    return {animating,effects:effects?.state()||[],editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,splineLine:splineLine?.geometry.attributes.position.count||0,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:{...sceneStats(),...(dense?{denseDrawn:dense.drawnTriangles,denseSource:dense.sourceTriangles,denseClusters:dense.drawnClusters}:{})}}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
+    return {animating,effects:effects?.state()||[],editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,ragdollLines:ragdollView?.geometry.attributes.position.count||0,splineLine:splineLine?.geometry.attributes.position.count||0,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:{...sceneStats(),...(dense?{denseDrawn:dense.drawnTriangles,denseSource:dense.sourceTriangles,denseClusters:dense.drawnClusters}:{})}}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
   }
   // Lightmap bake input: one row per drawn object, world matrices current.
   const bakeRows=objects=>objects.flatMap(object=>{const root=groups.get(object.id);if(!root)return[];root.updateMatrixWorld(true);const renderer=(object.components||[]).find(c=>c.type==='MeshRenderer');return[{object,root,contribute:!!renderer&&renderer.properties?.enabled!==false&&renderer.properties?.contributeGI!==false}];});

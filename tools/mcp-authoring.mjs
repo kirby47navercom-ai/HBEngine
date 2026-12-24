@@ -21,6 +21,7 @@ import {effectCatalog,effectErrorText,normalizeEffect} from '../prototype/vfx-gr
 import {effectTemplates} from '../prototype/vfx-templates.js';
 import {describeEffect} from '../prototype/vfx-editing.js';
 import {pluginNamesIn} from './project-plugins.mjs';
+import {completeObject,makePhysics,physicsAssets,physicsTypes} from './native-editor-physics.mjs';
 import {missingPluginMessage} from '../prototype/features/index.js';
 
 // Node settings that are not pins. `inputs` accepts them next to pin values so a caller needs one place only.
@@ -380,6 +381,8 @@ export function authoringMethods(access){
     const near=(await project().files()).map(f=>f.path).filter(p=>assetKind(p)===kind).slice(0,20);throw Error('파일이 없어요: '+file+'. 새로 만들려면 create:true를 넣으세요. 있는 '+kind+': '+(near.join(', ')||'없음'));
   };
   const summary=doc=>({path:doc.path,undoSteps:doc.history.length});
+  // Writes a generated physics asset over the one in use, or as a new file named after the object.
+  const savePhysics=async(object,type,data,file)=>{const {kind,folder,suffix}=physicsAssets[type];if(!file){const base=(object.name||object.id).replace(/[^\p{L}\p{N}_-]+/gu,'_')+suffix;let name=base;for(let n=2;documents().has(folder+'/'+name+assetSuffix[kind])||await project().read(folder+'/'+name+assetSuffix[kind]).then(()=>true,()=>false);n++)name=base+n;file=await makeFile({folder,name},kind);}change(await load(file),data);return file;};
   const makeFile=async(t,kind,parent)=>{await project().mkdir(t.folder).catch(()=>{});return (await project().create(t.folder,kind,t.name,parent)).path;};
   return {
     'ai.discover':discover,
@@ -421,6 +424,18 @@ export function authoringMethods(access){
       const {data,errors}=normalizeEffect(source);if(errors.length)throw Error('이펙트를 저장하지 않았어요. 고칠 곳:\n'+effectErrorText(errors));
       const t=await target(file,'vfx',create);data.name||=path.posix.basename(t.file).slice(0,-assetSuffix.vfx.length);const doc=await load(t.exists?t.file:await makeFile(t,'vfx'));change(doc,data);
       return {...(t.exists?{}:{created:true}),...summary(doc),emitters:data.emitters.map(e=>({name:e.name,modules:e.spawn.length+e.initialize.length+e.update.length+e.output.length}))};
+    },
+    // One command that makes an object fall limp, break or bend: component, missing parts, a try on the real mesh, optional asset.
+    'ai.physics':async({path:file,object:wanted,make,properties={},save=false})=>{
+      const type=physicsTypes[make];if(!type)throw Error('make는 '+Object.keys(physicsTypes).join(', ')+' 중 하나예요.');const t=await target(file??record().manifest.startupScene,'scene'),doc=await load(t.file),next=structuredClone(doc.data);
+      await editScene(next,{modify:[{object:wanted,components:{[type]:properties}}]},helpers,doc);const object=next.objects.find(o=>o.id===wanted||o.name===wanted),made=await makePhysics(project(),object,type,async f=>(await load(f)).data),notes=completeObject(object,type,made);
+      const component=object.components.find(c=>c.type===type);if(save&&physicsAssets[type]){component.properties.asset=await savePhysics(object,type,made.data,component.properties.asset);}
+      change(doc,next);return {...summary(doc),object:object.id,component:type,properties:component.properties,...made.summary,...(notes.length?{notes}:{}),check:'hbengine_play with this object in watch, then read '+({Ragdoll:'ragdoll',Destructible:'destruction',SoftBody:'softBody'})[type]};
+    },
+    // The button of the details panel: saves what the component generates as an asset and uses it.
+    'physics.asset':async({path:file,id,component:componentId})=>{
+      const doc=await load(file),next=structuredClone(doc.data),object=next.objects?.find(o=>o.id===id);if(!object)throw Error('장면에서 오브젝트를 고르세요.');const component=object.components.find(c=>c.id===componentId);if(!physicsAssets[component?.type])throw Error('래그돌이나 부서지는 물체 컴포넌트를 고르세요.');
+      const old=component.properties.asset;component.properties.asset='';const made=await makePhysics(project(),object,component.type,async()=>null);component.properties.asset=await savePhysics(object,component.type,made.data,old);change(doc,next);return response(doc);
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;

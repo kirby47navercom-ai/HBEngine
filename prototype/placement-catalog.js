@@ -33,6 +33,8 @@ export const placementCatalog=[
   ['vehicle','Vehicle · 차량','물리','cube',{Rigidbody:{mass:1200},BoxCollider:{center:[0,.5,0]},RaycastVehicle:{}}],
   ['physicsCube','Physics Cube · 물리 큐브','물리','cube',{Rigidbody:{}}],
   ['physicsSphere','Physics Sphere · 물리 구','물리','sphere',{Rigidbody:{}}],
+  ['breakableCrate','Breakable Crate · 부서지는 상자','물리','cube',{Rigidbody:{mass:12},Destructible:{pattern:'splinters'}}],
+  ['jelly','Jelly · 젤리','물리','cube',{SoftBody:{}}],
   ['trigger','Trigger Box · 감지 영역','물리','empty',{BoxCollider:{trigger:true}}],
   ['animationBudget','Animation Budget · 애니메이션 예산','최적화','empty',{AnimationBudget:{}}],
   ['directionalLight','Directional Light · 태양광','조명'],['pointLight','Point Light · 점 광원','조명'],['spotLight','Spot Light · 스포트 광원','조명'],

@@ -113,6 +113,13 @@ try{
   await fails('call',{method:'project.open',params:{file:record.file}},/편집기에서 직접/);await fails('patch',{path:'../outside.json',text:'x'},/./);
   await call('create_asset',{kind:'material',folder:'Assets/Materials',name:'M_Red'});await call('call',{method:'document.close',params:{path:'Assets/Materials/M_Red.hbmaterial.json'}});await call('call',{method:'content.delete',params:{path:'Assets/Materials/M_Red.hbmaterial.json'}});assert.equal((await fs.readdir(process.env.HB_EDITOR_TRASH_DIR)).length,1);
   await call('scene_write',{path:'Assets/Scenes/Level2',create:true,add:[{kind:'camera',position:[0,1,5]}]});
+  // One call makes a ragdoll, a breakable crate or a jelly; mistakes about the mesh are readable; a saved asset is used.
+  const {humanoid}=await import('./skeletal-fixture.mjs');await fs.writeFile(path.join(record.root,'Assets/Hero.glb'),humanoid());const fall='Assets/Scenes/Fall.hbscene.json';
+  await call('scene_write',{path:fall,create:true,add:[{id:'Eye',kind:'camera',position:[0,2,8]},{id:'Ground',kind:'cube',position:[0,-.5,0],scale:[40,1,40]},{id:'Guard',kind:'empty',position:[0,0,0],components:{MeshRenderer:{mesh:'Assets/Hero.glb'},Health:{}}},{id:'Crate',kind:'cube',position:[3,6,0],components:{Rigidbody:{mass:12}}},{id:'Jelly',kind:'cube',position:[-3,1,0]},{id:'Nothing',kind:'empty',position:[9,0,0]}]});
+  const doll=await call('physics',{path:fall,object:'Guard',make:'ragdoll',properties:{startOnPlay:true},save:true});assert.equal(doll.bodies.length,18);assert.match(doll.properties.asset,/Guard_Physics\.hbphysicsasset\.json$/);
+  const crate=await call('physics',{path:fall,object:'Crate',make:'destructible',properties:{pieces:12,strength:10}});assert.ok(crate.pieces>=10&&crate.kg===12);assert.ok((await call('physics',{path:fall,object:'Jelly',make:'softBody'})).closedMesh);
+  await fails('physics',{path:fall,object:'Nothing',make:'destructible'},/메시가 없어요/);await fails('physics',{path:fall,object:'Crate',make:'ragdoll'},/뼈가 있는 모델/);
+  const fell=await call('play',{scene:fall,watch:['Guard','Crate','Jelly'],seconds:4});assert.ok(fell.ok,JSON.stringify(fell.error));const text=JSON.stringify(fell.objects);assert.match(text,/"state":"full"/);assert.match(text,/"state":"broken"/);assert.match(text,/"kind":"jelly"/);
   assert.ok((await call('save')).saved>=3);assert.ok(JSON.parse(await disk(scene)).objects.some(o=>o.id==='Hero'));
 
   let picture=null;
