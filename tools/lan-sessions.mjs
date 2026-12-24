@@ -40,6 +40,7 @@ class LanConnection{
   alive(){const now=Date.now();if(now-this.heard>DEAD_MS){this.reason='lost';this.socket.destroy();return;}this.frame(3,Buffer.alloc(0));if(this.peer||!this.server)this.seal(Buffer.alloc(0));}
   frame(kind,bytes){if(this.closed||this.socket.destroyed)return;if(this.socket.writableLength>8388608){this.reason='slow';this.socket.destroy();return;}const head=Buffer.alloc(5);head.writeUInt32LE(bytes.length+1,0);head[4]=kind;this.socket.write(Buffer.concat([head,bytes]));this.traffic.tcpOut+=bytes.length+5;}
   receive(data){
+    if(this.closed)return;
     this.heard=Date.now();this.traffic.tcpIn+=data.length;this.chunks.push(data);this.size+=data.length;
     while(this.size>=5){
       let all=this.chunks.length>1?Buffer.concat(this.chunks):this.chunks[0];const length=all.readUInt32LE(0);if(length<1||length>MAX_FRAME){this.reason='protocol';this.socket.destroy();return;}
@@ -108,7 +109,7 @@ export function createLanSessions({bind=process.env.HB_NET_BIND||'0.0.0.0',port}
         if(data[0]!==QUERY||data.length<1200)return;let nonce;try{nonce=JSON.parse(data.subarray(1).toString('utf8')).nonce;}catch{return;}if(!/^[0-9a-f]{16}$/.test(nonce||''))return;
         udp.send(Buffer.concat([Buffer.from([REPLY]),Buffer.from(JSON.stringify({nonce,id,locator,info:current,...(current.visibility==='public'?{key:secret}:{})}))]),from.port,from.address,()=>{});
       });
-      const listen=at=>new Promise((resolve,reject)=>{const failed=error=>{server.off('error',failed);reject(error);};server.once('error',failed);server.listen(at,bind,()=>{server.off('error',failed);server.on('error',()=>{});const bound=server.address().port,udpFailed=error=>{server.close();reject(error);};udp.once('error',udpFailed);udp.bind(bound,bind,()=>{udp.off('error',udpFailed);resolve(bound);});});});
+      const listen=at=>new Promise((resolve,reject)=>{const failed=error=>{server.off('listening',ready);reject(error);},ready=()=>{server.off('error',failed);server.on('error',()=>{});const bound=server.address().port,udpFailed=error=>{server.close();reject(error);};udp.once('error',udpFailed);udp.bind(bound,bind,()=>{udp.off('error',udpFailed);resolve(bound);});};server.once('error',failed);server.once('listening',ready);server.listen(at,bind);});
       const used=[];let bound;for(const at of wanted!==undefined?[wanted]:Array.from({length:LAN_PORTS},(_,i)=>LAN_PORT+i))try{bound=await listen(at);break;}catch(error){used.push(at+' '+error.code);if(!['EADDRINUSE','EACCES'].includes(error.code))break;}
       if(!bound)throw Error('세션 포트를 열지 못했어요 ('+used.join(', ')+'). 다른 포트를 정하거나 그 포트를 쓰는 프로그램을 닫아 주세요.');
       const session={id,code:key?undefined:showCode(locator,secret),key:secret,port:bound,address:(local||bind!=='0.0.0.0'?bind:targets().length>1?Object.values(os.networkInterfaces()).flat().find(r=>r.family==='IPv4'&&!r.internal).address:'127.0.0.1')+':'+bound,
