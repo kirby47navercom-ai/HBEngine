@@ -11,7 +11,7 @@ import {NativeModelInstances} from './native-model-instances.mjs';
 import {NativePresentationQueue} from './native-presentation-queue.mjs';
 import {openNativeUIPipe} from './native-ui-pipe.mjs';
 import {NativeInputQueue} from './native-input-queue.mjs';
-import {basePins,blueprintGraphView,fieldsFor,graphContext,localVariablesOf,nodeTitle} from '../prototype/blueprint-model.js';
+import {debugSnapshot} from '../prototype/blueprint-debug.js';
 import readline from 'node:readline';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -41,43 +41,13 @@ import {ViewBlend} from '../prototype/view-blend.js';
 import {encodePng,screenshotFile} from './png-encode.mjs';
 import {createNativeVideos} from './native-video.mjs';
 
-function nativeBreakpointSnapshot(vm,node,frame){
- const {b,g,outputs,stack}=frame,root=b.root,origins=root.inheritance?.nodeOrigins||{};
- const current=origins[node.id],actor=vm.object(b.self);
- const file=current?.path||actor?.blueprintAsset||root.inheritance?.path||'';
- const view=current?.view||blueprintGraphView(root,g);
- const display=value=>{
-  if(value===undefined)return '미실행';
-  if(typeof value==='string')return value.slice(0,256);
-  if(value===null||typeof value!=='object')return String(value);
-  if(Array.isArray(value))return '['+value.slice(0,8).map(item=>item!==null&&typeof item==='object'?'…':String(item).slice(0,32)).join(', ')+(value.length>8?', …':'')+']';
-  return '{'+Object.keys(value).slice(0,8).map(key=>key.slice(0,24)).join(', ')+'}';
- };
- const watched=[];
- for(const watch of root.watches||[]){
-  if(watch.direction!=='out'||watch.view!==view||watched.length>=40)continue;
-  const graph=graphContext(root,watch.view),source=graph.nodes.find(row=>row.id===watch.node);
-  if(!source)continue;
-  const [pin,...members]=watch.pin.split('.');
-  const output=basePins(source,'out',graph).find(row=>row.id===pin);
-  let type=output?.type,info=output?.structInfo,value=outputs.get(source.id)?.[pin];
-  for(const member of members){
-   const fields=fieldsFor(type,info,graph.native),index=fields.findIndex(row=>row.id===member);
-   value=Array.isArray(value)?value[index]:value?.[member];type=fields[index]?.type;info=fields[index]?.structInfo;
-  }
-  watched.push({title:nodeTitle(source,graph).slice(0,100)+' · '+watch.pin.slice(0,100),value:display(value)});
- }
- return {file,view,node:current?.node||node.id,actor:b.self,title:nodeTitle(node,g).slice(0,256),
-  stack:stack.slice(-16).map(row=>row.slice(0,100)),watched,
-  variables:[...localVariablesOf(root,view).filter(row=>frame.locals?.has(row.id)).slice(0,32).map(row=>({title:'로컬 · '+row.name.slice(0,100),value:display(frame.locals.get(row.id))})),...root.variables.slice(0,32).map(row=>({title:row.name.slice(0,100),value:display(b.variables.get(row.id))}))]};
-}
 import {installCrashReports} from './crash-report.mjs';
 export async function nativeGameMain(options){
  installCrashReports(options['editor-project']?'play':'game');
  const directUIPipe=Number(options['ui-pipe-protocol'])===2?options['ui-pipe']:null,uiPipe=directUIPipe?null:await openNativeUIPipe(options['ui-pipe']),presentationQueue=new NativePresentationQueue({profile:!!options.report});let onUIQueued;
  const editor=options['editor-project'];
  if(editor&&!options['editor-state'])throw Error('편집기 플레이 저장 경로가 없어요.');
- let recordingOptions,recording,kioskReset=false,pausedVM,playPaused=false,audioHeld=false,pendingSteps=0;
+ let recordingOptions,recording,kioskReset=false,pausedVM,debugTarget=null,debugInstances=[],debugAt,playPaused=false,audioHeld=false,pendingSteps=0;
  // Editor profiler: frame time (start to start), logic time (frame start to presentation), GPU time, draw calls and memory.
  const profileState={last:0,simAt:0,frames:0,sum:0,max:0,logic:0,sent:0};
  const profileFrame=(start,vm)=>{const p=profileState;if(p.last){const dt=start-p.last;p.frames++;p.sum+=dt;p.max=Math.max(p.max,dt);p.logic+=Math.max(0,start-p.simAt);}p.last=start;if(start-p.sent<500||!p.frames)return;const d=renderer?.hbDiagnostics?.()||{},m=process.memoryUsage();void write({op:'profile',fps:1000*p.frames/p.sum,frameMs:p.sum/p.frames,maxFrameMs:p.max,logicMs:p.logic/p.frames,gpuMs:d.gpuTimeMs??null,calls:d.calls??null,objects:vm.objects?.length??0,heapMB:m.heapUsed/1048576,rssMB:m.rss/1048576,paused:playPaused}).catch(()=>{});Object.assign(p,{frames:0,sum:0,max:0,logic:0,sent:start});};
@@ -106,7 +76,7 @@ export async function nativeGameMain(options){
  if(options['render-binary']==='1')bridge.postBinaryMessage=(text,buffers)=>{void writeNativeRenderBinary(process.stdout,text,buffers).catch(error=>{throw error;});};
  const hostFrames=[];
  const lines=readline.createInterface({input:process.stdin,crlfDelay:Infinity});
- lines.on('line',line=>{try{const packet=JSON.parse(line);if(packet.channel==='hb.render'){for(const fn of listeners)fn({data:packet});return;}if(packet.channel==='hb.platform'){const r=requests.get(packet.id);if(r){requests.delete(packet.id);clearTimeout(r.timer);packet.ok?r.resolve(packet.value):r.reject(Error(packet.error));}return;}if(editor&&packet.event==='playPause'){playPaused=packet.paused===true;return;}if(editor&&packet.event==='playStep'){playPaused=true;pendingSteps=Math.min(pendingSteps+1,60);return;}if(packet.event==='debugContinue'&&editor&&pausedVM){const vm=pausedVM;pausedVM=null;vm.continue(packet.step===true);return;}if(packet.event==='stop'){closed=true;if(pausedVM){const vm=pausedVM;pausedVM=null;vm.hooks.ignoreBreakpoints=true;vm.continue();}for(const done of waiting.splice(0))done({stop:true});}if(packet.event==='hostFrame'){if(options.report&&hostFrames.length<4096)hostFrames.push(packet);return;}if(packet.event==='kioskReset'){kioskReset=true;return;}if(packet.event==='eject'){ejectToggle=true;return;}if(packet.event==='touchDevice'){ui.setTouch(packet.enabled===true);return;}if(packet.event==='tick'){if(Array.isArray(packet.displayModes))displayModes=packet.displayModes.filter(m=>Array.isArray(m)&&m.length===2&&m.every(Number.isInteger)).slice(0,256);if(waiting.length)waiting.shift()(packet);else if(!ticks.length)ticks.push(packet);}if(packet.event==='inputBatch'){if(!Array.isArray(packet.events)||packet.events.length>4096)throw Error('네이티브 입력 묶음 오류');for(const event of packet.events)inputQueue.push(event);}if(['input','text','composition','releaseInput'].includes(packet.event))inputQueue.push(packet);if(packet.event==='resize')resize=packet;}catch(error){void write({op:'error',message:error.stack});}});
+ lines.on('line',line=>{try{const packet=JSON.parse(line);if(packet.channel==='hb.render'){for(const fn of listeners)fn({data:packet});return;}if(packet.channel==='hb.platform'){const r=requests.get(packet.id);if(r){requests.delete(packet.id);clearTimeout(r.timer);packet.ok?r.resolve(packet.value):r.reject(Error(packet.error));}return;}if(editor&&packet.event==='playPause'){playPaused=packet.paused===true;return;}if(editor&&packet.event==='playStep'){playPaused=true;pendingSteps=Math.min(pendingSteps+1,60);return;}if(packet.event==='debugContinue'&&editor&&pausedVM){const vm=pausedVM;pausedVM=null;vm.continue(['','into','over','out'][Number(packet.step)]||false);return;}if(packet.event==='debugTarget'&&editor){debugTarget=debugInstances[packet.index-1]?.id||null;if(debugAt)debugAt[0].debugTarget=debugTarget;if(pausedVM){void write({op:'debugBreak',refreshed:true,...debugSnapshot(...debugAt)});}return;}if(packet.event==='stop'){closed=true;if(pausedVM){const vm=pausedVM;pausedVM=null;vm.hooks.ignoreBreakpoints=true;vm.continue();}for(const done of waiting.splice(0))done({stop:true});}if(packet.event==='hostFrame'){if(options.report&&hostFrames.length<4096)hostFrames.push(packet);return;}if(packet.event==='kioskReset'){kioskReset=true;return;}if(packet.event==='eject'){ejectToggle=true;return;}if(packet.event==='touchDevice'){ui.setTouch(packet.enabled===true);return;}if(packet.event==='tick'){if(Array.isArray(packet.displayModes))displayModes=packet.displayModes.filter(m=>Array.isArray(m)&&m.length===2&&m.every(Number.isInteger)).slice(0,256);if(waiting.length)waiting.shift()(packet);else if(!ticks.length)ticks.push(packet);}if(packet.event==='inputBatch'){if(!Array.isArray(packet.events)||packet.events.length>4096)throw Error('네이티브 입력 묶음 오류');for(const event of packet.events)inputQueue.push(event);}if(['input','text','composition','releaseInput'].includes(packet.event))inputQueue.push(packet);if(packet.event==='resize')resize=packet;}catch(error){void write({op:'error',message:error.stack});}});
  lines.on('close',()=>{closed=true;if(pausedVM){const vm=pausedVM;pausedVM=null;vm.continue();}for(const done of waiting.splice(0))done({stop:true});for(const r of requests.values()){clearTimeout(r.timer);r.reject(Error('네이티브 창이 종료됐어요.'));}requests.clear();});
  const canvas={width:pack.manifest.width,height:pack.manifest.height,clientWidth:pack.manifest.width,clientHeight:pack.manifest.height,pixelRatio:1};
  const stateDirectory=editor?options['editor-state']:process.env.HB_NATIVE_TEST_STATE||path.join(process.env.LOCALAPPDATA||process.env.TEMP,'HBEngine/Games',pack.manifest.id);
@@ -123,10 +93,11 @@ export async function nativeGameMain(options){
   await write({op:'ready',timingReport:!!options.report,compactFrameResponses:!options.report,rate:pack.manifest.targetFrameRate||120,displaySync,uncapped});
   const result=await runProject(editor||path.join(pack.root,'game.hbpack.json'),{interactive:true,developerRun:!!editor,...(playtest?{frames:playtest.frames,inputs:playtest.inputs}:{}),lazyPhysics:true,viewportSize:()=>[canvas.width,canvas.height],onWindow:async settings=>{if(settings.maxFps!==undefined){maxFps=settings.maxFps;return;}if(settings.cursorImage!==undefined){return send('window',{cursorImage:settings.cursorImage?await cursorPixels(settings.cursorImage):null});}if(settings.screenshot){screenshotPending=true;return;}return send('window',settings);},onRumble:settings=>send('rumble',settings),onLoading:(active,scene)=>send('loading',{active,text:pack.manifest.loadingText||'불러오는 중…'}),onLog:editor?message=>console.error('[print] '+String(message).slice(0,2000)):gameLog?message=>gameLog(message?.text??message):undefined,captureState:!!options.report,profile:!!options.report,storage:nativeGameStorage(stateDirectory),nativeHost:pack.host,openProject:async()=>pack,saveDirectory:path.join(stateDirectory,'Saves'),
    debugBreakpoint:editor?((vm,node,scope)=>{
+    if(debugTarget&&vm.debugTarget!==debugTarget){vm.debugTarget=debugTarget;if(vm.debugSkips(scope)){vm.continue();return;}} // a new world keeps the chosen object
     pausedVM=vm;
     if(closed){pausedVM=null;vm.hooks.ignoreBreakpoints=true;queueMicrotask(()=>vm.continue());return;}
     let snapshot;
-    try{snapshot=nativeBreakpointSnapshot(vm,node,scope);}
+    debugAt=[vm,node,scope];try{snapshot=debugSnapshot(vm,node,scope);debugInstances=snapshot.instances;}
     catch{snapshot={node:node.id,actor:scope.b.self,title:node.key};}
     void write({op:'debugBreak',...snapshot}).catch(()=>{pausedVM=null;vm.continue();});
    }):undefined,

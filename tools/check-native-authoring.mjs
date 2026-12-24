@@ -5,7 +5,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {createCanvas} from '@napi-rs/canvas';
 import {createAsset} from '../prototype/asset-documents.js';
-import {makeNode,connect} from '../prototype/blueprint-model.js';
+import {makeNode,connect,makeDefinition,graphContext} from '../prototype/blueprint-model.js';
 import {createPlacedObject} from '../prototype/placement-catalog.js';
 import {makeSceneComponent} from '../prototype/scene-components.js';
 import {createTakePreset} from '../prototype/take-preset-assets.js';
@@ -147,10 +147,15 @@ debugBP.variables.push({id:'debug-value',name:'DebugValue',type:'int',container:
 debugBP.nodes.push(firstBreak,afterBreak,watchedTick);
 debugBP.watches=[{view:'event',node:watchedTick.id,direction:'out',pin:'delta'}];
 assert.ok(connect(debugBP,{node:'beginPlay',pin:'then'},{node:firstBreak.id,pin:'exec'}).ok);
-assert.ok(connect(debugBP,{node:firstBreak.id,pin:'then'},{node:afterBreak.id,pin:'exec'}).ok);
+// F10 / F11 / Shift+F11: over the first print, into DebugInner, back out to the last print, for the second of two objects.
+const debugInner=makeDefinition(debugBP,'function','DebugInner').definition,innerGraph=debugInner.graph,innerPrint=makeNode('print'),innerCall={...makeNode('callFunction'),definitionId:debugInner.id};
+innerPrint.inputValues={message:'HB_BREAK_INNER'};innerGraph.nodes.push(innerPrint);innerGraph.edges=[];debugBP.nodes.push(innerCall);
+const innerEntry=innerGraph.nodes.find(n=>n.key==='functionInput'),innerExit=innerGraph.nodes.find(n=>n.key==='functionOutput'),innerView=graphContext(debugBP,debugInner.id);
+assert.ok(connect(innerView,{node:innerEntry.id,pin:'exec'},{node:innerPrint.id,pin:'exec'}).ok&&connect(innerView,{node:innerPrint.id,pin:'then'},{node:innerExit.id,pin:'then'}).ok);
+assert.ok(connect(debugBP,{node:firstBreak.id,pin:'then'},{node:innerCall.id,pin:'exec'}).ok&&connect(debugBP,{node:innerCall.id,pin:'then'},{node:afterBreak.id,pin:'exec'}).ok);
 await project.project.write(debugAsset,JSON.stringify(debugBP));
 const debugData=createAsset('scene','NativeDebug'),debugActor=createPlacedObject('cube',{id:'debug-actor'});
-debugActor.blueprintAsset=debugAsset;debugData.objects.push(debugActor);
+const debugOther=createPlacedObject('cube',{id:'debug-other'});debugOther.name='debug-other';debugActor.blueprintAsset=debugOther.blueprintAsset=debugAsset;debugData.objects.push(debugActor,debugOther);
 await project.project.write(debugScene,JSON.stringify(debugData));
 await project.project.mkdir('Assets/Empty/Sub');
 const dispatch=nativeEditorSession();

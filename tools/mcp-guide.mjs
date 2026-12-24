@@ -41,6 +41,7 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 ## Testing
 - hbengine_play {seconds:2, inputs:[{key:"D",at:0,until:1.5}], watch:["Player"]} returns ok, logs, error and objects. Time steps are fixed at 1/60 s, so runs repeat exactly.
 - error.node, error.blueprint and error.object say which node failed for which object.
+- trace:{blueprint,object} lists the nodes that ran with their values: use it when a graph does nothing or takes the wrong branch. breakpoints:[{blueprint,node,step:"over",count:5}] shows variables at one node and the nodes after it.
 - sampleEvery records positions during the run (jump arcs, patrols).
 
 ## Other documents

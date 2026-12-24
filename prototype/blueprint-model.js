@@ -337,7 +337,8 @@ export function graphContext(root,view='event'){
   const locals=localVariablesOf(root,view);
   return {variables:locals.length?[...root.variables,...locals]:root.variables,localVariables:locals,components:root.components,functions:root.functions,macros:root.macros,native:root.native,settings:root.settings,inheritance:root.inheritance,parentNodes:root.nodes,parentConstruction:root.construction,dispatchers:root.dispatchers,interfaces:root.interfaces,get nodes(){return target.nodes;},set nodes(v){target.nodes=v;},get edges(){return target.edges;},set edges(v){target.edges=v;},get comments(){return target.comments||[];},set comments(v){target.comments=v;}};
 }
-export function allGraphContexts(root){return ['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.id),...(root.macros||[]).map(d=>d.id)].map(v=>graphContext(root,v));}
+export const graphViewIds=root=>['event',...(root.construction?['construction']:[]),...(root.functions||[]).map(d=>d.id),...(root.macros||[]).map(d=>d.id)];
+export function allGraphContexts(root){return graphViewIds(root).map(v=>graphContext(root,v));}
 export function blueprintGraphView(root,graph){if(graph.nodes===root.nodes)return 'event';if(graph.nodes===root.construction?.nodes)return 'construction';const d=[...(root.functions||[]),...(root.macros||[])].find(d=>d.graph.nodes===graph.nodes);if(!d)throw Error('그래프의 소유 문서를 확인하세요.');return d.id;}
 export function cloneCollapsedDefinitions(root,nodes,extra=[]){
  const definitions=new Map([...(root.macros||[]),...(Array.isArray(extra)?extra:[])].map(d=>[d.id,d])),names=new Set([...(root.functions||[]),...(root.macros||[])].map(d=>d.name));root.macros??=[];
