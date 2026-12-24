@@ -301,6 +301,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){hb::crash::inst
      else if(flag==L"--editor-scene")extra+=L" --editor-scene "+quote(argv[++i]);
      else if(flag==L"--editor-spawn")extra+=L" --editor-spawn "+quote(argv[++i]);
      else if(flag==L"--editor-simulate")extra+=L" --editor-simulate "+quote(argv[++i]);
+     else if(flag==L"--editor-net")extra+=L" --editor-net "+quote(argv[++i]);
      else if(flag==L"--editor-size"){unsigned w=0,h=0;if(std::swscanf(argv[++i],L"%ux%u",&w,&h)==2&&w>=320&&h>=180&&w<=7680&&h<=4320){editorWidth=w;editorHeight=h;}extra+=L" --editor-size "+quote(argv[i]);}
      else if(flag==L"--editor-take-output"||flag==L"--editor-take-name"||flag==L"--editor-take-target"||flag==L"--editor-take-preset"||flag==L"--editor-audio-output")
          extra+=L" "+flag+L" "+quote(argv[++i]);
