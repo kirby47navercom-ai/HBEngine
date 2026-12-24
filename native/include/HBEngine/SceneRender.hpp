@@ -296,7 +296,9 @@ float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
  float coat=saturate(physical.x),coatRough=clamp(physical.y,.04,1),ior=clamp(physical.z,1,2.5),transmission=saturate(volume.x),thickness=max(volume.y,0),attenuationDistance=max(absorption.w,0),dispersion=clamp(physical.w,0,10);float3 attenuationColor=saturate(absorption.rgb);float sheen=saturate(lobes.x),sheenRough=clamp(sheenColor.w,.07,1),anisotropy=saturate(lobes.y),anisotropyRotation=lobes.z,filmWeight=saturate(lobes.w),filmIOR=film.x,filmThickness=film.y,specularIntensity=film.z;float3 sheenTint=saturate(sheenColor.rgb),specularTint=saturate(specular.rgb);
  float skin=saturate(scatter.x),foliage=saturate(scatter.y),hair=saturate(scatter.z),scatterThickness=max(scatter.w,0),hairShift=clamp(hairTangent.w,-1,1);float3 scatterTint=saturate(scatterColor.rgb),hairAxis=hairTangent.xyz;
  // HB_MATERIAL_EVAL
+#ifndef HB_NODE_PROGRAM
  float3 waterThrough=0;[branch]if(maps&1048576){hbWaterPixel(hbWaters[(uint)nature.x-1],i.at,i.uv,i.uv1,normalize(i.color.xz+float2(0,1e-6)),i.position.xy,front,(maps&4096)!=0,n,base,rough,waterThrough);cn=n;metal=0;ior=1.333;transmission=0;}
+#endif
  // Match the existing raster backends: geometry normals widen base and coat lobes.
  float3 normalChange=max(abs(ddx(geometricNormal)),abs(ddy(geometricNormal)));
  float geometryRoughness=max(normalChange.x,max(normalChange.y,normalChange.z));
@@ -318,7 +320,9 @@ float4 PS(Output i,bool front:SV_IsFrontFace):SV_TARGET{
   if(transmission>0){float2 original=(i.position.xy-transmissionArea.xy)/transmissionArea.zw;float spread=(ior-1)*.025*dispersion;const float3 indices=dispersion>0?float3(max(1,ior-spread),ior,ior+spread):ior;const uint channels=dispersion>0?3:1;float3 background=0;
    // One refractedBackground copy in a loop: unrolling inlined it four times and WARP JIT time exploded.
    [loop]for(uint channel=0;channel<channels;channel++){const float3 r=refractedBackground(i.at,n,v,thickness,indices[channel],rough,original,attenuationColor,attenuationDistance);background=channels==1?r:channel==0?float3(r.x,background.yz):channel==1?float3(background.x,r.y,background.z):float3(background.xy,r.z);}float3 fresnel=lerp(f0+(1-f0)*pow(1-saturate(dot(n,v)),5),filmF,filmWeight);outColor+=transmission*(1-metal)*(1-fresnel)*base.rgb*background;}
+#ifndef HB_NODE_PROGRAM
   [branch]if(maps&1048576)outColor+=waterThrough*(1-(f0+(1-f0)*pow(1-saturate(dot(n,v)),5)));
+#endif
   if(coat>0){coatLight+=coatIndirect;float fc=.04+.96*pow(1-saturate(dot(cn,v)),5);ambientColor=ambientColor*(1-coat*fc)+coat*coatIndirect;outColor=outColor*(1-coat*fc)+coat*coatLight;}
  }else outColor+=emit;
  if(pass2d.z>.5){hbOrigin2d=i.origin2;outColor=shade2d(i.at.xy,i.uv,n,base.rgb)+emit;}
@@ -519,7 +523,8 @@ public:
     // Graph source before the surface MRT wrapper; the D3D12 port compiles both forms.
     static std::string materialProgramBase(const std::string& declarations,const std::string& evaluation){
         if(declarations.size()+evaluation.size()>1048576)throw std::runtime_error("Material HLSL source too large");
-        std::string source=shaderSource();
+        // Water is drawn with the built-in material only; its pixel code would make every node material compile half as long again.
+        std::string source="#define HB_NODE_PROGRAM 1\n"+shaderSource();
         // Graph shaders never render the auxiliary mask/atlas pass; keep its base-map sampler dead.
         const auto erase=[&](const char* text){const auto at=source.find(text);if(at!=std::string::npos)source.erase(at,std::strlen(text));};
         erase("if(pass2d.x>0)return offscreen2d(base,i.color);");
