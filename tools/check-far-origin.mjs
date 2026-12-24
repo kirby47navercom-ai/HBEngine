@@ -13,7 +13,8 @@ try{
     const steps=async at=>{const objects=[place('directionalLight',{id:'sun',position:[at,20,0],rotation:sunRotation([-.4,1,.3])},{DirectionalLight:{intensity:2}}),place('plane',{id:'floor',position:[at,0,at],scale:[60,1,60],color:'#667755'})];
       for(let i=0;i<60;i++)objects.push(place(i%2?'cube':'sphere',{id:'o'+i,position:[at+(i%10)*.7-3.3,.3+(i%3)*.4,at-Math.floor(i/10)*.8],rotation:[i*7,i*13,0],scale:[.35,.35,.35],color:['#cc4433','#4466cc','#ddcc44'][i%3]}));
       const out=[];let last;for(const d of [0,.0004,.0008,.0012]){const {pixels:b}=await shot(work,{objects,camera:{position:[at+1.2+d,1.3,at+1.5],target:[at+d,.5,at-2]},frames:24,size:[960,540]});if(last){let sum=0;for(let i=0;i<b.length;i+=4)sum+=Math.abs(last[i]-b[i])+Math.abs(last[i+1]-b[i+1])+Math.abs(last[i+2]-b[i+2]);out.push(+(sum/b.length*4).toFixed(3));}last=b;}return {out,last};};
-    const a=await steps(0),b=await steps(20000);let n=0;for(let i=0;i<a.last.length;i+=4)if(Math.abs(a.last[i]-b.last[i])+Math.abs(a.last[i+1]-b.last[i+1])+Math.abs(a.last[i+2]-b.last[i+2])>30)n++;
+    // The drawing origin near 20000 m is 20480 m: the picture must be the one at -480 m (shadow map texels fall differently elsewhere).
+    const a=await steps(-480),b=await steps(20000);let n=0;for(let i=0;i<a.last.length;i+=4)if(Math.abs(a.last[i]-b.last[i])+Math.abs(a.last[i+1]-b.last[i+1])+Math.abs(a.last[i+2]-b.last[i+2])>30)n++;
     result.steps=[a.out,b.out];result.differentPixels=n;const mid=a.out.reduce((x,y)=>x+y)/3;for(const v of b.out)assert(v>mid*.7&&v<mid*1.3,'camera steps at 20 km: '+JSON.stringify(result.steps));assert(n<960*540*.002,'picture at 20 km, different pixels: '+n);}
   console.log(JSON.stringify(result));
 }finally{await fs.rm(work,{recursive:true,force:true,maxRetries:5,retryDelay:200});}

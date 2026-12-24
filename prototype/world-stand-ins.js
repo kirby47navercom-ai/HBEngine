@@ -24,16 +24,19 @@ export class WorldStandIns{
         const on=!t.near;t.wanted=on||t.alpha>0&&t.parts.some(c=>!full(c)&&records.get(c.name)?.status!=='loaded')?1:0;continue;}
       const r=records.get(t.name),real=r?.status==='loaded'&&r.wanted!==false,hidden=r&&!layerOn(r.cell.layer);
       const on=!hidden&&!real&&(!t.block||t.block.near);t.wanted=on||!hidden&&!real&&t.alpha>0&&t.block&&!full(t.block)?1:0;}
+    // One mesh per frame: handing a big one to the renderer takes a few milliseconds.
+    const ready=this.tiles.find(t=>t.data);if(ready)this.make(ready);
     const jobs=[];
     for(const t of this.tiles){
-      if(t.wanted&&!t.mesh&&!t.failed){if(!t.reading&&(this.busy<4||this.instant)){this.busy++;t.reading=true;jobs.push(this.fetch(t).finally(()=>{this.busy--;t.reading=false;}));}continue;}
+      if(t.wanted&&!t.mesh&&!t.failed){if(!t.reading&&!t.data&&(this.busy<4||this.instant)){this.busy++;t.reading=true;jobs.push(this.fetch(t).finally(()=>{this.busy--;t.reading=false;}));}continue;}
       if(!t.mesh)continue;const alpha=this.instant?t.wanted:Math.max(0,Math.min(1,t.alpha+(t.wanted?1:-1)*delta/FADE));if(alpha!==t.alpha){t.alpha=alpha;this.show(t);}
       if(!t.wanted&&!t.alpha&&!t.parts&&!t.block?.near)this.release(t);}
     if(jobs.length&&this.instant)return Promise.all(jobs).then(()=>this.update(records,points,delta,layerOn));
   }
-  async fetch(t){try{const d=await this.load(t.key);if(this.disposed)return;const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(d.positions,3));g.setAttribute('normal',new BufferAttribute(d.normals,3));g.setAttribute('color',new BufferAttribute(d.colors,3));g.setIndex(new BufferAttribute(d.indices,1));
-      const mesh=t.mesh=new Mesh(g,this.material);mesh.name='HLOD '+t.name;mesh.position.fromArray(d.center);mesh.receiveShadow=true;mesh.castShadow=false;mesh.visible=false;this.world.add(mesh);if(this.instant){t.alpha=t.wanted;this.show(t);}}
+  async fetch(t){try{const data=await this.load(t.key);if(this.disposed)return;t.data=data;if(this.instant){this.make(t);t.alpha=t.wanted;this.show(t);}}
     catch(error){t.failed=true;this.error('먼 셀 메시를 읽지 못했어요: '+t.name+' · '+error.message);}}
+  make(t){const d=t.data;t.data=null;const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(d.positions,3));g.setAttribute('normal',new BufferAttribute(d.normals,3));g.setAttribute('color',new BufferAttribute(d.colors,3));g.setIndex(new BufferAttribute(d.indices,1));
+      const mesh=t.mesh=new Mesh(g,this.material);mesh.name='HLOD '+t.name;mesh.position.fromArray(d.center);mesh.receiveShadow=true;mesh.castShadow=false;mesh.visible=false;this.world.add(mesh);}
   show(t){const {mesh}=t;mesh.visible=t.alpha>0;const own=mesh.material!==this.material;if(t.alpha>0&&t.alpha<1){if(!own){mesh.material=this.material.clone();mesh.material.transparent=true;mesh.material.depthWrite=false;}mesh.material.opacity=t.alpha;}else if(own){mesh.material.dispose();mesh.material=this.material;}}
   release(t){t.mesh.removeFromParent();t.mesh.geometry.dispose();if(t.mesh.material!==this.material)t.mesh.material.dispose();t.mesh=null;t.alpha=0;}
   inspect(){const shown=this.tiles.filter(t=>t.alpha>0);return {cells:shown.filter(t=>!t.parts).length,blocks:shown.filter(t=>t.parts).length,fading:shown.filter(t=>t.alpha<1).length,triangles:shown.reduce((n,t)=>n+t.triangles,0),inMemory:this.tiles.filter(t=>t.mesh).length};}

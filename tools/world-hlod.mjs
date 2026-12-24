@@ -107,7 +107,7 @@ export async function buildWorldHlod(project,scenePath,data,{readText,readBytes=
       if(cell.level===0&&!cell.layer&&cell.x!==undefined){const at=Math.floor(cell.x/blockCells)+'_'+Math.floor(cell.z/blockCells);if(!blocks.has(at))blocks.set(at,[]);blocks.get(at).push(cell.key);}}
     for(const [at,keys] of blocks){if(keys.length<2)continue;signal?.throwIfAborted();keys.sort();const parts=keys.map(k=>index.cells[k]);
       const row=await store(sha(JSON.stringify(['block',hlodVersion,generator,parts.map(p=>p.key)])),async()=>{const center=parts[0].center.map((_,i)=>Math.round(parts.reduce((n,p)=>n+p.center[i],0)/parts.length)),pos=[],nor=[],col=[],idx=[];
-        for(const p of parts){const g=decodeStandIn(await fs.readFile(path.join(folder,p.key+'.bin'))),base=pos.length/3;for(let i=0;i<g.positions.length;i++){pos.push(g.positions[i]+p.center[i%3]-center[i%3]);nor.push(g.normals[i]);}for(let i=0;i<g.colors.length;i+=3)col.push(g.colors[i],g.colors[i+1],g.colors[i+2],1);for(const i of g.indices)idx.push(base+i);}
+        for(const p of parts){const g=await decodeStandIn(await fs.readFile(path.join(folder,p.key+'.bin'))),base=pos.length/3;for(let i=0;i<g.positions.length;i++){pos.push(g.positions[i]+p.center[i%3]-center[i%3]);nor.push(g.normals[i]);}for(let i=0;i<g.colors.length;i+=3)col.push(g.colors[i],g.colors[i+1],g.colors[i+2],1);for(const i of g.indices)idx.push(base+i);}
         return finish({positions:Float32Array.from(pos),normals:Float32Array.from(nor),colors:Float32Array.from(col),indices:Uint32Array.from(idx)},center,blockTriangles,(settings.range+settings.cellSize*1.5)/300,false);});
       if(row){stats.blocks++;index.blocks[at]={...row,cells:keys};}}
   }finally{source?.dispose();}
