@@ -29,6 +29,10 @@ try{
   const added=await rpc('tools/call',{name:'hbengine_add_object',arguments:{path:scene,kind:'cube',position:[3,1,0]}});assert.ok(!added.result.isError,added.result.content[0].text);
   const after=JSON.parse((await editor('document.open',{path:scene})).text);assert.equal(after.objects.length,before+1,'object added live');assert.ok(after.objects.some(o=>JSON.stringify(o.position)==='[3,1,0]'));
   assert.ok((await editor('editor.externalRevision')).revision>revision0,'editor sees an external change');
+  // One-call authoring reaches the live document and refreshes the editor; reading does not.
+  const revision1=(await editor('editor.externalRevision')).revision,wrote=await rpc('tools/call',{name:'hbengine_scene_write',arguments:{path:scene,add:[{id:'FromAi',kind:'cube'}]}});assert.ok(!wrote.result.isError,wrote.result.content[0].text);
+  assert.ok(JSON.parse((await editor('document.open',{path:scene})).text).objects.some(o=>o.id==='FromAi'));const revision2=(await editor('editor.externalRevision')).revision;assert.ok(revision2>revision1);
+  await rpc('tools/call',{name:'hbengine_scene_objects',arguments:{path:scene}});await rpc('tools/call',{name:'hbengine_find',arguments:{kind:'node',query:'print'}});assert.equal((await editor('editor.externalRevision')).revision,revision2,'reading does not refresh the editor');
   const bad=await rpc('tools/call',{name:'hbengine_call',arguments:{method:'no.such'}});assert.equal(bad.result.isError,true);
   console.log(JSON.stringify({passed:true,tools:names.length,port:bridge.port}));
 }finally{mcp?.kill();session.stdin.end();await new Promise(r=>{session.once('exit',r);setTimeout(r,3000);});session.kill();await fs.rm(work,{recursive:true,force:true}).catch(()=>{});}
