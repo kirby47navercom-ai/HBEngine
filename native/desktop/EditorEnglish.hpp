@@ -12,7 +12,7 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         // menu bar
         {L"파일",L"File"},{L"편집",L"Edit"},{L"장면",L"Scene"},{L"보기",L"View"},{L"빌드",L"Build"},{L"도움말",L"Help"},
         // world map window
-        {L"월드 맵",L"World Map"},{L"선택 영역 불러오기",L"Load Selected Area"},{L"전체 불러오기",L"Load All"},{L"월드 파티션 켜기",L"Turn On World Partition"},{L"셀",L"Cells"},{L"오브젝트",L"Objects"},
+        {L"월드 맵",L"World Map"},{L"배치 결과 굽기",L"Bake Placement"},{L"선택 영역 불러오기",L"Load Selected Area"},{L"전체 불러오기",L"Load All"},{L"월드 파티션 켜기",L"Turn On World Partition"},{L"셀",L"Cells"},{L"오브젝트",L"Objects"},
         // project tools window
         {L"자동 테스트",L"Tests"},{L"플러그인",L"Plugins"},{L"편집기 스크립트",L"Editor Scripts"},{L"결과",L"Result"},{L"시간",L"Time"},{L"상태",L"State"},{L"버전",L"Version"},{L"통과",L"Passed"},{L"실패",L"Failed"},{L"오류",L"Error"},{L"실행 중",L"Running"},{L"완료",L"Done"},{L"취소함",L"Canceled"},
         {L"사용 중",L"Active"},{L"꺼짐",L"Off"},{L"신뢰 필요",L"Needs Trust"},{L"코드 바뀜",L"Code Changed"},{L"모두 실행",L"Run All"},{L"선택 실행",L"Run Selected"},{L"중지",L"Stop"},{L"켜기",L"On"},{L"신뢰…",L"Trust…"},{L"신뢰 해제",L"Remove Trust"},{L"폴더",L"Folder"},{L"실행",L"Run"},{L"코드 신뢰",L"Trust Code"},

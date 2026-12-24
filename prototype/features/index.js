@@ -18,12 +18,14 @@ import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
 import {feature as vfx} from './vfx.js';
 import {feature as worldPartition} from './world-partition.js';
+import {feature as proceduralPlacement} from './procedural-placement.js';
 export const features=[
   spline,
   characterMovement,
   http,
   localFog,
   outline,
+  proceduralPlacement,
   rayTracing,
   splitScreen,
   testing,

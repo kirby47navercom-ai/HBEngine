@@ -58,7 +58,7 @@ import {editSequenceSection,loadSequenceTree} from '../prototype/sequence-sectio
 import {configureSequenceCurve,sequenceCurveModes,sequenceCurveType,sequenceRangeModes} from '../prototype/sequence-curves.js';
 import {editSequenceCurves} from '../prototype/sequence-curve-edit.js';
 import {curveControlValue,curveKeyWeight} from '../prototype/curve-sampling.js';
-import {defaultEnvironment,defaultSurface,defaultRuntimeSettings,validRuntimeSettings} from '../prototype/model.js';
+import {defaultEnvironment,defaultSurface,defaultRuntimeSettings,validRuntimeSettings,validScene} from '../prototype/model.js';
 import {createBlueprintResolver} from '../prototype/blueprint-inheritance.js';
 import {resolveTakePresetTree,takePresetGroups,takePresetRevisionGuard} from '../prototype/take-preset-inheritance.js';
 import {applyTakePreset,takePresetFromSequence} from '../prototype/take-preset-assets.js';
@@ -68,15 +68,18 @@ import {testMethods} from './project-tests.mjs';
 import {scriptMethods} from './editor-scripts.mjs';
 import {readOnly} from './ai-bridge.mjs';
 import {vfxGraphModel,vfxGraphInputs,editVfxGraph} from '../prototype/vfx-editing.js';
+import {placementGraphModel,placementGraphInputs,editPlacementGraph} from '../prototype/placement-editing.js';
+import {placementLevel,bakedRows} from './placement.mjs';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 import {partitionFields} from '../prototype/partition-settings.js';
 import {worldEditor} from './world-editor.mjs';
+import {boundsReader} from './world-cells.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
 const vfxGraph=doc=>doc.kind==='vfx';
 const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
-const graphKind = doc => doc.kind === 'blueprint' || materialKinds.has(doc.kind) || gameplayGraphs.has(doc.kind)||vfxGraph(doc);
-const previewKind = doc => vfxGraph(doc)||doc.kind==='blueprint'||doc.kind==='materialinstance'||doc.kind==='modelimport'||Object.hasOwn(worldAssetTypes,doc.kind)||materialKinds.has(doc.kind);
+const graphKind = doc => doc.kind === 'blueprint' || materialKinds.has(doc.kind) || gameplayGraphs.has(doc.kind)||vfxGraph(doc)||doc.kind==='placement';
+const previewKind = doc => vfxGraph(doc)||doc.kind==='placement'||doc.kind==='blueprint'||doc.kind==='materialinstance'||doc.kind==='modelimport'||Object.hasOwn(worldAssetTypes,doc.kind)||materialKinds.has(doc.kind);
 const timelineKind = doc => ['curve','animation','sequenceasset','montage'].includes(doc.kind);
 const sequenceTracks=['position','rotation','scale','visible','camera','timeScale','event','animation','audio'];
 const sampleSequenceTrack=(sampler,track,time)=>['audio','animation'].includes(track.type)
@@ -310,6 +313,8 @@ export function nativeEditorSession(bridge) {
       if(asset===doc.path)throw Error('현재 장면을 자기 안에 배치할 수 없어요.');
       object=make('empty','LEVELS');
       Object.assign(addSceneComponent(object,'LevelStreaming').properties,{scene:asset,mode:'always'});
+    }else if(kind==='placement'){
+      object=make('empty');addSceneComponent(object,'ProceduralPlacement').properties.placement=asset;
     }else if(kind==='vfx'){
       object=make('empty');addSceneComponent(object,'VisualEffect').properties.effect=asset;
     }else if(kind==='tilemap'){
@@ -354,6 +359,7 @@ export function nativeEditorSession(bridge) {
   function graphModel(doc, view) {
     if(doc.kind==='animgraph')return animationGraphModel(doc.data,view);
     if(gameplayGraphs.has(doc.kind))return gameplayGraph(doc.kind,doc.data);
+    if(doc.kind==='placement')return placementGraphModel(doc.data,type=>typeColors[type]||typeColors.any);
     if(vfxGraph(doc))return vfxGraphModel(doc.data,view,type=>typeColors[type]||typeColors.any);
     const data = structuredClone(doc.data), bp = doc.kind === 'blueprint', graph = graphFor(doc, data, view);
     const nodes = graph.nodes.map(node => {
@@ -1588,10 +1594,10 @@ export function nativeEditorSession(bridge) {
         if(!['scene','prefab'].includes(doc.kind))throw Error('장면 문서를 선택하세요.');
         let view=sceneViews.get(params.surface);
         if(!view){view=nativeEditorViewport(bridge,params.surface);sceneViews.set(params.surface,view);}
-        return view.draw(await worldParts.view(doc),project(),{...params,farCells:await worldParts.far(doc)});
+        return view.draw(await worldParts.view(doc),project(),{...params,farCells:await worldParts.far(doc),generated:await worldParts.generated(doc)});
       }
       viewport??=nativeEditorViewport(bridge);
-      return viewport.draw(await worldParts.view(scene()),project(),{...params,farCells:await worldParts.far(scene())});
+      return viewport.draw(await worldParts.view(scene()),project(),{...params,farCells:await worldParts.far(scene()),generated:await worldParts.generated(scene())});
     },
     // data: the PNG as base64 (AI clients) instead of a file in Saved/Screenshots.
     'scene.screenshot': async ({data=false}={})=>{
@@ -1642,7 +1648,11 @@ export function nativeEditorSession(bridge) {
         preview={view:(await import('./native-editor-viewport.mjs')).nativeEditorViewport(bridge,surface)};
         previews.set(surface,preview);
       }
-      if(vfxGraph(doc)){if(preview.data!==doc.data){const actor=createPlacedObject('empty',{id:'asset-preview'}),ground=createPlacedObject('plane',{id:'asset-preview-ground'});ground.position=[0,-.08,0];ground.scale=[6,1,6];addSceneComponent(actor,'VisualEffect').properties.effect=doc.path;preview.scene={objects:[actor,ground],surface:defaultSurface,environment:defaultEnvironment,assetDraft:{path:doc.path,data:doc.data}};preview.data=doc.data;}}
+      // A placement graph over 60 m of flat ground with a road through it.
+      if(doc.kind==='placement'){if(preview.data!==doc.data){const actor=createPlacedObject('empty',{id:'asset-preview'}),ground=createPlacedObject('plane',{id:'asset-preview-ground'});ground.scale=[60,1,60];Object.assign(addSceneComponent(actor,'ProceduralPlacement').properties,{placement:doc.path,size:[60,60,60]});Object.assign(addSceneComponent(actor,'Spline').properties,{points:[[-30,0,0],[0,0,6],[30,0,0]]});
+        const objects=[actor,ground],readAsset=async name=>name===doc.path?doc.data:worldParts.readers.readAsset(name),level=placementLevel(objects,{...worldParts.readers,readAsset,bounds:boundsReader({...worldParts.readers,readAsset}),project:project()});let rows=[];try{rows=await level.all(actor);}catch(error){preview.error=error.message;}
+        preview.scene={objects:[ground,...rows],surface:defaultSurface,environment:defaultEnvironment};preview.data=doc.data;}}
+      else if(vfxGraph(doc)){if(preview.data!==doc.data){const actor=createPlacedObject('empty',{id:'asset-preview'}),ground=createPlacedObject('plane',{id:'asset-preview-ground'});ground.position=[0,-.08,0];ground.scale=[6,1,6];addSceneComponent(actor,'VisualEffect').properties.effect=doc.path;preview.scene={objects:[actor,ground],surface:defaultSurface,environment:defaultEnvironment,assetDraft:{path:doc.path,data:doc.data}};preview.data=doc.data;}}
       else if(preview.data!==doc.data||preview.node!==node||preview.shape!==shape){
         const asset=async name=>name===doc.path?doc.data:JSON.parse((await projectBytes(project(),name)).toString('utf8').replace(/^\uFEFF/,''));
         const worldAsset=Object.hasOwn(worldAssetTypes,doc.kind);
@@ -2046,7 +2056,7 @@ export function nativeEditorSession(bridge) {
     },
     'asset.fields': async ({path,parts=[]}) => {if(layerNames===null){const config=await projectConfig();layerNames=Array.from({length:32},(_,i)=>(config?.data.collisionLayers||['Default'])[i]||'');}return fieldsFor(targetDocument(path),parts);},
     'graph.inputs': async ({path,view='event',id}) => {
-      const doc=targetDocument(path);await loadGraphNative(doc);if(vfxGraph(doc))return vfxGraphInputs(doc.data,view,id);
+      const doc=targetDocument(path);await loadGraphNative(doc);if(vfxGraph(doc))return vfxGraphInputs(doc.data,view,id);if(doc.kind==='placement')return placementGraphInputs(doc.data,id);
       const graph=graphFor(doc,structuredClone(doc.data),view), node=graph.nodes.find(row=>row.id===id);
       if (!node) throw Error('노드가 없어요.');
       const bp=doc.kind==='blueprint', pins=bp?effectivePins(node,'in',graph):materialPins(node,graph).inputs;
@@ -2112,6 +2122,12 @@ export function nativeEditorSession(bridge) {
       const doc=path===undefined?scene():await loadDocument(path);if(doc.kind!=='scene')throw Error('레벨 문서를 선택하세요.');
       return worldParts.map(doc,options);
     },
+    // What a placement object makes becomes ordinary objects, and the placement is switched off. instances false: one object per place.
+    'scene.bakePlacement': async ({path,id,instances=true,expectedRevision}) => {
+      const doc=targetDocument(path);if(expectedRevision!==undefined)await check(doc,expectedRevision);if(doc.kind!=='scene')throw Error('레벨 문서를 선택하세요.');const owner=doc.data.objects.find(o=>o.id===id),part=owner?.components?.find(c=>c.type==='ProceduralPlacement');if(!part)throw Error('Procedural Placement 컴포넌트가 있는 오브젝트를 선택하세요.');
+      const [made]=await worldParts.placements(doc,{only:id});if(!made)throw Error('이 배치는 꺼져 있거나 배치 그래프가 없어요.');if(made.error)throw Error(made.error);if(!instances&&made.total>20000)throw Error('오브젝트가 '+made.total+'개라 하나씩 만들기에는 너무 많아요. 묶음으로 구우세요.');
+      const rows=bakedRows(made.rows,{instances,group:owner.name}),next=structuredClone(doc.data);next.objects.find(o=>o.id===id).components.find(c=>c.id===part.id).properties.enabled=false;next.objects.push(...rows);if(!validScene(next))throw Error('구운 결과가 레벨 형식에 맞지 않아요.');change(doc,next);return {...await response(doc),baked:rows.length,counts:made.counts};
+    },
     'scene.runtimeSet': async ({path,key,value,expectedRevision}) => {
       const doc=targetDocument(path);await check(doc,expectedRevision);
       if(doc.kind!=='scene'||!Object.hasOwn(defaultRuntimeSettings,key))throw Error('바꿀 수 있는 장면 실행 설정이 아니에요.');
@@ -2142,7 +2158,7 @@ export function nativeEditorSession(bridge) {
     },
     'graph.copy': ({path,view='event',ids})=>{
       const doc=targetDocument(path);
-      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind)||vfxGraph(doc))throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
+      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string')||gameplayGraphs.has(doc.kind)||vfxGraph(doc)||doc.kind==='placement')throw Error('복사할 블루프린트 또는 머테리얼 노드를 선택하세요.');
       const graph=graphFor(doc,structuredClone(doc.data),view);
       return doc.kind==='blueprint'?{type:'HBBlueprintNodes',...blueprintClipboard(doc.data,graph,ids)}:copyMaterialNodes(graph,new Set(ids));
     },
@@ -2281,6 +2297,7 @@ export function nativeEditorSession(bridge) {
         changeGameplayGraph(doc,next,{action,id,key,x,y,from,to,pin,output});
         return {...await response(doc),model:gameplayGraph(doc.kind,doc.data)};
       }
+      if(doc.kind==='placement'){change(doc,editPlacementGraph(structuredClone(doc.data),{action,id,ids,x,y,key,from,to,pin,output,value}));return {...await response(doc),model:graphModel(doc,view)};}
       if(vfxGraph(doc)){change(doc,editVfxGraph(structuredClone(doc.data),view,{action,id,ids,x,y,key,from,to,pin,output,value}));return {...await response(doc),model:graphModel(doc,view)};}
       const next = structuredClone(doc.data), graph = graphFor(doc,next,view), bp = doc.kind === 'blueprint';
       const readMaterial=async name=>{
@@ -2402,7 +2419,7 @@ export function nativeEditorSession(bridge) {
     const result=edit(next);if(!apply)return result;
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
-  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,authoringMethods({project,compare:params=>methods['graph.diff'](params),record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file),placements:(doc,options)=>worldParts.placements(doc,options),bakePlacement:params=>methods['scene.bakePlacement'](params)}));
   Object.assign(methods,testMethods({project,source:methods['ai.playSource']}),pluginMethods({record:()=>{project();return record;}}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);

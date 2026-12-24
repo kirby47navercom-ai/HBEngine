@@ -3,6 +3,8 @@
 import {divideLevel} from './world-cells.mjs';
 import {projectBytes} from './project-bytes.mjs';
 import {openWorldHlod} from './world-hlod-files.mjs';
+import {placementLevel,placementOwners} from './placement.mjs';
+import {boundsReader} from './world-cells.mjs';
 import {enabledComponent} from '../prototype/scene-components.js';
 import {sceneWorldMatrix} from '../prototype/scene-runtime.js';
 import {partitionSettings} from '../prototype/partition-settings.js';
@@ -28,6 +30,16 @@ export function worldEditor({project,documents,text,source,projectFile=()=>null}
   }
   const farOf=path=>{sameProject();if(!farFiles.has(path))farFiles.set(path,openWorldHlod(project(),path).catch(()=>null));return farFiles.get(path);};
   const farState=async doc=>{if(!wantsFar(doc))return {state:'off'};const job=farJobs.get(doc.path),index=(await farOf(doc.path))?.index;return {state:job&&job.state!=='ready'?job.state:index?'ready':'none',...(job&&['waiting','building'].includes(job.state)?{progress:job.progress}:{}),...(job?.error?{error:job.error}:{}),...(index?{cells:Object.keys(index.cells).length,blocks:Object.keys(index.blocks).length,triangles:Object.values(index.cells).reduce((n,c)=>n+c.triangles,0)}:{})};};
+  // Procedural placement: what every placement object makes now. Only what an edit touches is worked out again.
+  const placed=new Map(),tokens=new WeakMap();let serial=0,placedOf=new WeakMap();
+  const token=path=>{const doc=documents().get(path);if(!doc?.data||typeof doc.data!=='object')return 0;if(!tokens.has(doc.data))tokens.set(doc.data,++serial);return tokens.get(doc.data);};
+  async function placements(doc,{region=null,fresh=false,only}={}){
+    sameProject();if(doc.kind!=='scene'||doc.data.runtime?.dimension==='2d')return [];const owners=placementOwners(doc.data.objects);if(!owners.length)return [];const files=[...documents().values()].filter(d=>['placement','terrain','mesh','foliage','lod','blueprint','prefab'].includes(d.kind)).map(d=>token(d.path)).join(),where=JSON.stringify(region);
+    const last=placedOf.get(doc.data);if(!fresh&&!only&&last?.files===files&&last.where===where)return last.list;if(fresh)placed.clear();
+    const level=placementLevel(doc.data.objects,{...readers,bounds:boundsReader(readers),project:project()}),list=[];
+    for(const owner of owners){if(only&&owner.id!==only)continue;const key=doc.path+'|'+owner.id+'|'+where;let row;try{const signature=await level.signature(owner,token);row=placed.get(key);if(row?.signature!==signature){const counts=new Map(),at=performance.now(),rows=await level.all(owner,{region,counts});row={signature,id:owner.id,name:owner.name,rows,counts:Object.fromEntries(counts),total:[...counts.values()].reduce((a,b)=>a+b,0),ms:Math.round(performance.now()-at)};placed.set(key,row);if(placed.size>200)placed.delete(placed.keys().next().value);}}
+      catch(error){row={id:owner.id,name:owner.name,rows:[],counts:{},total:0,error:error.message};}list.push(row);}
+    if(!only)placedOf.set(doc.data,{files,where,list});return list;}
   const covers=(cell,rect,[a,b])=>cell.max[a]>=rect[0]&&cell.min[a]<=rect[2]&&cell.max[b]>=rect[1]&&cell.min[b]<=rect[3];
   const startRect=(data,settings)=>{const start=data.objects.find(o=>o.kind==='playerStart')||data.objects.find(o=>enabledComponent(o,'StreamingSource'))||data.objects.find(o=>enabledComponent(o,'Camera')),at=start?sceneWorldMatrix(start,data.objects).elements.slice(12,15):[0,0,0],[a,b]=settings.axes,r=settings.range;return [at[a]-r,at[b]-r,at[a]+r,at[b]+r];};
   async function setRegion(doc,rect){
@@ -43,6 +55,9 @@ export function worldEditor({project,documents,text,source,projectFile=()=>null}
   }
   return {
     split,readers,
+    placements,
+    // The rows the viewport draws besides the level itself.
+    async generated(doc){const list=await placements(doc,{region:regions.get(doc.path)?.rect||null});return list.length?list:null;},
     // A level was saved.
     saved(doc){buildFar(doc);},
     // The stand-ins the viewport shows for the cells it does not load: {id, tiles, load}.

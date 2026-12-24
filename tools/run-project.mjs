@@ -16,7 +16,8 @@ import {DebugDraw} from '../prototype/debug-draw.js';
 import {readProjectManifest} from './project-manifest.mjs';
 import {activatePlugins} from './project-plugins.mjs';
 import {NativeHost} from './native-host.mjs';
-import {openWorldCells} from './world-cells.mjs';
+import {openWorldCells,boundsReader} from './world-cells.mjs';
+import {expandPlacements} from './placement.mjs';
 import {readNativeFiles} from './native-project.mjs';
 import {nativeDiagnosticText} from './native-diagnostics.mjs';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
@@ -64,7 +65,7 @@ export async function runProject(file,{scene:scenePath,frames=180,delta=1/60,inp
     nativeFiles=await readNativeFiles(project); // each level builds from the files as they are now
     // data is read (or cloned) for this request only, so its objects are used without another copy.
     const configPath=data.runtime?.gameConfig||manifest.gameConfig;
-    cells=null;cells=await openWorldCells(data,{readAsset,readText,readBytes:name=>projectBytes(project,name)});for(const warning of cells?.warnings||[])onLog?.('월드 파티션: '+warning);
+    cells=null;const levelReaders={readAsset,readText,readBytes:name=>projectBytes(project,name),project};cells=await openWorldCells(data,levelReaders);if(!cells)data=await expandPlacements(data,{...levelReaders,bounds:boundsReader(levelReaders)});for(const warning of cells?.warnings||[])onLog?.('월드 파티션: '+warning);
     const authored=cells?cells.persistent:data.objects;for(const o of authored){const defaults=nativeDefaults[o.id]||nativeDefaults[o.blueprintAsset];if(defaults)o.overrides={...o.overrides,nativeProperties:{...o.overrides?.nativeProperties,...defaults}};}prepared=await preparePlayWorld(authored,{...data.runtime,gameConfig:configPath||'',...(currentScene===manifest.startupScene&&manifest.spawnOverride?{spawnOverride:manifest.spawnOverride}:{})},{game,gameInstance:manifest.gameInstance||'',travelArguments,readAsset,readText,listAssets:()=>project.files(),buildNative:(header,source,entry={})=>host.build(header,source,{files:nativeFiles,sourceRoot,...entry})});objects=prepared.objects;builds=prepared.builds;fallback=fallbackGameCamera(data.runtime?.dimension||'3d');
     if(cells?.classes.length)await prepared.prepareLevel(cells.classes);
     await host.trimWorlds?.(new Set([...builds.values()].map(build=>build.token)));

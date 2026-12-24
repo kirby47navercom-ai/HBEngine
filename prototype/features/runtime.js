@@ -14,6 +14,7 @@ import {runtime as wind} from './wind-runtime.js';
 import {runtime as testing} from './testing-runtime.js';
 import {runtime as vfx} from './vfx-runtime.js';
 import {runtime as worldPartition} from './world-partition-runtime.js';
+import {runtime as proceduralPlacement} from './procedural-placement-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -21,6 +22,7 @@ export const runtimes=[
   http,
   localFog,
   outline,
+  proceduralPlacement,
   rayTracing,
   splitScreen,
   testing,

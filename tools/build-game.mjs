@@ -10,6 +10,9 @@ import {cookContent} from './cook-cache.mjs';
 import {cookDistanceFields} from './distance-field-cook.mjs';
 import {cookDenseMeshes} from './dense-mesh.mjs';
 import {packWorldHlod} from './world-hlod.mjs';
+import {expandPlacements} from './placement.mjs';
+import {projectBytes} from './project-bytes.mjs';
+import {boundsReader} from './world-cells.mjs';
 import {gameInstanceBlueprint} from '../prototype/runtime-game.js';
 import {loadSequenceTree} from '../prototype/sequence-sections.js';
 import {createNativeTypeImportResolver} from '../prototype/native-type-imports.js';
@@ -97,6 +100,8 @@ export async function inspectBuild(record,profile,{signal}={}){
   for(const [name,bytes] of content)if(name.endsWith('.hbscene.json')){const data=JSON.parse(bytes);let changed=false;for(const object of data.objects)if(object.blueprint&&!object.blueprintAsset){const matches=legacyBlueprints.get(object.blueprint)||[];if(matches.length!==1)throw Error(name+': 블루프린트 이름을 경로로 지정하세요: '+object.blueprint);object.blueprintAsset=matches[0];changed=true;}if(changed)content.set(name,Buffer.from(json(data)));}
   warnings.push('텍스처·모델·음향은 가져온 형식을 유지해요. 실행 환경의 지원 코덱이 필요해요.');
   const denseMeshes=await cookDenseMeshes(record.project,content,{signal});for(const row of denseMeshes.plain)warnings.push('고밀도 메시를 일반 메시로 넣어요: '+row.path+' · '+row.reason);
+  // Windows games run placement graphs themselves; the players of other platforms get the finished objects.
+  if(profileTarget(profile)!=='windows-x64')for(const name of enabled){const data=JSON.parse(content.get(name).toString('utf8')),readBytes=async p=>content.get(p)||Buffer.from(await projectBytes(record.project,p)),readText=async p=>(await readBytes(p)).toString('utf8').replace(/^\uFEFF/,''),readAsset=async p=>JSON.parse(await readText(p)),readers={readAsset,readText,readBytes,project:record.project};const whole=await expandPlacements(data,{...readers,bounds:boundsReader(readers)});if(whole!==data)content.set(name,Buffer.from(JSON.stringify(whole)));}
   const worldHlod=profileTarget(profile)!=='windows-x64'?null:await packWorldHlod(record.project,content,[...enabled],{signal,projectFile:record.file});
   const distanceFields=await cookDistanceFields(record.project,content,{signal});
   const cooked=await cookContent(record.project,content,profileTarget(profile),{signal});content.clear();for(const [name,bytes] of cooked.content)content.set(name,bytes);

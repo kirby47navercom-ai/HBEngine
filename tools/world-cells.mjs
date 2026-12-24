@@ -5,6 +5,7 @@ import {partitionSettings,partitionScene,referencedIds,partitionDirectory,terrai
 import {enabledComponent} from '../prototype/scene-components.js';
 import {sceneMatrixCache,sceneWorldMatrix} from '../prototype/scene-runtime.js';
 import {validNavigationAsset} from '../prototype/navigation-mesh.js';
+import {placementLevel,placementOwners} from './placement.mjs';
 
 const pack=v=>deflateRawSync(JSON.stringify(v),{level:1}),unpack=b=>JSON.parse(inflateRawSync(b));
 const deg=Math.PI/180,matrixOf=(p,r,s)=>new Matrix4().compose(new Vector3(...p),new Quaternion().setFromEuler(new Euler(...r.map(v=>v*deg))),new Vector3(...s));
@@ -29,7 +30,7 @@ const meshOf=o=>enabledComponent(o,'MeshRenderer')?.mesh||o.asset;
 
 // Divides the objects of a level: large terrains and foliage first become pieces of cell size.
 // Used by play, packages, the editor map, HLOD building and MCP, so all of them see the same cells.
-export async function divideLevel(data,{readAsset,readText,readBytes,bounds=boundsReader({readAsset,readBytes})}){
+export async function divideLevel(data,{readAsset,readText,readBytes,project,bounds=boundsReader({readAsset,readBytes})}){
   const settings=partitionSettings(data.runtime);if(!settings)return null;
   const {cellSize,axes}=settings,texts=new Map();for(const path of new Set(data.objects.map(o=>o.blueprintAsset).filter(Boolean)))texts.set(path,await readText(path).catch(()=>''));const graphText=path=>texts.get(path)||'';
   const named=referencedIds(data.objects,graphText),cache=sceneMatrixCache(data.objects),assets=new Map(),boxes=new Map(),objects=[],origins=new Map(),whole=[];
@@ -46,7 +47,13 @@ export async function divideLevel(data,{readAsset,readText,readBytes,bounds=boun
   for(const path of new Set(objects.map(meshOf).filter(p=>p&&!boxes.has(p))))boxes.set(path,await bounds(path));
   const split=partitionScene(objects,settings,{assetBounds:p=>boxes.get(p)||null,graphText});
   if(whole.length)split.warnings.push('블루프린트나 다른 오브젝트가 가리켜서 셀로 나누지 않고 통째로 둔 지형·폴리지: '+whole.join(', '));
-  return {...split,objects,assets,origins,graphText};
+  // Procedural placement: its area is divided into the same cells, and every cell makes its own part when it loads.
+  let generate=null,placementClasses=[];const owners=settings.axes[1]===2?placementOwners(data.objects):[];
+  if(owners.length){const level=placementLevel(data.objects,{readAsset,readText,bounds,project}),cells=new Map(split.cells.map(c=>[c.key,c])),areas=owners.map(o=>[o,level.rectOf(o)]);
+    for(const [o,box] of areas){placementClasses.push(...await level.classes(o));for(const c of level.chunksOf(o,cellSize)){const key='L0_'+c.x+'_'+c.z,min=box.min.toArray(),max=box.max.toArray();for(const [k,i] of [[0,0],[2,1]]){min[k]=Math.max(min[k],c.rect[i]);max[k]=Math.min(max[k],c.rect[i+2]);}
+      let cell=cells.get(key);if(!cell){cells.set(key,cell={key,level:0,layer:'',x:c.x,z:c.z,min,max,objects:[]});split.cells.push(cell);}else for(const k of [0,2]){cell.min[k]=Math.min(cell.min[k],min[k]);cell.max[k]=Math.max(cell.max[k],max[k]);}(cell.placements??=[]).push(o.id);}}
+    generate=async function*(cell){for(const id of cell.placements||[])yield* level.rowsIn(level.byId.get(id),[cell.x*cellSize,cell.z*cellSize,(cell.x+1)*cellSize,(cell.z+1)*cellSize],'p'+cell.x+'_'+cell.z);};}
+  return {...split,objects,assets,origins,graphText,generate,placementClasses};
 }
 // Navigation meshes that cover more than one cell come and go with the cells as well.
 async function divideNavigation(split,objects,readAsset){
@@ -63,9 +70,9 @@ export async function openWorldCells(data,readers){
   const split=await divideLevel(data,readers);if(!split)return null;
   const byId=new Map(split.objects.map(o=>[o.id,o])),persistent=split.persistent.map(id=>byId.get(id)),navigation=await divideNavigation(split,persistent,readers.readAsset),packed=new Map(split.cells.map(c=>[c.key,pack(c.objects.map(id=>byId.get(id)))]));
   // One object per blueprint class of the cells: their classes and C++ modules are prepared before play begins.
-  const classes=[...new Map(split.objects.filter(o=>o.blueprintAsset&&split.place.has(o.id)).map(o=>[o.blueprintAsset,{...o,parent:undefined,parentId:undefined,prefabLink:undefined}])).values()];
+  const classes=[...new Map([...split.objects.filter(o=>o.blueprintAsset&&split.place.has(o.id)),...split.placementClasses].map(o=>[o.blueprintAsset,{...o,parent:undefined,parentId:undefined,prefabLink:undefined}])).values()];
   const layers=split.objects.map(o=>enabledComponent(o,'DataLayer')).filter(p=>p?.layer).map(p=>[p.layer,p.loaded]);
-  return {settings:split.settings,cells:split.cells,persistent,classes,layers,warnings:split.warnings,navigation:navigation.meshes,total:split.objects.length,persistentCount:persistent.length,
+  return {settings:split.settings,cells:split.cells,generate:split.generate,persistent,classes,layers,warnings:split.warnings,navigation:navigation.meshes,total:split.objects.length,persistentCount:persistent.length,
     rows:key=>packed.has(key)?unpack(packed.get(key)):[],navigationTiles:key=>(navigation.tiles.get(key)||[]).map(([id,bytes])=>[id,unpack(bytes)]),
     asset:path=>split.assets.has(path)?unpack(split.assets.get(path)):null,packedBytes:[...packed.values(),...split.assets.values()].reduce((n,b)=>n+b.length,0)};
 }
