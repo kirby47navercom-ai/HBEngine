@@ -18,6 +18,8 @@ import {runtime as ragdoll} from './ragdoll-runtime.js';
 import {runtime as softBody} from './soft-body-runtime.js';
 import {runtime as destruction} from './destruction-runtime.js';
 import {runtime as controlRig} from './control-rig-runtime.js';
+import {runtime as worldPartition} from './world-partition-runtime.js';
+import {runtime as proceduralPlacement} from './procedural-placement-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
@@ -30,6 +32,7 @@ export const runtimes=[
   destruction,
   ragdoll,
   softBody,
+  proceduralPlacement,
   rayTracing,
   splitScreen,
   testing,
@@ -39,6 +42,7 @@ export const runtimes=[
   video,
   water,
   wind,
+  worldPartition,
 ];
 let pluginRuntimes=[];
 export function setPluginRuntimes(list){pluginRuntimes=list;}

@@ -22,6 +22,8 @@ import {feature as ragdoll} from './ragdoll.js';
 import {feature as softBody} from './soft-body.js';
 import {feature as destruction} from './destruction.js';
 import {feature as controlRig} from './control-rig.js';
+import {feature as worldPartition} from './world-partition.js';
+import {feature as proceduralPlacement} from './procedural-placement.js';
 export const features=[
   spline,
   characterMovement,
@@ -33,6 +35,7 @@ export const features=[
   destruction,
   ragdoll,
   softBody,
+  proceduralPlacement,
   rayTracing,
   splitScreen,
   testing,
@@ -42,6 +45,7 @@ export const features=[
   video,
   water,
   wind,
+  worldPartition,
 ];
 export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
 export const featureComponents=(list=features)=>Object.fromEntries(list.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));

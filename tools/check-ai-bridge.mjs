@@ -33,6 +33,9 @@ try{
   const revision1=(await editor('editor.externalRevision')).revision,wrote=await rpc('tools/call',{name:'hbengine_scene_write',arguments:{path:scene,add:[{id:'FromAi',kind:'cube'}]}});assert.ok(!wrote.result.isError,wrote.result.content[0].text);
   assert.ok(JSON.parse((await editor('document.open',{path:scene})).text).objects.some(o=>o.id==='FromAi'));const revision2=(await editor('editor.externalRevision')).revision;assert.ok(revision2>revision1);
   await rpc('tools/call',{name:'hbengine_scene_objects',arguments:{path:scene}});await rpc('tools/call',{name:'hbengine_find',arguments:{kind:'node',query:'print'}});assert.equal((await editor('editor.externalRevision')).revision,revision2,'reading does not refresh the editor');
+  // A forest in one call: counts, and with a file name as argument its picture (that needs the built player).
+  await rpc('tools/call',{name:'hbengine_scene_write',arguments:{path:scene,add:[{id:'Field',kind:'plane',scale:[200,1,200],position:[0,.02,0],color:'#6f8f45'}]}});const forest=await rpc('tools/call',{name:'hbengine_placement',arguments:{path:'Assets/Forest',template:'forest',place:{size:[120,40,120],seed:7},picture:!!process.argv[2]}}),counted=JSON.parse(forest.result.content[0].text);
+  assert.ok(!forest.result.isError&&counted.placements[0].counts['Trees · cone']>50,forest.result.content[0].text);if(process.argv[2]){const image=forest.result.content.find(c=>c.type==='image');assert.ok(image,counted.pictureError);await fs.writeFile(process.argv[2],Buffer.from(image.data,'base64'));}
   const bad=await rpc('tools/call',{name:'hbengine_call',arguments:{method:'no.such'}});assert.equal(bad.result.isError,true);
-  console.log(JSON.stringify({passed:true,tools:names.length,port:bridge.port}));
+  console.log(JSON.stringify({passed:true,tools:names.length,forest:counted.placements[0].total,port:bridge.port}));
 }finally{mcp?.kill();session.stdin.end();await new Promise(r=>{session.once('exit',r);setTimeout(r,3000);});session.kill();await fs.rm(work,{recursive:true,force:true}).catch(()=>{});}

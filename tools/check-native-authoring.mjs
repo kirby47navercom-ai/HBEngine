@@ -105,6 +105,7 @@ await project.project.write(isoTilemap,JSON.stringify({...createAsset('tilemap',
 await project.project.write(behavior,JSON.stringify(createAsset('behaviortree','BT_Native')));
 await project.project.write(fsm,JSON.stringify(createAsset('statemachine','FSM_Native')));
 await fs.writeFile(path.join(project.root,'Assets/RagdollSmoke.glb'),humanoid());
+await project.project.write('Assets/PG_Native.hbplacement.json',JSON.stringify((await import('../prototype/placement-graph.js')).createPlacement('PG_Native')));
 await project.project.write('Assets/VFX_Native.hbvfx.json',JSON.stringify(normalizeEffect(effectTemplates.fire.effect).data));
 await project.project.write(montage,JSON.stringify(createAsset('montage','AM_Native')));
 await project.project.write(animationGraph,JSON.stringify(createAsset('animgraph','AG_Native')));
@@ -549,6 +550,7 @@ assert.ok(evidence.sceneSurface.calls>0);
 assert.ok(evidence.sceneColors>=4);
 assert.deepEqual(evidence.sceneTransforms,{position:true,rotation:true,scale:true});
 assert.equal(evidence.sceneAssetDrop,true);
+for(const key of ['placed','baked','undone'])assert.equal(evidence.placement[key],true,'placement: '+key);assert.equal(evidence.worldMap.before,false);assert(evidence.worldMap.cells>0);for(const key of ['part','all','painted','menu'])assert.equal(evidence.worldMap[key],true,'world map: '+key);
 assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});
 assert.equal(evidence.simultaneousDocking,true);
 assert.equal(evidence.browserTreeAndFilter,true);

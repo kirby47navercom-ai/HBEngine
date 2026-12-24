@@ -16,12 +16,12 @@ export function place(key,{id,color,...values}={},components={}){
   for(const [type,properties] of Object.entries(components)){const old=o.components.find(c=>c.type===type);if(old)Object.assign(old.properties,properties);else o.components.push(makeSceneComponent(type,properties));}return o;
 }
 let count=0;
-export async function shot(work,{objects,camera,size=[640,360],frames=40,delta=1/60,quality='epic',environment={},runtime={},env={},files={}}){
+export async function shot(work,{objects,camera,size=[640,360],frames=40,delta=1/60,quality='epic',environment={},runtime={},env={},files={},prepare}){
   const player=playerExecutable();if(!player)throw Error('HBNativePlayer.exe가 없어요. node tools/build-native-player.mjs로 먼저 빌드하세요.');
   const name='Shot'+(++count),home=path.join(work,name);await fs.mkdir(path.join(home,'Profile'),{recursive:true});
   const record=await createProject(name,home,'3d'),file=path.join(path.dirname(record.file),record.manifest.startupScene),scene=JSON.parse(await fs.readFile(file,'utf8'));
   for(const [name,data] of Object.entries(files)){const at=path.join(path.dirname(record.file),name);await fs.mkdir(path.dirname(at),{recursive:true});await fs.writeFile(at,Buffer.isBuffer(data)?data:JSON.stringify(data));}
-  scene.objects=objects;scene.environment={...scene.environment,mode:'actors',...environment};scene.runtime={...scene.runtime,quality,...runtime};await fs.writeFile(file,JSON.stringify(scene));
+  scene.objects=objects;scene.environment={...scene.environment,mode:'actors',...environment};scene.runtime={...scene.runtime,quality,...runtime};await fs.writeFile(file,JSON.stringify(scene));await prepare?.(record);
   const beside=path.dirname(player),packageRoot=existsSync(path.join(beside,'tools/native-game-runner.mjs'))?beside:root,report=path.join(home,'report.json');
   const args=['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--graphics-api','d3d12','--package',packageRoot,'--editor-project',record.file,'--editor-profile',path.join(home,'Profile'),'--editor-size',size.join('x'),...(camera?['--editor-simulate',[...camera.position,...camera.target].join(',')]:[])];
   const code=await new Promise((resolve,reject)=>{const child=spawn(player,args,{windowsHide:true,stdio:'ignore',env:{...process.env,HB_FIXED_DELTA:String(delta),HB_USER_DATA_DIR:path.join(home,'UserData'),...env}}),timer=setTimeout(()=>child.kill(),90000);child.once('error',reject);child.once('close',c=>{clearTimeout(timer);resolve(c);});});

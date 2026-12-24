@@ -26,6 +26,9 @@ import {bakeRigClip,clipToControls,controlSequence} from '../prototype/control-r
 import {describeEffect} from '../prototype/vfx-editing.js';
 import {crowdBehaviorError,crowdConditions,crowdMoves,crowdPresets,crowdSuffix} from '../prototype/crowd-behavior.js';
 import {crowdSetupError} from '../prototype/crowd-setup.js';
+import {normalizePlacement,placementCatalog as placementNodeCatalog,placementErrorText} from '../prototype/placement-graph.js';
+import {placementTemplates} from '../prototype/placement-templates.js';
+import {describePlacement} from '../prototype/placement-editing.js';
 import {pluginNamesIn} from './project-plugins.mjs';
 import {completeObject,makePhysics,physicsAssets,physicsTypes} from './native-editor-physics.mjs';
 import {featureNodes,missingPluginMessage} from '../prototype/features/index.js';
@@ -476,6 +479,28 @@ export function authoringMethods(access){
       if(behavior!==undefined)properties.behavior=behavior;const t=await target(scene??record().manifest.startupScene,'scene'),doc=await load(t.file),next=structuredClone(doc.data),found=next.objects.find(o=>o.id===name||o.name===name),old=found?.components?.find(c=>c.type==='Crowd');
       const problem=crowdSetupError({...componentDefaults('Crowd'),...old?.properties,...properties});if(problem)throw Error(problem);
       const row={...(position?{position}:{}),components:{Crowd:properties}},result=await editScene(next,found?{modify:[{object:found.id,...row}]}:{add:[{kind:'empty',name,...row}]},helpers,doc);change(doc,next);return {...summary(doc),...result,crowd:found?.id||next.objects.at(-1).id};
+    },
+    // Procedural placement in one command: write a graph (or take a ready-made one with own assets), put it in a level, count, bake.
+    'ai.placement':async({path:file,graph,template,assets,create=true,place,bake})=>{
+      if(template!==undefined&&!own(placementTemplates,template))throw Error('견본은 '+Object.keys(placementTemplates).join(', ')+' 중 하나예요.');const sample=placementTemplates[template];
+      if(file===undefined&&!bake&&!place){if(graph!==undefined||assets)throw Error('path에 저장할 경로를 적으세요. 예: Assets/Placement/Forest'+assetSuffix.placement);return sample?{template,...sample}:{...placementNodeCatalog(),templates:Object.fromEntries(Object.entries(placementTemplates).map(([k,t])=>[k,t.ai])),place:'component ProceduralPlacement {placement:path, size:[x,y,z] metres, seed, parameters:[{name,value}]}'};}
+      const out={};
+      if(file!==undefined){
+        const known=await project().read(String(file).endsWith(assetSuffix.placement)?file:file+assetSuffix.placement).then(()=>true,()=>documents().has(file)),source=structuredClone(graph??sample?.graph);
+        if(!source&&!assets){const t=await target(file,'placement'),doc=await load(t.file);Object.assign(out,{path:doc.path,...(place||bake?{}:{graph:describePlacement(doc.data)})});}
+        else{const from=source||(known?structuredClone((await load((await target(file,'placement')).file)).data):null);if(!from)throw Error('graph 또는 template을 적으세요.');const first=normalizePlacement(from);if(first.errors.length)throw Error('배치 그래프를 저장하지 않았어요. 고칠 곳:\n'+placementErrorText(first.errors));
+          for(const [name,list] of Object.entries(assets||{})){const nodes=first.data.nodes.filter(n=>n.op==='place'&&(n.name===name||n.id===name));if(!nodes.length)throw Error('assets의 "'+name+'"에 맞는 놓기 노드가 없어요. 쓸 수 있는 이름: '+first.data.nodes.filter(n=>n.op==='place').map(n=>n.name||n.id).join(', '));for(const n of nodes)n.items=structuredClone(Array.isArray(list)?list:[list]);}
+          const {data,errors}=normalizePlacement(first.data);if(errors.length)throw Error('배치 그래프를 저장하지 않았어요. 고칠 곳:\n'+placementErrorText(errors));for(const asset of assetReferences(data,'x'+assetSuffix.placement))if(!documents().has(asset)&&!await project().read(asset).then(()=>true,()=>false))throw Error('에셋이 없어요: '+asset);
+          const t=await target(file,'placement',create);data.name||=path.posix.basename(t.file).slice(0,-assetSuffix.placement.length);const doc=await load(t.exists?t.file:await makeFile(t,'placement'));change(doc,data);Object.assign(out,{...(t.exists?{}:{created:true}),...summary(doc)});}}
+      const level=await load(place?.scene??bake?.scene??record().manifest.startupScene);let id;
+      if(place){const {object,position=[0,0,0],rotation=[0,0,0],size=sample?.size||[100,200,100],seed=1,parameters=[],spline,name}=place,next=structuredClone(level.data);let row=object&&next.objects.find(o=>o.id===object||o.name===object);if(object&&!row)throw Error('오브젝트가 없어요: '+object);
+        if(!row){if(!out.path)throw Error('놓을 배치 그래프의 path를 적으세요.');row=createPlacedObject('empty',{position});row.name=name||path.posix.basename(out.path).split('.')[0];next.objects.push(row);}else if(place.position)row.position=position;if(place.rotation||!object)row.rotation=rotation;
+        let part=row.components.find(c=>c.type==='ProceduralPlacement');const isNew=!part;part??=addSceneComponent(row,'ProceduralPlacement');Object.assign(part.properties,{enabled:true,...(out.path?{placement:out.path}:{}),...(isNew||place.size?{size}:{}),...(isNew||place.seed!==undefined?{seed}:{}),...(isNew||place.parameters?{parameters:Array.isArray(parameters)?parameters:Object.entries(parameters).map(([name,value])=>({name,value}))}:{})});
+        const road=spline||(isNew&&sample?.spline?[[-size[0]*.45,0,0],[0,0,size[2]*.08],[size[0]*.45,0,0]]:null);if(road){const s=row.components.find(c=>c.type==='Spline')||addSceneComponent(row,'Spline');s.properties.points=road;}
+        if(!validScene(next))throw Error('place의 값을 확인하세요: position, rotation, size, spline은 숫자 [x,y,z]예요.');change(level,next);id=row.id;}
+      const wanted=bake?.object??id;if(bake){const row=level.data.objects.find(o=>o.id===wanted||o.name===wanted);if(!row)throw Error('구울 배치 오브젝트를 bake.object에 적으세요.');const done=await access.bakePlacement({path:level.path,id:row.id,instances:bake.instances!==false});return {...out,scene:level.path,object:row.id,baked:done.baked,counts:done.counts};}
+      const made=await access.placements(level),rows=made.filter(p=>id?p.id===id:!out.path||level.data.objects.find(o=>o.id===p.id)?.components.some(c=>c.properties?.placement===out.path)).map(p=>{const o=level.data.objects.find(o=>o.id===p.id);return {object:p.id,name:p.name,position:o.position,size:o.components.find(c=>c.type==='ProceduralPlacement').properties.size,total:p.total,counts:p.counts,objects:p.rows.length,ms:p.ms,...(p.error?{error:p.error}:p.total?{}:{hint:'아무것도 놓이지 않았어요. 영역(size, position)이 땅과 겹치는지, 경사·레이어·제외 조건이 너무 좁지 않은지 확인하세요.'})};});
+      return {...out,scene:level.path,placements:rows};
     },
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;

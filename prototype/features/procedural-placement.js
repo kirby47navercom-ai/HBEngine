@@ -1,0 +1,9 @@
+import {assetField,enabled,field} from './define.js';
+export const feature={id:'procedural-placement',title:'Procedural Placement · 절차적 배치',
+  ai:'Fills an area with meshes, foliage, blueprints or prefabs by the rules of a .hbplacement.json graph (sample terrain, surfaces, splines or volumes; filter by slope, height, terrain layer, distance, noise and exclusion; self-prune; random scale and rotation; sub-graphs). The same graph, seed and level always give the same result. Results follow every change in the editor and are made when play begins, cell by cell in a level with world partition. Create, preview, count and bake them with the MCP tool hbengine_placement.',
+  components:{
+    ProceduralPlacement:{label:'Procedural Placement · 절차적 배치',group:'월드',icon:'layers',ai:'Runs a placement graph in a box of size metres around this object (its rotation counts, its scale does not). parameters overrides the parameters of the graph by name, as a list, for example [{"name":"Spacing","value":6}]. Splines without an object name use the Spline component of this object.',
+      properties:{enabled:enabled(),placement:assetField('배치 그래프','placement'),size:field('영역 크기 (m)','vec3',[100,100,100],{min:.1,max:100000}),seed:field('무작위 번호','number',1,{min:0,max:4294967295,step:1}),parameters:field('매개변수','json',[])}},
+    MeshInstances:{label:'Mesh Instances · 메시 여러 개',group:'렌더링',icon:'layers',ai:'Draws the mesh of this object many times at once. transforms is a flat list of 9 numbers per copy, relative to the object: position x,y,z, rotation x,y,z in degrees, scale x,y,z. collision adds one box shape per copy (collisionCenter and collisionExtent in the space of the mesh). Made by baking a procedural placement.',
+      properties:{enabled:enabled(),transforms:field('배치 (JSON)','json',[]),collision:field('충돌','checkbox',false),collisionCenter:field('충돌 중심','vec3',[0,0,0]),collisionExtent:field('충돌 절반 크기','vec3',[.5,.5,.5],{min:.01})}},
+  },nodes:[]};
