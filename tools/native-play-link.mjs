@@ -24,11 +24,12 @@ export async function openPlayLink({profile,projectFile,host}){
     if(/^(?:attach-|reload)/.test(name))await fs.unlink(path.join(directory,name)).catch(()=>{});
     if(/^wait-/.test(name)){const file=path.join(directory,name),wait=await readJson(file);if(wait&&alive(wait.pid))host.debugWait=60;else await fs.unlink(file).catch(()=>{});}
   }
-  let queue=writeJson(path.join(directory,'play.json'),state),reload=null,closed=false;
+  const unwritten=error=>console.error('디버거 연결 정보를 쓰지 못했어요: '+error.message);
+  let queue=writeJson(path.join(directory,'play.json'),state).catch(unwritten),reload=null,closed=false;
   host.onWorker=worker=>{
     if(!worker.pid||!worker.headerPath)return;const slug=moduleSlug(worker.headerPath);
     state.workers=[...state.workers.filter(row=>row.module!==slug),{module:slug,pid:worker.pid,binary:worker.binary,headerPath:worker.headerPath}];
-    queue=queue.then(async()=>{if(closed)return;for(const [suffix,text] of [['.lldb','process attach --pid '+worker.pid+'\n'],['.gdb','attach '+worker.pid+'\n']]){const file=path.join(directory,'attach-'+slug+suffix);written.add(file);await fs.writeFile(file,text);}await writeJson(path.join(directory,'play.json'),state);}).catch(error=>console.error('디버거 연결 정보를 쓰지 못했어요: '+error.message));
+    queue=queue.then(async()=>{if(closed)return;for(const [suffix,text] of [['.lldb','process attach --pid '+worker.pid+'\n'],['.gdb','attach '+worker.pid+'\n']]){const file=path.join(directory,'attach-'+slug+suffix);written.add(file);await fs.writeFile(file,text);}await writeJson(path.join(directory,'play.json'),state);}).catch(unwritten);
   };
   const request=path.join(directory,'reload.json');let last='',busy=false;
   const poll=setInterval(async()=>{
