@@ -88,7 +88,7 @@ public:
             }
             std::vector<float> order;c.ranges.assign(layers,std::vector<List>(slots));for(std::size_t l=0;l<layers;l++)for(std::size_t s=0;s<slots;s++){const auto& v=c.lists[l][s];c.ranges[l][s]={UINT(order.size()/4),UINT(v.size())};order.insert(order.end(),v.begin(),v.end());order.resize((order.size()+3)/4*4,0.f);}
             if(!order.empty()){const auto bytes=order.size()*4;if(!c.order.value.p||c.order.size<bytes){r.crowdRetire(c.order);c.order=r.crowdBuffer(nullptr,(bytes*3/2+15)/16*16);}r.crowdUpdate(c.order,order.data(),bytes);}
-            if(rays){c.rays.resize(shapes.size());for(std::size_t k=0;k<shapes.size();k++){c.rays[k].resize(shapes[k]->rayPoses);for(std::size_t p=0;p<c.rays[k].size();p++){auto& target=c.rays[k][p];const auto& rows=c.rayRows[k][p];if(rows.empty()){target.count=0;continue;}if(target.capacity<rows.size()){if(target.data.value.p)r.release(target);target=r.createInstances(rows.size()*3/2+4);}r.setInstances(target,rows);}}}
+            if(rays){r.keepRayRows=true;c.rays.resize(shapes.size());for(std::size_t k=0;k<shapes.size();k++){c.rays[k].resize(shapes[k]->rayPoses);for(std::size_t p=0;p<c.rays[k].size();p++){auto& target=c.rays[k][p];const auto& rows=c.rayRows[k][p];if(rows.empty()){target.count=0;continue;}if(target.capacity<rows.size()){if(target.data.value.p)r.release(target);target=r.createInstances(rows.size()*3/2+4);}r.setInstances(target,rows);}}}
         }
         counts.ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count();
     }
