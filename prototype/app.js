@@ -152,7 +152,8 @@ import {createViewportControls,validViewportCameraState} from './viewport-contro
 import {ViewportPresentation,createViewportToolbar,createViewportOrientationWidget,applyViewportDirection,fitViewportSelection,viewportDirections} from './viewport-presentation.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { STORAGE_KEY, defaultObjects, defaultSurface, defaultEnvironment,defaultRuntimeSettings,validRuntimeSettings,validSurface, clone, validScene, fileKind } from './model.js';
+import { defaultObjects, defaultSurface, defaultEnvironment,defaultRuntimeSettings,validRuntimeSettings,validSurface, clone, validScene, fileKind } from './model.js';
+const STORAGE_KEY=storageKey('hbengine-ui-scene-v1');
 import {componentDefinitions,objectComponents,addSceneComponent,defaultsForObject,validComponents,validComponentProperties,physicsGeometryError,editComponentProperty} from './scene-components.js';
 import {preparePlayWorld,resolvePlayAsset} from './play-world.js';
 import {componentInspector,componentPicker} from './scene-inspector.js';

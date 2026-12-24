@@ -9,6 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {denied,deniedMessage} from './ai-bridge.mjs';
+import {buildTargets} from '../prototype/build-profile.js';
 import {guide,instructions} from './mcp-guide.mjs';
 import {effectScene,rigScene,playTest,renderFrame} from './mcp-play.mjs';
 import {compileProjectCpp} from './cpp-project.mjs';
@@ -45,6 +46,15 @@ const summary=doc=>({path:doc.path,kind:doc.kind,revision:doc.revision,dirty:doc
 const image=picture=>({type:'image',data:picture.png,mimeType:'image/png'});
 const withContent=(value,...extra)=>({mcpContent:[{type:'text',text:JSON.stringify(value)},...extra]});
 let lastPlay=null;
+async function buildFromMcp({action,target,profile,changes},signal){
+  let {profiles,revision,effective}=await callEditor('project.buildProfiles');if(action==='profiles')return {profiles,targets:buildTargets};
+  let row=profile?profiles.find(p=>p.id===profile):profiles.find(p=>effective[p.id].target===(target||'windows-x64'));if(profile&&!row)throw Error('빌드 프로필이 없어요: '+profile+'. 있는 프로필: '+profiles.map(p=>p.id).join(', '));
+  if(!row){const id=target,name=buildTargets[target].label,framePacing=['android','ios'].includes(target)?'display':'fixed';({profiles,revision}=await callEditor('project.buildProfileSave',{id:profiles[0].id,action:'copy',newId:id,changes:{name,target,framePacing},expectedRevision:revision}));row=profiles.find(p=>p.id===id);}
+  if(changes||action==='set'){if(!changes)throw Error('changes에 바꿀 설정을 적어 주세요.');({profiles,revision}=await callEditor('project.buildProfileSave',{id:row.id,changes,expectedRevision:revision}));row=profiles.find(p=>p.id===row.id);if(action==='set')return {profile:row};}
+  await callEditor('document.saveAll');let job=await callEditor('project.build',{id:row.id,expectedRevision:revision,dryRun:action==='check'});
+  while(job.status==='running'){if(signal.aborted){await callEditor('project.buildCancel').catch(()=>{});signal.throwIfAborted();}await new Promise(resolve=>setTimeout(resolve,400));job=await callEditor('project.buildStatus');}
+  if(job.status!=='done')return {ok:false,error:job.error||'빌드를 취소했어요.'};const r=job.result;return {ok:true,checkOnly:action==='check',profile:row.id,target:r.target,renderer:r.renderer,output:r.output,artifact:r.artifact||r.executable,start:r.start,saveFolder:r.saveFolder,bundledNode:r.bundledNode,testedOnTarget:r.testedOnTarget,windowsOnly:r.windowsOnly,warnings:r.warnings,files:r.totalFiles||r.files,bytes:r.totalBytes||r.bytes};
+}
 
 const string={type:'string'},number={type:'number'},boolean={type:'boolean'},vec3={type:'array',items:number,minItems:3,maxItems:3},list=items=>({type:'array',items}),object=(properties,required=[])=>({type:'object',properties,...(required.length?{required}:{})});
 const read={readOnlyHint:true,openWorldHint:false},edit={readOnlyHint:false,destructiveHint:false,openWorldHint:false},destructive={readOnlyHint:false,destructiveHint:true,openWorldHint:false};
@@ -89,6 +99,8 @@ const tools=[
   {name:'hbengine_cpp',annotations:edit,description:'The game\'s own C++ (files in Source). action "compile": build all of it without running, unsaved edits included, and return ok, errors and warnings as {file,line,column,message,notes}. "reload": put saved C++ changes into the game the person is playing in the editor; reflected values are kept by name, timers and objects stay, and a failed compile leaves the old code running. "debug": write a VS Code workspace with breakpoint and IntelliSense settings and return its path.',inputSchema:object({action:{type:'string',enum:['compile','reload','debug']}},['action']),
     long:true,run:async(a,signal,source)=>{if(a.action==='compile')return compileProjectCpp(source,{signal});if(a.action==='debug')return callEditor('cpp.debug',{open:false});if(a.action!=='reload')throw Error('action은 compile, reload, debug 중에서 고르세요.');
       let job=await callEditor('cpp.reload');while(job.status==='running'){signal.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,300));job=await callEditor('cpp.buildStatus');}const {status,reload,...rest}=job;return {ok:status==='done',...rest};}},
+  {name:'hbengine_build',annotations:edit,description:'Turn the project into a finished game. action "check": test without writing files and return the report. "build": make the game and return where it is. "profiles": build settings and possible targets. "set": change a profile with changes. target chooses the platform: windows-x64, web, android, ios, linux-x64, macos, linux-server (dedicated multiplayer server); a profile for it is made when none exists. Linux and macOS games are the web player in its own window, packed as .tar.gz: the report lists under windowsOnly what this project loses, whether Node is bundled, and that it was not run on the real system. Saves open documents first.',inputSchema:object({action:{type:'string',enum:['profiles','set','check','build']},target:{type:'string',enum:['windows-x64','web','android','ios','linux-x64','macos','linux-server']},profile:{type:'string',description:'profile id; default: the first one of the target'},changes:{type:'object',description:'{productName, configuration:"development"|"release", width, height, targetFrameRate, windowsVersion, scenes:[{path,enabled}], …}'}},['action']),
+    long:true,run:(a,signal)=>buildFromMcp(a,signal)},
   {name:'hbengine_validate',annotations:read,description:'Check one asset or the whole project: broken files, references to missing assets, blueprint graphs that cannot load, nodes that never run, scenes without a camera.',inputSchema:object({path:string}),run:a=>callEditor('ai.validate',a)},
   {name:'hbengine_history',annotations:destructive,description:'Undo or redo edits of one document, or list its edit history.',inputSchema:object({path:string,action:{type:'string',enum:['undo','redo','list']},steps:{type:'integer',minimum:1,description:'default 1'}},['path','action']),run:async a=>{
     const doc=await callEditor('document.load',{path:a.path}),rows=(await callEditor('editor.history',{path:a.path})).rows;if(a.action==='list')return {path:a.path,rows};

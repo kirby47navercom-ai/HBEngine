@@ -109,6 +109,7 @@ try{
 
   // Validation, denied commands, recycle path, save.
   assert.equal((await call('validate')).errors,0,JSON.stringify((await call('validate')).issues));
+  const linux=await call('build',{action:'check',target:'linux-x64'});assert.equal(linux.ok,true,JSON.stringify(linux));assert.equal(linux.testedOnTarget,false);assert.equal(linux.profile,'linux-x64');assert.ok(linux.warnings.length>0);assert.equal((await call('build',{action:'set',profile:'linux-x64',changes:{width:1600}})).profile.width,1600);
   await call('patch',{path:scene,operations:[{op:'add',path:'/objects/0/blueprintAsset',value:'Assets/Blueprints/Gone.hbblueprint.json'}]});const invalid=await call('validate');assert.equal(invalid.ok,false);assert.match(invalid.issues[0].message,/Gone/);await call('history',{path:scene,action:'undo'});
   await fails('call',{method:'project.open',params:{file:record.file}},/편집기에서 직접/);await fails('patch',{path:'../outside.json',text:'x'},/./);
   await call('create_asset',{kind:'material',folder:'Assets/Materials',name:'M_Red'});await call('call',{method:'document.close',params:{path:'Assets/Materials/M_Red.hbmaterial.json'}});await call('call',{method:'content.delete',params:{path:'Assets/Materials/M_Red.hbmaterial.json'}});assert.equal((await fs.readdir(process.env.HB_EDITOR_TRASH_DIR)).length,1);

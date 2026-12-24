@@ -677,7 +677,7 @@ export function nativeEditorSession(bridge) {
       const index=profiles.findIndex(item=>item.id===id);
       if(index<0)throw Error('빌드 프로필을 선택하세요.');
       const profile=profiles[index];
-      const editable=new Set(['name','productName','configuration','width','height','targetFrameRate','framePacing','scenes','nativeGraphicsAPI','mobile','windowsSigning','kiosk','target','windowsRuntime','windowsRenderer']);
+      const editable=new Set(['name','productName','configuration','width','height','targetFrameRate','framePacing','scenes','nativeGraphicsAPI','mobile','windowsSigning','kiosk','target','windowsRuntime','windowsRenderer','windowsVersion','windowsIcon','splash']);
       if(action==='delete')profiles.splice(index,1);
       else{
         if(!changes||typeof changes!=='object'||Array.isArray(changes)||Object.keys(changes).some(key=>!editable.has(key)))throw Error('편집할 빌드 설정을 확인하세요.');
@@ -703,6 +703,12 @@ export function nativeEditorSession(bridge) {
       const job=buildJobs.get(record,build);
       if(job.status==='done'&&job.result?.executable)lastBuild=job.id;
       return job;
+    },
+    // The last finished build or check of this session as readable text.
+    'project.buildReport': async ({english=false}={})=>{
+      const job=build&&buildJobs.get(record,build);
+      if(!job?.result)throw Error('빌드나 빌드 검사를 먼저 하세요.');
+      return {text:(await import('./build-report-text.mjs')).buildReportText(job.result,{english})};
     },
     'project.buildCancel': ()=>build&&buildJobs.cancel(record,build),
     'project.buildRun': ()=>{

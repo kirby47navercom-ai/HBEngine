@@ -552,6 +552,7 @@ assert.deepEqual(evidence.sceneTransforms,{position:true,rotation:true,scale:tru
 assert.equal(evidence.sceneAssetDrop,true);
 for(const key of ['placed','baked','undone'])assert.equal(evidence.placement[key],true,'placement: '+key);assert.equal(evidence.worldMap.before,false);assert(evidence.worldMap.cells>0);for(const key of ['part','all','painted','menu'])assert.equal(evidence.worldMap[key],true,'world map: '+key);
 assert.deepEqual(evidence.projectTools,{before:"untrusted",after:"ready",node:true,script:"done",changed:["Assets/Plugins/Smoke/M_Smoke.hbmaterial.json"],tests:1,failed:0});
+assert.deepEqual(evidence.buildReport,{status:'done',error:'',target:true,untested:true,menu:true});
 assert.equal(evidence.simultaneousDocking,true);
 assert.equal(evidence.browserTreeAndFilter,true);
 assert.equal(evidence.modelImportPreview,true);

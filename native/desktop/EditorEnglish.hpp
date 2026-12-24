@@ -115,6 +115,8 @@ inline const std::unordered_map<std::wstring,std::wstring>& table(){
         {L"끊어서 회전",L"Snap Turn"},{L"부드러운 회전",L"Smooth Turn"},{L"왼쪽 눈",L"Left Eye"},{L"오른쪽 눈",L"Right Eye"},{L"두 눈",L"Both Eyes"},{L"머리",L"Head"},
         {L"양손 다",L"Either Hand"},{L"잡은 그대로",L"As Grabbed"},{L"정한 자세로",L"Set Pose"},{L"손",L"Hands"},{L"화면",L"Display"},{L"VR에서 향하는 쪽",L"Faces in VR"},
         {L"플레이어",L"Player"},{L"오브젝트 방향",L"Object Direction"},
+        {L"빌드 보고서",L"Build Report"},{L"HBEngine - 빌드 보고서",L"HBEngine - Build Report"},{L"웹",L"Web"},{L"Linux 전용 서버",L"Linux Dedicated Server"},{L"대상 플랫폼",L"Target Platform"},{L"HBEngine 도움말 - 시작하기",L"HBEngine Help - Getting Started"},
+        {L"HBEngine 도움말 - 단축키 목록",L"HBEngine Help - Keyboard Shortcuts"},
         {L"최소",L"Min"},{L"최대",L"Max"},{L"입력",L"X"},{L"점",L"Keys"},{L"색점",L"Keys"},{L"촘촘함",L"Frequency"},{L"지수",L"Exponent"},
     };
     return words;
