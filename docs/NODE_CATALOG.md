@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1065개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1077개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -50,11 +50,14 @@
 | 캐릭터 이동 | 6 | 0 |
 | 온라인|HTTP | 5 | 0 |
 | 온라인|JSON | 2 | 0 |
+| 환경|안개 | 2 | 0 |
 | 렌더링|외곽선 | 2 | 0 |
 | 게임플레이|로컬 플레이어 | 10 | 0 |
 | UI|메뉴 | 7 | 0 |
 | 테스트 | 6 | 0 |
 | 영상 | 11 | 0 |
+| 환경|물 | 8 | 0 |
+| 환경|바람 | 2 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
 | 회전 | 9 | 9 |
@@ -895,6 +898,13 @@
 | jsonValue | Get JSON Value / JSON 값 읽기 | json: string, path: string | return: bool, text: string, number: float, bool: bool, type: string, count: int | — | VM / 브라우저 서비스 |
 | jsonSetValue | Set JSON Value / JSON 값 넣기 | json: string, path: string, value: string, isJson: bool | return: string | — | VM / 브라우저 서비스 |
 
+## 환경|안개
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| fogVisibility | Get Fog Visibility / 안개 속 보이는 정도 | from: vec3, to: vec3 | return: float | — | VM / 브라우저 서비스 |
+| fogDensityAt | Get Fog Density / 안개 밀도 | position: vec3 | return: float, volumes: int | — | VM / 브라우저 서비스 |
+
 ## 렌더링|외곽선
 
 | ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
@@ -955,6 +965,26 @@
 | cutsceneState | Get Cutscene State / 컷신 상태 | — | playing: bool, time: float, duration: float | — | VM / 브라우저 서비스 |
 | onVideoFinished | On Video Finished / 영상이 끝났을 때 | — | then: exec, clip: string, skipped: bool, cutscene: bool | — | VM 이벤트 진입점 |
 | onVideoFailed | On Video Failed / 영상 재생 실패 | — | then: exec, clip: string, error: string | — | VM 이벤트 진입점 |
+
+## 환경|물
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| waterHeight | Get Water Height / 물 높이 | position: vec3 | return: float, found: bool, depth: float, normal: vec3, flow: vec3, water: object | — | VM / 브라우저 서비스 |
+| isUnderWater | Is Under Water / 물속인지 | position: vec3 | return: bool, depth: float | — | VM / 브라우저 서비스 |
+| swimState | Get Swimming State / 수영 상태 | target: object | return: bool, atSurface: bool, depth: float, water: object | — | VM / 브라우저 서비스 |
+| swimVertical | Swim Up / Down / 위아래로 헤엄치기 | exec: exec, target: object, value: float | then: exec | — | VM / 브라우저 서비스 |
+| onWaterEnter | On Water Enter / 물에 들어감 | — | then: exec, water: object, speed: float | — | VM 이벤트 진입점 |
+| onWaterExit | On Water Exit / 물에서 나옴 | — | then: exec, water: object | — | VM 이벤트 진입점 |
+| onSwimStart | On Swim Start / 수영 시작 | — | then: exec, water: object | — | VM 이벤트 진입점 |
+| onSwimEnd | On Swim End / 수영 끝 | — | then: exec, water: object | — | VM 이벤트 진입점 |
+
+## 환경|바람
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| windAt | Get Wind / 바람 | position: vec3 | return: vec3, speed: float | — | VM / 브라우저 서비스 |
+| setWind | Set Wind / 바람 바꾸기 | exec: exec, target: object, strength: float, gusts: float | then: exec | — | VM / 브라우저 서비스 |
 
 ## 정수
 
