@@ -1,5 +1,7 @@
 // Feature registry (runtime). See ./index.js. host: {hooks,operation,target,sceneWorldPosition,setSceneWorldPosition,trace}.
+import {runtime as video} from './video-runtime.js';
 export const runtimes=[
+  video,
 ];
 export function createFeatureRuntime(host,list=runtimes){
   const services=new Map(),live=[];

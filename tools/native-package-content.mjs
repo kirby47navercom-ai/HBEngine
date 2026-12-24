@@ -19,6 +19,11 @@ export async function openNativeContent(directory){
   name=checkedName(name);
   return archive?archive.stream(name,start,end):createReadStream(await confined(name,contentRoot),{start,end,highWaterMark:65536});
  };
+ // Where the untouched bytes of an entry are on disk, for native code that reads the file itself (video).
+ const locate=async name=>{
+  name=checkedName(name);if(!archive){const file=await confined(name,contentRoot);return {file,offset:0,length:(await fs.stat(file)).size};}
+  const row=archive.entries.get(name);if(row.encoding!=='raw')throw Error('압축된 에셋은 직접 읽을 수 없어요: '+name);return {file:await confined(manifest.contentArchive.path),offset:row.offset,length:row.bytes};
+ };
  const project={resolve,redirect:name=>resolveBuildPath(name,manifest.redirects),read:async name=>{if(archive){name=checkedName(name);return {size:archive.entries.get(name).bytes,readBytes:options=>archive.read(name,options)};}const file=await resolve(name),stat=await fs.stat(file);if(!stat.isFile())throw Error('게임 에셋은 일반 파일이어야 해요.');return {file,size:stat.size};},files:async()=>[...entries.values()]};
- return {root,project,manifest,url:name=>'hbasset:'+encodeURIComponent(name),resolve,readBytes,stream,modulePath:confined,close:async()=>{await archive?.close();}};
+ return {root,project,manifest,url:name=>'hbasset:'+encodeURIComponent(name),resolve,readBytes,stream,locate,modulePath:confined,close:async()=>{await archive?.close();}};
 }

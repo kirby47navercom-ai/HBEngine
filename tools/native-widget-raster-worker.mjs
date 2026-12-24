@@ -59,7 +59,7 @@ export class NativeWidgetRasterWorker {
    if(!target)return null;
    return {...row,...target,...row.list?{list:target.view.lists.get(target.node.id)}:{},clips:row.clips.map(clip=>({...clip}))};
   };
-  layer.hits=result.hits.map(hit).filter(Boolean);
+  layer.videoRects=result.videoRects;layer.hits=result.hits.map(hit).filter(Boolean);
   for(const row of layer.hits)if(row.measurements&&row.measurementItems===row.node.properties.listItems)row.list?.applyMeasurements(row.measurements);layer.scrollHits=result.scrollHits.map(hit).filter(Boolean);
   // Input for N+1 can arrive while N paints. Clamp only offsets that input has
   // not changed since N was submitted; an old completion cannot undo a scroll.

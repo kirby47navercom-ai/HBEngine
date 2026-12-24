@@ -7,6 +7,16 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_set>
+#include <array>
+#include <memory>
+#include <vector>
+// Decoded video pictures (NativeVideo.hpp), uploaded here without passing through the script process.
+struct NativeVideoFrame {std::uint32_t width=0,height=0;std::uint64_t serial=0;double time=0;std::vector<std::uint8_t> rgba;};
+struct NativeVideoSource {
+    // Screen layers: rect is x,y,width,height as fractions of the window, drawn over the scene and under (or, with above, over) the game UI.
+    struct Layer {std::string video;std::array<float,4> rect{0,0,1,1};std::string fit="contain";bool above=false;};std::vector<Layer> layers;
+    virtual ~NativeVideoSource()=default;virtual std::shared_ptr<const NativeVideoFrame> frame(const std::string& id)const=0;
+};
 // Direct3D11 SceneRenderer (optionally on 11On12) and the direct Direct3D12 SceneMeshRenderer behind one JSON protocol.
 struct SceneRenderD3D11 {
     using Device=hb::gpu::Device;using Renderer=hb::gpu::SceneRenderer;using Particles=hb::gpu::Particles;
@@ -98,7 +108,26 @@ template<class Backend> class SceneRenderBridgeCore {
         return {{"enabled",enabled},{"pending",error.empty()&&(prep.pending||pending||framePending)},{"ready",error.empty()&&!prep.pending&&!pending&&!framePending},{"revision",preparationRevision},{"stages",prep.stages},{"error",error},{"raster",{{"basePending",base.pending},{"pending",pending||framePending},{"programs",programs.size()},{"stages",stages},{"lightCulling",lightPreparation},{"probeFiltering",probePreparation},{"particleRendering",particlePreparation},{"particleSimulation",simulationPreparation}}},{"queue",{{"queued",q.queued},{"bytes",q.bytes},{"budgetBytes",q.budget},{"active",q.active},{"worker",q.worker},{"submitted",q.submitted},{"completed",q.completed},{"cancelled",q.cancelled},{"failed",q.failed},{"deduplicated",q.deduplicated},{"workersStarted",q.workersStarted}}}};
     }
     void ready() const{if(!renderer)throw std::runtime_error("Render initialization required");}
+    struct VideoTexture {std::string video;std::uint64_t serial=0;std::uint32_t width=0,height=0;};std::unordered_map<std::string,VideoTexture> videoTextures;std::uint64_t videoUploads=0;
+    void updateVideo(const std::string& key,VideoTexture& state,bool srgb){
+        const auto next=videos?videos->frame(state.video):nullptr;
+        if(!next){if(!state.width){textures.insert_or_assign(key,renderer->createDataTexture(1,1,{0,0,0,255},4,false,1,srgb));state.width=state.height=1;}return;}
+        if(next->serial==state.serial&&state.width==next->width)return;
+        if(state.width!=next->width||state.height!=next->height)textures.insert_or_assign(key,renderer->createDataTexture(next->width,next->height,next->rgba,4,false,1,srgb));
+        else renderer->updateTextureRegions(textures.at(key),{{0,0,0,0,next->width,next->height,1,next->rgba}});
+        state.serial=next->serial;state.width=next->width;state.height=next->height;++videoUploads;
+    }
+    void updateVideos(){
+        for(auto i=videoTextures.begin();i!=videoTextures.end();){if(!textures.count(i->first)){i=videoTextures.erase(i);continue;}if(i->first.rfind("hb-video-layer:",0)!=0)updateVideo(i->first,i->second,true);++i;}
+        if constexpr(std::is_same<Backend,SceneRenderD3D12>::value){
+            std::vector<typename Renderer::VideoLayer> layers;std::unordered_set<std::string> live;
+            if(videos)for(const auto& row:videos->layers){const auto key="hb-video-layer:"+row.video;live.insert(key);auto& state=videoTextures[key];state.video=row.video;updateVideo(key,state,false);layers.push_back({&textures.at(key),row.rect,row.fit=="fill"?0:row.fit=="cover"?2:1,row.above});}
+            for(auto i=videoTextures.begin();i!=videoTextures.end();)if(i->first.rfind("hb-video-layer:",0)==0&&!live.count(i->first)){textures.erase(i->first);i=videoTextures.erase(i);}else ++i;
+            renderer->setVideoLayers(std::move(layers));
+        }
+    }
 public:
+    const NativeVideoSource* videos=nullptr;
     bool initialized()const{return bool(renderer);}
     template<class Regions> bool updateOverlay(const std::vector<std::uint8_t>& pixels,unsigned width,unsigned height,const Regions* regions){
         if constexpr(std::is_same<Backend,SceneRenderD3D12>::value){
@@ -133,6 +162,7 @@ public:
                 else if(kind=="dataTexture"){std::vector<typename Renderer::TextureMipLevel> levels;if(resource.contains("mipLevels")){const auto& list=resource.at("mipLevels");if(!list.is_array())throw std::runtime_error("Texture mip levels must be an array");const auto extent=std::max(std::max(resource.at("width").get<std::uint32_t>(),resource.at("height").get<std::uint32_t>()),resource.value("dimension",std::string("2d"))=="volume"?resource.at("layers").get<std::uint32_t>():1u);std::size_t maximum=0;for(auto n=extent;n>1;n/=2)++maximum;if(list.size()>maximum)throw std::runtime_error("Texture mip count exceeds dimensions");for(const auto& level:list)levels.push_back({level.at("width").get<std::uint32_t>(),level.at("height").get<std::uint32_t>(),pixels(level.at("rgbaBase64")),level.value("layers",1u)});}textures.insert_or_assign(key,renderer->createDataTexture(resource.at("width").get<std::uint32_t>(),resource.at("height").get<std::uint32_t>(),pixels(resource.at("rgbaBase64")),resource.at("channels").get<std::uint32_t>(),resource.at("floating").get<bool>(),resource.at("layers").get<std::uint32_t>(),resource.value("srgb",false),resource.value("array",false),resource.value("dimension",std::string("2d")),resource.value("mipmaps",false),resource.value("half",false),levels));}
                 else if(kind=="textureRegions"){const auto number=[](const Json& source,const char* name){const auto& v=source.at(name);if(!v.is_number_integer()||v.get<std::int64_t>()<0||v.get<std::uint64_t>()>UINT_MAX)throw std::runtime_error("Texture region integer invalid");return v.get<std::uint32_t>();};const auto& list=resource.at("patches");if(!list.is_array()||list.empty())throw std::runtime_error("Texture regions invalid");std::vector<typename Renderer::TextureRegion> patches;for(const auto& p:list)patches.push_back({number(p,"level"),number(p,"x"),number(p,"y"),number(p,"z"),number(p,"width"),number(p,"height"),number(p,"depth"),pixels(p.at("rgbaBase64"))});renderer->updateTextureRegions(textures.at(key),patches);}
                 else if(kind=="raySceneUpdate"||kind=="raySceneUpdates"){const auto number=[](const Json& source,const char* name){const auto& v=source.at(name);if(!v.is_number_integer()||v.get<std::int64_t>()<0||v.get<std::uint64_t>()>UINT_MAX)throw std::runtime_error("Ray scene update integer invalid");return v.get<std::uint32_t>();};std::vector<typename Renderer::RayScenePatch> patches;if(kind=="raySceneUpdate")patches.push_back({number(resource,"row"),number(resource,"rows"),pixels(resource.at("rgbaBase64"))});else{const auto& list=resource.at("patches");if(!list.is_array()||list.size()>number(resource,"height"))throw std::runtime_error("Ray scene update patches invalid");for(const auto& p:list)patches.push_back({number(p,"row"),number(p,"rows"),pixels(p.at("rgbaBase64"))});}renderer->updateRayScenes(textures.at(key),number(resource,"width"),number(resource,"height"),patches);}
+                else if(kind=="videoTexture"){auto& state=videoTextures[key];state={resource.at("video").get<std::string>()};updateVideo(key,state,true);}
                 else if(kind=="target2d")textures.insert_or_assign(key,renderer->createRenderTarget(resource.at("width").get<std::uint32_t>(),resource.at("height").get<std::uint32_t>(),resource.value("stencil",false)));
                 else if(kind=="program"){const auto declarations=resource.at("declarations").get<std::string>(),evaluation=resource.at("evaluation").get<std::string>();const auto values=resource.at("uniforms").get<std::vector<float>>();programs.insert_or_assign(key,asynchronousMaterials?renderer->createProgramAsync(declarations,evaluation,values):renderer->createProgram(declarations,evaluation,values));if(asynchronousMaterials)preparingPrograms.insert(key);else preparingPrograms.erase(key);++preparationRevision;}
                 else if(kind=="drawTransforms"){
@@ -186,15 +216,15 @@ public:
                     deformations.insert_or_assign(key,renderer->createDeformation(count,bones,targets,sv,mv));
                 }
                 else throw std::runtime_error("Render resource kind invalid");
-            }return {{"meshes",meshes.size()},{"textures",textures.size()},{"uploads",renderer->uploads()},{"meshVertexUpdates",renderer->meshUpdates()},{"meshVertexUpdateBytes",renderer->meshUpdateBytes()},{"raySceneUpdates",renderer->raySceneUpdates()},{"raySceneUpdateBytes",renderer->raySceneUpdateBytes()}};
+            }return {{"meshes",meshes.size()},{"textures",textures.size()},{"videoUploads",videoUploads},{"uploads",renderer->uploads()},{"meshVertexUpdates",renderer->meshUpdates()},{"meshVertexUpdateBytes",renderer->meshUpdateBytes()},{"raySceneUpdates",renderer->raySceneUpdates()},{"raySceneUpdateBytes",renderer->raySceneUpdateBytes()}};
         }
         if(operation=="prepareParticles"){const bool simulation=pollParticleSimulation(true),rendering=renderer->pollParticlePreparation(true,data.value("sorting",false)),complete=simulation&&rendering;renderer->pollShaderPreparation();return {{"pending",!complete},{"ready",complete},{"preparation",shaderPreparation()}};}
         if(operation=="particleEvents"){particleCommands(data.at("commands"));auto& pool=*particles.at(id(data.at("pool")));Json batches=Json::array();while(auto frame=pool.pollEvents()){const auto& values=frame->values;std::uint32_t count;std::memcpy(&count,values.data(),4);Json rows=Json::array();for(unsigned i=0;i<std::min(count,pool.eventCapacity());i++){const auto at=4+i*12;std::uint32_t kind,index;std::memcpy(&kind,&values[at],4);std::memcpy(&index,&values[at+1],4);rows.push_back({{"type",kind==1?"death":"collision"},{"index",index},{"position",{values[at+2],values[at+3],values[at+4]}},{"age",values[at+5]},{"velocity",{values[at+6],values[at+7],values[at+8]}},{"lifetime",values[at+9]},{"time",values[at+10]}});}batches.push_back({{"sequence",frame->sequence},{"dropped",count>pool.eventCapacity()?count-pool.eventCapacity():0},{"events",rows}});}return {{"batches",batches},{"droppedFrames",pool.droppedEventFrames()}};}
         if(operation=="particles"){particleCommands(data.at("commands"));particles.at(id(data.at("count")));if(!renderer->pollParticlePreparation(true))return {{"pending",true},{"shaderPreparation",shaderPreparation()}};return {{"count",renderer->particleCount(*particles.at(id(data.at("count"))))}};}
-        if(operation=="reset"){renderer->finish();clearSkyCapture();probes.clear();probeSizes.clear();globalProbeBindings.clear();globalProbeScratch.clear();draws.clear();cullSets.clear();order.clear();shadowCasters.clear();meshes.clear();textures.clear();programs.clear();preparingPrograms.clear();instances.clear();deformations.clear();particles.clear();particleSimulation.reset();renderer->releaseParticles();renderer->setLights({});renderer->setShadows({});renderer->releasePostProcess();renderer->releaseProbes();return {{"ok",true}};}
+        if(operation=="reset"){renderer->finish();videoTextures.clear();if constexpr(std::is_same<Backend,SceneRenderD3D12>::value)renderer->setVideoLayers({});clearSkyCapture();probes.clear();probeSizes.clear();globalProbeBindings.clear();globalProbeScratch.clear();draws.clear();cullSets.clear();order.clear();shadowCasters.clear();meshes.clear();textures.clear();programs.clear();preparingPrograms.clear();instances.clear();deformations.clear();particles.clear();particleSimulation.reset();renderer->releaseParticles();renderer->setLights({});renderer->setShadows({});renderer->releasePostProcess();renderer->releaseProbes();return {{"ok",true}};}
         if(operation=="dispose"){shutdown();return {{"ok",true}};}
         if(operation=="capture"){if(!development)throw std::runtime_error("Render capture disabled in release");return {{"width",renderer->width()},{"height",renderer->height()},{"rgba",renderer->readPixels()}};}
-        if(operation!="frame")throw std::runtime_error("Render operation invalid");
+        if(operation!="frame")throw std::runtime_error("Render operation invalid");updateVideos();
         const auto interval=data.value("presentInterval",0u);
         if(interval>1)throw std::runtime_error("Render present interval invalid");
         const bool probeRequested=!data.value("probes",Json::array()).empty()||!data.value("skyCapture",Json()).is_null()||!data.value("skyEnvironment",Json()).is_null();const bool probeReady=probeRequested?renderer->pollProbePreparation(true):!renderer->probePreparationInfo().pending;
@@ -282,7 +312,10 @@ public:
     void shutdown(){if(d3d11)d3d11->shutdown();if(d3d12)d3d12->shutdown();d3d11.reset();d3d12.reset();}
     // "d3d12" is the direct Direct3D12 renderer, "d3d12-11on12" SceneRenderer on 11On12, "d3d11" plain SceneRenderer.
     // "auto" tries direct Direct3D12 on a hardware adapter first and falls back to Direct3D11 (hardware, then WARP) with the reason.
+    const NativeVideoSource* videos=nullptr;
+    bool supportsVideoLayers()const{return d3d12&&d3d12->initialized();}
     nlohmann::json command(const nlohmann::json& packet,HWND window,bool development,const std::vector<unsigned char>* binary=nullptr){
+        if(d3d12)d3d12->videos=videos;if(d3d11)d3d11->videos=videos;
         if(packet.at("op").get<std::string>()=="init"){
             const auto requested=packet.at("data").value("backend",std::string("d3d11"));if(requested!="auto"&&requested!="d3d11"&&requested!="d3d12"&&requested!="d3d12-11on12")throw std::runtime_error("Graphics backend must be auto, d3d11, d3d12 or d3d12-11on12");
             if(requested=="auto"){

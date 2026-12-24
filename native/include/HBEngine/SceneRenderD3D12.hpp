@@ -132,6 +132,7 @@ public:
         // GPU bytes from the resource description (every mip, layer and slice).
         std::uint64_t storageBytes()const{if(!value.p)return 0;const auto d=value->GetDesc();std::uint64_t texel=4;switch(d.Format){case DXGI_FORMAT_R32G32B32A32_FLOAT:case DXGI_FORMAT_R32G32B32A32_TYPELESS:texel=16;break;case DXGI_FORMAT_R16G16B16A16_FLOAT:case DXGI_FORMAT_R16G16B16A16_TYPELESS:case DXGI_FORMAT_R32G32_FLOAT:texel=8;break;default:break;}
             const bool volume=d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE3D;std::uint64_t bytes=0;for(UINT level=0;level<d.MipLevels;level++)bytes+=std::max<std::uint64_t>(1,d.Width>>level)*std::max(1u,d.Height>>level)*(volume?std::max(1u,UINT(d.DepthOrArraySize)>>level):d.DepthOrArraySize)*texel;return bytes+(stencil.value.p?std::uint64_t(width)*height*4:0);}};
+    struct VideoLayer {const Texture* texture=nullptr;std::array<float,4> rect{0,0,1,1};int fit=1;bool above=false;}; // fit: 0 fill, 1 contain, 2 cover; above: over the UI too
     struct Bindings2D {Scene2D settings;std::array<const Texture*,8> maps{};std::uint32_t maskSampling=16;};
     // Particle pools live in d3d12::Particles (D3D12Particles.hpp).
     using Particles=d3d12::Particles;
@@ -266,7 +267,47 @@ float4 PS(O i) : SV_Target { return src.Load(int3(min(int2(i.uv * info.zw), int2
         list->SetGraphicsRootSignature(fractureRoot.p);list->SetGraphicsRootDescriptorTable(0,table.gpu);list->SetGraphicsRoot32BitConstants(1,4,constants,0);
         list->SetPipelineState(fracturePipeline.p);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(16*9*2*3,1,0,0);
     }
+    // Video layers: decoded pictures over the finished scene, under or over the UI, letterboxed to the picture's own shape.
+    std::vector<VideoLayer> videoLayers;Com<ID3D12RootSignature> videoRoot;Com<ID3D12PipelineState> videoPipeline;
+    void drawVideoLayers(d3d12::Texture& target,UINT targetWidth,UINT targetHeight,bool above){
+        if(std::none_of(videoLayers.begin(),videoLayers.end(),[&](const auto& layer){return layer.above==above;}))return;
+        if(!videoPipeline.p){
+            static constexpr auto source=R"hlsl(
+Texture2D<float4> picture : register(t0);
+SamplerState pictureSampler : register(s0);
+cbuffer Layer : register(b0) { float4 rect; float4 scale; };
+struct O { float4 p : SV_Position; float2 uv : TEXCOORD; };
+O VS(uint id : SV_VertexID) {
+    float2 k = float2(id & 1, id >> 1), at = rect.xy + k * rect.zw;
+    O o; o.p = float4(at.x * 2 - 1, 1 - at.y * 2, 0, 1); o.uv = .5 + (k - .5) * scale.xy; return o;
+}
+float4 PS(O i) : SV_Target { return any(i.uv != saturate(i.uv)) ? float4(0,0,0,1) : float4(picture.SampleLevel(pictureSampler, i.uv, 0).rgb, 1); }
+)hlsl";
+            const D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
+            D3D12_ROOT_PARAMETER params[2]{};params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[0].DescriptorTable={1,&range};params[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+            params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[1].Constants={0,0,8};params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+            D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_NEVER;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+            D3D12_ROOT_SIGNATURE_DESC rootDesc{};rootDesc.NumParameters=2;rootDesc.pParameters=params;rootDesc.NumStaticSamplers=1;rootDesc.pStaticSamplers=&sampler;videoRoot=gpu.rootSignature(rootDesc);
+            const auto vs=Device::shader(source,"HBVideoLayer","VS","vs_5_0"),ps=Device::shader(source,"HBVideoLayer","PS","ps_5_0");
+            auto desc=Device::defaults(videoRoot.p,vs,ps,DXGI_FORMAT_R8G8B8A8_UNORM);desc.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;desc.DepthStencilState.DepthEnable=FALSE;desc.DSVFormat=DXGI_FORMAT_UNKNOWN;
+            videoPipeline=gpu.pipeline(desc);
+        }
+        gpu.transition(target,D3D12_RESOURCE_STATE_RENDER_TARGET);auto* list=gpu.list.p;
+        const D3D12_VIEWPORT viewport{0,0,float(targetWidth),float(targetHeight),0,1};const D3D12_RECT scissor{0,0,LONG(targetWidth),LONG(targetHeight)};
+        for(const auto& layer:videoLayers){
+            if(layer.above!=above)continue;
+            const float picture=float(layer.texture->width)/float(layer.texture->height),box=layer.rect[2]*float(targetWidth)/std::max(1e-6f,layer.rect[3]*float(targetHeight)),ratio=box/picture;
+            const bool wider=(ratio>1)==(layer.fit==1);const float constants[8]={layer.rect[0],layer.rect[1],layer.rect[2],layer.rect[3],layer.fit&&wider?ratio:1.f,layer.fit&&!wider?1/ratio:1.f,0,0};
+            auto table=gpu.table(1);gpu.device->CreateShaderResourceView(layer.texture->get(),nullptr,table.cpuAt(0));gpu.keep(layer.texture->get());
+            list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);list->OMSetRenderTargets(1,&target.rtv,FALSE,nullptr);
+            list->SetGraphicsRootSignature(videoRoot.p);list->SetGraphicsRootDescriptorTable(0,table.gpu);list->SetGraphicsRoot32BitConstants(1,8,constants,0);
+            list->SetPipelineState(videoPipeline.p);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);list->DrawInstanced(4,1,0,0);
+        }
+    }
     void drawOverlay(d3d12::Texture& target,UINT targetWidth,UINT targetHeight){
+        drawVideoLayers(target,targetWidth,targetHeight,false);drawHUD(target,targetWidth,targetHeight);drawVideoLayers(target,targetWidth,targetHeight,true);
+    }
+    void drawHUD(d3d12::Texture& target,UINT targetWidth,UINT targetHeight){
         if(!overlay.value.p||overlay.width!=targetWidth||overlay.height!=targetHeight)return;
         if(!overlayPipeline.p){
             static constexpr auto source=R"hlsl(
@@ -741,6 +782,7 @@ public:
             overlayUploadBytes_+=std::uint64_t(r.width)*r.height*4;
         }
     }
+    void setVideoLayers(std::vector<VideoLayer> layers){videoLayers=std::move(layers);}
     std::uint64_t overlayDraws()const{return overlayDraws_;}
     std::uint64_t overlayUploadBytes()const{return overlayUploadBytes_;}
     // hwnd is optional and borrowed; present() copies the final image into its flip swapchain.

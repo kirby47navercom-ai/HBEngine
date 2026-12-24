@@ -20,11 +20,11 @@ import {projectBytes} from './project-bytes.mjs';
 
 // The package is the only file authority. No local HTTP server, DOM or browser.
 export async function openNativePackage(directory){
- const content=await openNativeContent(directory),{root,project,manifest,url,resolve,readBytes,stream,modulePath:confined}=content;
+ const content=await openNativeContent(directory),{root,project,manifest,url,resolve,readBytes,stream,locate,modulePath:confined}=content;
  const host=new NativeHost(),aot=new Map();
  for(const row of manifest.nativeModules||[]){try{aot.set(row.signature,host.registerBinary(await confined(row.binary),row.metadata));}catch(error){const failure=packagedModuleError(path.join(root,row.binary),error);await closeNativeRuntime([()=>host.close(),()=>content.close()],failure);throw failure;}}
  host.build=async(header,source,entry={})=>{const key=createHash('sha256').update(nativeModuleKey(header,source,entry)).digest('hex'),built=aot.get(key);if(!built)throw Error('미리 컴파일한 C++ 모듈이 없어요. 게임을 다시 빌드하세요.');return built;};
- let closeJob;return {root,project,manifest,host,url,resolve,readBytes,stream,close:()=>closeJob??=closeNativeRuntime([()=>host.close(),()=>content.close()])};
+ let closeJob;return {root,project,manifest,host,url,resolve,readBytes,stream,locate,close:()=>closeJob??=closeNativeRuntime([()=>host.close(),()=>content.close()])};
 }
 
 export async function openNativeEditorProject(file,{scene,width,height,rate,spawn}){
@@ -32,7 +32,7 @@ export async function openNativeEditorProject(file,{scene,width,height,rate,spaw
  if(scene&&(!scene.startsWith('Assets/')||!scene.endsWith('.hbscene.json')))throw Error('실행할 장면을 선택하세요.');
  if(scene)await project.read(scene);
  return {...record,manifest:{...record.manifest,width,height,targetFrameRate:rate,nativeGraphicsAPI:'d3d12',startupScene:scene||record.manifest.startupScene,...(Array.isArray(spawn)&&spawn.length===3&&spawn.every(Number.isFinite)?{spawnOverride:spawn}:{})},
-  url:name=>'hbasset:'+encodeURIComponent(name),readBytes:(name,options)=>projectBytes(project,name,options),resolve:name=>project.resolve(name),stream:async(name,start,end)=>createReadStream((await project.read(name)).file,{start,end,highWaterMark:65536})};
+  url:name=>'hbasset:'+encodeURIComponent(name),readBytes:(name,options)=>projectBytes(project,name,options),resolve:name=>project.resolve(name),stream:async(name,start,end)=>createReadStream((await project.read(name)).file,{start,end,highWaterMark:65536}),locate:async name=>{const {file,size}=await project.read(name);return {file,offset:0,length:size};}};
 }
 
 export function installNativeAssets(pack){
@@ -59,7 +59,7 @@ export function createNativeAudioContext(Context,{silent=false,onFallback=()=>{}
 
 // Compressed clips above this size stream even when the clip is not marked for streaming (a 1 MB MP3 is ~25 MB decoded).
 const streamAbove=1048576;
-// openSound(url): sound of another source (a video's audio track) as {rate,channels,frames,read}, or null.
+// openSound(settings): sound of another source (a video's audio track) as {rate,channels,frames,read}, or null.
 export function nativeAudioRouting({readAsset,stream,size,openSound},createContext){
  const routing=new AudioRouting({readAsset});
  routing.capturePlatform={WorkletNode:AudioWorkletNode,loadModule:async context=>{
@@ -71,7 +71,7 @@ export function nativeAudioRouting({readAsset,stream,size,openSound},createConte
  const player=routing.player.bind(routing);
  routing.player=async(url,settings={})=>{
   const name=url.startsWith('hbasset:')?decodeURIComponent(url.slice('hbasset:'.length)):'',whole=()=>player(url,{...settings,streaming:false,sequencePCM:true}),compressed=isCompressedAudio(name);
-  const sound=openSound?.(url),bytes=!sound&&compressed&&stream&&size&&!settings.sequencePCM?await size(name):0;
+  const sound=openSound?.(settings),bytes=!sound&&compressed&&stream&&size&&!settings.sequencePCM?await size(name):0;
   if(!sound&&(settings.streaming!==true&&bytes<=streamAbove||settings.sequencePCM))return whole();
   if(!sound&&(!stream||!compressed&&!/\.wav$/i.test(name)))throw Error('네이티브 스트리밍은 WAV·MP3·Ogg·FLAC 클립을 사용해요.');
   const range=(start,end)=>stream(name,start,end),context=await routing.ensure();let voice;

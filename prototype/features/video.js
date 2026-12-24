@@ -1,0 +1,26 @@
+import {action,assetField,enabled,event,field,pin,pure} from './define.js';
+const target=pin('target','Target','object'),clip=pin('clip','Clip','string'),needs=' Needs a Video Player component on the target.';
+export const feature={id:'video',title:'Video · 영상',
+  ai:'Plays MP4 (H.264/AAC) video files, and WebM where Windows can decode it, full screen, on a UI image or on a mesh. Sound goes through the game mixer. Read progress and errors from the object\'s gameplayDebug.video and gameplayDebug.cutscene or with the Get Video State node.',
+  components:{VideoPlayer:{label:'Video Player · 영상 재생',group:'미디어',icon:'scene',
+    ai:'Plays one video clip. output "mesh" shows it unlit on this object\'s mesh, "ui" in the UI image named uiElement of widget instance uiInstance, "fullscreen" over the whole window.',
+    properties:{enabled:enabled(),clip:assetField('영상 파일','media'),
+      output:field('표시 위치','select','mesh',{choices:[['mesh','오브젝트 메시'],['ui','UI 이미지'],['fullscreen','전체 화면']]}),
+      meshPart:field('메시·머티리얼 이름 (비우면 전체)','text',''),uiInstance:field('위젯 인스턴스','text','HUD'),uiElement:field('이미지 이름','text',''),
+      fit:field('맞춤','select','contain',{choices:[['contain','전체 보이기'],['cover','꽉 채우기'],['fill','늘리기']]}),
+      playOnStart:field('시작할 때 재생','checkbox',true),loop:field('반복','checkbox',false),
+      volume:field('음량','number',1,{min:0,max:4}),playRate:field('재생 속도','number',1,{min:.1,max:4}),
+      spatial:field('3D 공간음','checkbox',false),mixer:assetField('오디오 믹서','audiomixer'),bus:field('버스','text','master')}}},
+  nodes:[
+    {...action('videoPlay','Play Video','영상 재생','영상',[target,clip],[],'Plays or resumes the Video Player. An empty Clip keeps the component\'s clip; another clip starts from the beginning.'+needs),defaults:{clip:''}},
+    action('videoPause','Pause Video','영상 일시정지','영상',[target],[],'Holds the current picture and sound. Play Video resumes.'+needs),
+    action('videoStop','Stop Video','영상 정지','영상',[target],[],'Stops, removes the picture and frees the decoder. Fires no finished event.'+needs),
+    action('videoSeek','Seek Video','영상 위치 이동','영상',[target,pin('time','Time','float')],[],'Moves to a time in seconds from the start.'+needs),
+    pure('videoIsPlaying','Is Video Playing','영상 재생 중','영상',[target],[pin('return','Playing','bool')],'True while the video is moving; false when paused, stopped, finished or failed.'+needs),
+    pure('videoState','Get Video State','영상 상태','영상',[target],[pin('status','Status','string'),pin('time','Time','float'),pin('duration','Duration','float'),pin('width','Width','int'),pin('height','Height','int'),pin('error','Error','string')],'Status is stopped, opening, playing, paused, finished or failed. Time and Duration are seconds, sizes are pixels.'+needs),
+    {...action('playCutscene','Play Cutscene','컷신 재생','영상',[clip,pin('skippable','Skippable','bool'),pin('pauseGame','Pause Game','bool'),pin('showUI','Show UI','bool'),pin('volume','Volume','float')],[],'Plays a video file full screen over the game. Skippable lets Escape, Space, Enter, or gamepad A or Start end it. Pause Game freezes game time until it ends. Show UI keeps the game UI above the video. Fires On Video Finished on this object. Needs no component.'),defaults:{skippable:true,pauseGame:true,volume:1}},
+    action('stopCutscene','Stop Cutscene','컷신 정지','영상',[],[],'Ends the running cutscene as if skipped. Does nothing when none is running.'),
+    pure('cutsceneState','Get Cutscene State','컷신 상태','영상',[],[pin('playing','Playing','bool'),pin('time','Time','float'),pin('duration','Duration','float')],'Whether a cutscene is on screen, with its time and length in seconds.'),
+    event('onVideoFinished','On Video Finished','영상이 끝났을 때','영상',[clip,pin('skipped','Skipped','bool'),pin('cutscene','Cutscene','bool')],'Fired on the object when its video or cutscene reaches the end or is skipped. Looping videos never finish.'),
+    event('onVideoFailed','On Video Failed','영상 재생 실패','영상',[clip,pin('error','Error','string')],'Fired on the object when a file is missing, damaged or in a format this PC cannot decode.'),
+  ]};
