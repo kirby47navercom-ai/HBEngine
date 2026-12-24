@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {Matrix4,PropertyBinding,Vector3} from 'three';
+import {crowdPerson} from '../prototype/crowd-figure.js';
 import {connect,makeNode} from '../prototype/blueprint-model.js';
 import {createAsset} from '../prototype/asset-documents.js';
 import {spawn} from 'node:child_process';
@@ -13,12 +15,15 @@ import {createProject} from './project-manifest.mjs';
 import {runProject} from './run-project.mjs';
 const root=path.resolve(import.meta.dirname,'..'),work=await fs.mkdtemp(path.join(root,'native/build/crowd-'));process.env.HB_USER_DATA_DIR=path.join(work,'UserData');
 const overlap=.25,report={};let serial=0;
-async function run(objects,{frames,files={},graph,each}){
+async function run(objects,{frames,files={},graph,each,seen}){
   const record=await createProject('Crowd'+(++serial),work,'3d'),dir=path.dirname(record.file),sceneFile=path.join(dir,record.manifest.startupScene),scene=JSON.parse(await fs.readFile(sceneFile,'utf8')),logs=[];
-  for(const [name,data] of Object.entries(files)){const file=path.join(dir,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,JSON.stringify(data));}
+  for(const [name,data] of Object.entries(files)){const file=path.join(dir,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,Buffer.isBuffer(data)?data:JSON.stringify(data));}
   if(graph){const file=path.join(dir,record.manifest.startupBlueprint),data=JSON.parse(await fs.readFile(file,'utf8'));graph(data);await fs.writeFile(file,JSON.stringify(data));objects[0].blueprintAsset=record.manifest.startupBlueprint;}
-  scene.objects=objects;await fs.writeFile(sceneFile,JSON.stringify(scene));await runProject(record.file,{frames,delta:1/60,onLog:l=>logs.push(String(l?.text??l)),beforeFrame:async(f,vm,services)=>each?.(f,vm,services,vm.crowds?.rows()[0]?.world)});return logs;
+  scene.objects=objects;await fs.writeFile(sceneFile,JSON.stringify(scene));await runProject(record.file,{frames,delta:1/60,onLog:l=>logs.push(String(l?.text??l)),beforeFrame:async(f,vm,services)=>each?.(f,vm,services,vm.crowds?.rows()[0]?.world),onFrame:(f,vm,view)=>seen?.(f,vm,view)});return logs;
 }
+// The built-in person as a glTF file, so that an imported, skinned model goes through the same baking and promotion.
+async function personFile(){globalThis.FileReader??=class{readAsArrayBuffer(blob){blob.arrayBuffer().then(b=>{this.result=b;this.onloadend();});}readAsDataURL(blob){blob.arrayBuffer().then(b=>{this.result='data:application/octet-stream;base64,'+Buffer.from(b).toString('base64');this.onloadend();});}};
+  const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js'),{object,animations}=crowdPerson();return Buffer.from(await new GLTFExporter().parseAsync(object,{binary:true,animations}));}
 const ground=(x=140,z=60)=>place('cube',{id:'Ground',position:[0,-.5,0],scale:[x,1,z]}),crowd=(p,id='Crowd',position=[0,0,0])=>place('empty',{id,position},{Crowd:p});
 try{
   // A street: buildings along the pavements, a kiosk and a thin post standing on them, a bench, crossings with lights, cars.
@@ -31,16 +36,19 @@ try{
   report.street={members:state.members,deepest:+deepest.toFixed(3),averageSpeed:+state.averageSpeed.toFixed(2),stuck:state.stuck,stepMs:+(steps.reduce((a,b)=>a+b)/steps.length).toFixed(3),buildMs:Math.round(state.buildMs)};
 
   // Nodes: a real graph promotes the nearest member, damages it and sends it back; events reach the graph.
-  const hero=createAsset('blueprint','BP_Hero');let promotedAt,actor;
-  const logs=await run([place('empty',{id:'Boss',position:[0,0,0]},{Crowd:{preset:'plaza',count:60,size:[20,10,20],seed:3}}),ground()],{frames:200,files:{'Assets/BP_Hero.hbblueprint.json':hero},
+  const hero=createAsset('blueprint','BP_Hero'),person=await personFile();hero.components=[...(hero.components||[]),{id:'body',name:'Mesh',type:'MeshRenderer',properties:{mesh:'Assets/Person.glb'}}];let promotedAt,actor,poseGap,bones=0;
+  const logs=await run([place('empty',{id:'Boss',position:[0,0,0]},{Crowd:{preset:'plaza',count:60,size:[20,10,20],seed:3,models:['Assets/Person.glb']}}),ground()],{frames:200,files:{'Assets/BP_Hero.hbblueprint.json':hero,'Assets/Person.glb':person},
     graph:g=>{const add=(key,values={})=>{const n=makeNode(key);n.inputValues={...n.inputValues,...values};g.nodes.push(n);return n;},wire=(a,ap,b,bp)=>{const r=connect(g,{node:a.id,pin:ap},{node:b.id,pin:bp});assert.ok(r.ok,a.key+'.'+ap+' '+b.key+'.'+bp+' '+r.reason);};
       const begin=g.nodes.find(n=>n.key==='beginPlay'),wait=add('delay',{duration:.5}),near=add('crowdNearest',{position:[0,0,0],distance:20}),up=add('crowdPromote',{class:'Assets/BP_Hero.hbblueprint.json'}),hold=add('delay',{duration:1}),back=add('crowdDemote'),on=add('onCrowdPromoted'),off=add('onCrowdDemoted'),p1=add('print',{message:'promoted'}),p2=add('print',{message:'demoted'});
       wire(begin,'then',wait,'exec');wire(wait,wait.outputs?.[0]?.id||'then',up,'exec');wire(near,'member',up,'member');wire(up,'then',hold,'exec');wire(hold,hold.outputs?.[0]?.id||'then',back,'exec');wire(up,'actor',back,'actor');wire(on,'then',p1,'exec');wire(off,'then',p2,'exec');
       // Every other node once, and the numbers they leave behind.
       const list=[add('crowdSpawn',{count:5,position:[6,0,6],radius:2}),add('crowdDamage',{position:[6,0,6],radius:3,damage:5000,push:3}),add('crowdDamageMember',{damage:1}),add('crowdGoal',{position:[5,0,0]}),add('crowdDanger',{position:[-5,0,0],radius:4,seconds:1}),add('crowdSignal',{name:'go',seconds:1})],within=add('crowdWithin',{position:[-4,0,0],radius:10}),ray=add('crowdRaycast',{start:[-10,1,0],end:[10,1,0]}),one=add('crowdMember'),num=add('intToString'),num2=add('intToString'),num3=add('intToString'),out=add('print'),out2=add('print'),out3=add('print'),st=add('crowdState');
       wire(back,'then',list[0],'exec');for(let i=1;i<list.length;i++)wire(list[i-1],'then',list[i],'exec');wire(near,'member',list[2],'member');wire(near,'member',one,'member');wire(list.at(-1),'then',out,'exec');wire(out,'then',out2,'exec');wire(out2,'then',out3,'exec');wire(st,'members',num,'value');wire(num,'return',out,'message');wire(list[1],'downed',num2,'value');wire(num2,'return',out2,'message');wire(within,'count',num3,'value');wire(num3,'return',out3,'message');const hitText=add('boolToString'),lifeText=add('toString'),hitOut=add('print'),lifeOut=add('print');wire(ray,'hit',hitText,'value');wire(one,'health',lifeText,'value');wire(hitText,'return',hitOut,'message');wire(lifeText,'return',lifeOut,'message');wire(out3,'then',hitOut,'exec');wire(hitOut,'then',lifeOut,'exec');},
+    // The object stands in the pose the member had: every bone is where the baked frame puts it.
+    seen:(f,vm,view)=>{if(!actor||poseGap!==undefined)return;const w=vm.crowds.rows()[0].world,i=[...Array(w.high).keys()].find(i=>w.alive[i]===2),m=w.member(i),look=w.looks[m.look],clip=look.clips.find(c=>c.name===m.clip),group=view.meshes.get(actor),frame=clip.start+m.clipTime/clip.duration*clip.frames,at=new Vector3(),{object}=crowdPerson();object.updateMatrixWorld(true);group.updateMatrixWorld(true);poseGap=0;let hair=0;group.traverse(o=>{if(/^Hair~/.test(o.name)&&o.visible)hair++;});assert.equal(hair,1,'one hair style');
+      object.traverse(rest=>{const bone=rest.isBone&&group.getObjectByName(PropertyBinding.sanitizeNodeName(rest.name));if(!bone)return;const now=bone.getWorldPosition(new Vector3());let best=1e9;for(let b=0;b<look.bones;b++){rest.getWorldPosition(at).applyMatrix4(new Matrix4().fromArray([...look.pose.subarray((Math.round(frame)*look.bones+b)*12,(Math.round(frame)*look.bones+b+1)*12),0,0,0,1]).transpose()).applyAxisAngle(new Vector3(0,1,0),m.yaw*Math.PI/180).add(new Vector3(...m.position));best=Math.min(best,at.distanceTo(now));}poseGap=Math.max(poseGap,best);bones++;});},
     each:(f,vm,s,w)=>{const row=vm.object('Boss').gameplayDebug?.crowd;if(row?.promotedActors.length&&!actor){actor=row.promotedActors[0];const i=[...Array(w.high).keys()].find(i=>w.alive[i]===2),m=w.member(i),o=vm.object(actor);promotedAt=Math.hypot(o.position[0]-m.position[0],o.position[2]-m.position[2]);assert.ok(Math.abs(((o.rotation[1]-m.yaw)%360+540)%360-180)<1,'same facing');}if(f===199){assert.equal(w.stats().promoted,0);assert.equal(w.stats().members,65);assert.ok(!vm.object(actor),'the object is gone');}}});
-  assert.ok(promotedAt<.05,'same place: '+promotedAt);assert.deepEqual(logs.filter(l=>/moted/.test(l)),['promoted','demoted']);assert.equal(logs[2],'65',JSON.stringify(logs));assert.ok(+logs[3]>=3,'downed '+logs[3]);assert.ok(+logs[4]>0,'within '+logs[4]);assert.match(logs[5],/true|false/);assert.ok(+logs[6]>0&&+logs[6]<=100,'health '+logs[6]);
+  assert.ok(promotedAt<.05,'same place: '+promotedAt);assert.equal(bones,13);assert.ok(poseGap<.12,'same pose: '+poseGap);assert.deepEqual(logs.filter(l=>/moted/.test(l)),['promoted','demoted']);assert.equal(logs[2],'65',JSON.stringify(logs));assert.ok(+logs[3]>=3,'downed '+logs[3]);assert.ok(+logs[4]>0,'within '+logs[4]);assert.match(logs[5],/true|false/);assert.ok(+logs[6]>0&&+logs[6]<=100,'health '+logs[6]);
 
   // Danger, ray, damage and push, goal and arrival, a behaviour asset with a signal, a level member count of zero.
   const custom={version:1,name:'Guard',start:'stand',states:[{name:'stand',move:'stand',next:[{to:'go',when:'signal:alarm'}]},{name:'go',move:'goal',speed:[1.5,2],next:[]}]};

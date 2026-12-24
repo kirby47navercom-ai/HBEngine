@@ -80,7 +80,7 @@ public:
             if(rays){c.rayRows.resize(shapes.size());for(std::size_t k=0;k<shapes.size();k++){c.rayRows[k].resize(shapes[k]->rayPoses);for(auto& v:c.rayRows[k])v.clear();}}
             const float shadowFar=c.settings.shadowDistance,rayFar=c.settings.rayDistance;
             for(std::size_t i=0;i<count;i++){if(c.look[i]==UINT_MAX)continue;++counts.members;const auto& row=c.rows[i];const auto& look=*shapes[c.look[i]];const float size=row.shape[0],height=look.height*size,x=row.at[0],y=row.at[1]+height*.5f,z=row.at[2],radius=look.reach*size;
-                const float dx=x-frame.eye[0],dy=y-frame.eye[1],dz=z-frame.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz),tall=(flat?rowY:rowY/std::max(distance,.01f))*height*pixels*.5f*c.settings.detail;
+                const float dx=x-frame.eye[0],dy=y-frame.eye[1],dz=z-frame.eye[2],distance=std::sqrt(dx*dx+dy*dy+dz*dz),tall=(flat?rowY:rowY/std::max(distance,.01f))*std::max(height,radius*1.2f)*pixels*.5f*c.settings.detail;
                 const std::size_t level=tall>170?0:tall>64?1:tall>24?2:3;const auto put=[&](std::size_t layerIndex,std::size_t lod){auto* list=&c.lists[layerIndex][offset[c.look[i]]+lod*(1+look.choices.size())];list[0].push_back(float(i));for(std::size_t k=0;k<look.choices.size();k++)if(wears(look.choices[k],c.seed[i]))list[k+1].push_back(float(i));};
                 if(distance>c.settings.viewDistance||tall<.8f||!inside(main,6,x,y,z,radius))++counts.outside;else if(occluders.active&&hidden(x,y,z,radius))++counts.occluded;else{put(0,level);++counts.visible;++counts.levels[level];}
                 if(distance<shadowFar)for(std::size_t l=0;l<lights.size();l++)if(inside(lights[l],4,x,y,z,radius)){put(l+1,std::min<std::size_t>(level+1,levels-1));++counts.shadows;}

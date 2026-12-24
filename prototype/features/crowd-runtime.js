@@ -1,5 +1,7 @@
 import {objectsWhere} from '../object-revision.js';
 import {componentDefaults} from '../scene-components.js';
+import {dressCrowdMember} from '../crowd-bake.js';
+import {healthOf,healthState} from '../health-component.js';
 import {sceneWorldMatrix} from '../scene-runtime.js';
 import {buildCrowd} from '../crowd-setup.js';
 import {crowdMover,crowdObstacles,colliderBounds} from '../crowd-ground.js';
@@ -26,11 +28,11 @@ export const runtime={id:'crowd',create({hooks,operation,physics,target,sceneWor
     if(/^Assets\//.test(cls))await hooks.spawnCatalog?.ensure?.(cls);const b={self:row.object.id,root:{components:[]}},{return:id}=await operation('sceneSpawn',{class:cls,transform:{position:m.position,rotation:[0,m.yaw,0],scale:[1,1,1]}},b,vm),o=id&&vm.object(id);if(!o)throw Error('군중을 "'+cls+'"(으)로 바꾸지 못했어요. 클래스 이름을 확인하세요.');
     // The feet of the object, not its origin, go where the member stood.
     let low=Infinity;for(const s of physics(vm).solids?.().list||[])if(s.object===o&&!s.p.trigger){const box=colliderBounds(s.collider);if(box)low=Math.min(low,box.min[1]);}const lift=Number.isFinite(low)?m.position[1]+.02-low:0;if(lift)setSceneWorldPosition(o,[m.position[0],m.position[1]+lift,m.position[2]],vm.objects);
-    const mesh=hooks.mesh(id);if(mesh?.userData.animations?.some(c=>c.name===m.clip)&&!o.components?.some(c=>c.type==='AnimationGraph'&&c.properties?.enabled!==false))await operation('playAnimation',{target:id,clip:m.clip,loop:true,time:m.clipTime},b,vm);
-    const health=o.components?.find(c=>c.type==='Health');if(health&&o.health===undefined&&health.properties)health.properties={...health.properties,health:m.health};
+    const mesh=hooks.mesh(id);if(mesh)dressCrowdMember(mesh,row.looks[m.look],m.seed);if(mesh?.userData.animations?.some(c=>c.name===m.clip)&&!o.components?.some(c=>c.type==='AnimationGraph'&&c.properties?.enabled!==false))await operation('playAnimation',{target:id,clip:m.clip,loop:true,time:m.clipTime},b,vm);
+    const h=healthOf(o);if(h)healthState(o,h).current=h.maxHealth*Math.min(1,m.health/(row.p.health||100));
     row.world.promote(member);row.actors.set(member,{id,lift});await emit(vm,row,'onCrowdPromoted',{member,actor:id});return id;
   }
-  async function demote(row,member,vm){const a=row.actors.get(member);if(!a)return -1;row.actors.delete(member);row.world.demote(member);await drop(row,a.id,vm);await emit(vm,row,'onCrowdDemoted',{member});return member;}
+  async function demote(row,member,vm){const a=row.actors.get(member);if(!a)return -1;row.actors.delete(member);const o=vm.object(a.id),h=healthOf(o);row.world.demote(member);if(h){const left=healthState(o,h).current/h.maxHealth;if(left<=0)row.world.hurt(member,Infinity);else row.world.health[member]=left*(row.p.health||100);}await drop(row,a.id,vm);await emit(vm,row,'onCrowdDemoted',{member});return member;}
   const players=vm=>[...new Set([...(vm.localPlayers?.views?.()||[]).map(v=>v?.pawn?.id??v?.pawn),hooks.gameplay?.pawn?.id??hooks.gameplay?.pawn])].map(id=>id&&vm.object(id)).filter(Boolean);
   return {services:{
     async crowdSpawn(a,{binding,vm}){const row=find(a,binding,vm),w=row.world,[id]=groupIds(row,a.group);let added=0;w.used=new Set();for(let i=0;i<Math.min(20000,Math.max(0,Math.floor(a.count)));i++){const t=(w.spawned*2.399963)%(Math.PI*2),r=Math.sqrt((i+.5)/Math.max(1,a.count))*Math.max(0,a.radius);if(w.add(id,{position:[a.position[0]+Math.sin(t)*r,a.position[1],a.position[2]+Math.cos(t)*r],yaw:t})<0)break;added++;}w.used=null;return {added};},
@@ -64,7 +66,7 @@ export const runtime={id:'crowd',create({hooks,operation,physics,target,sceneWor
         for(const e of w.events.splice(0)){if(e.key==='down')await emit(vm,row,'onCrowdDown',{member:e.member,position:[w.x[e.member],w.y[e.member],w.z[e.member]]});}
         if(tick%10===0)for(const [id,group] of w.groups.entries())if(group.goal&&group.count&&!row.arrived.has(id)){let there=0;for(let i=0;i<w.high;i++)if(w.group[i]===id&&w.alive[i]===1&&w.flags[i]&4)there++;if(there>=group.count*.8){row.arrived.add(id);await emit(vm,row,'onCrowdArrived',{group:group.name});}}
         if(row.p.promoteTo&&tick%6===0){const far=row.p.promoteDistance,places=pawns.map(o=>sceneWorldPosition(o,vm.objects)),gap=i=>Math.min(...places.map(q=>Math.hypot(q[0]-w.x[i],q[2]-w.z[i])));
-          if(far>0&&places.length){for(const member of [...row.actors.keys()])if(!row.held?.has(member)&&gap(member)>far*1.4)await demote(row,member,vm);for(const q of places)for(const i of w.within(q[0],q[1],q[2],far)){if(row.actors.size>=row.p.promoteMax)break;await promote(row,i,'',vm);}}
+          if(far>0&&places.length){for(const member of [...row.actors.keys()])if(gap(member)>far*1.4)await demote(row,member,vm);for(const q of places)for(const i of w.within(q[0],q[1],q[2],far)){if(row.actors.size>=row.p.promoteMax)break;await promote(row,i,'',vm);}}
           if(row.p.promoteOnHit)for(let i=0;i<w.high&&row.actors.size<row.p.promoteMax;i++)if(w.alive[i]===1&&w.flags[i]&8&&w.health[i]>0)await promote(row,i,'',vm);}
       }}
     if(tick%6===1||delta===0)for(const row of items.values()){const s=row.world?.stats(),draw=hooks.crowds?.stats?.()||null;row.object.gameplayDebug={...row.object.gameplayDebug,crowd:{...(s||{members:0}),promotedActors:[...row.actors.values()].map(a=>a.id),paths:row.world?.paths.length||0,spots:row.world?.spots.length||0,buildMs:row.buildMs||0,notes:row.notes||[],flatGround:!!row.flat,drawn:draw,error:row.error||''}};}

@@ -1,6 +1,6 @@
 // What crowd members do: a small state machine, the same for thousands of members (.hbcrowd.json asset).
 // {version:1,name,start:'walk',states:[{name,move,speed:[min,max],clip,distance,next:[{to,after:[min,max],when,distance,chance}]}]}
-export const crowdSuffix='.hbcrowd.json',crowdAssetType={label:'군중 행동 · 상태와 조건',prefix:'CB_',group:'AI'};
+export const crowdSuffix='.hbcrowd.json',crowdAssetType={label:'군중 행동',prefix:'CB_',group:'AI'};
 export const crowdMoves={path:'follows the paths of its group and waits at signals',wander:'walks to random places in the group area',goal:'walks to the goal of the group and stands there',flee:'runs from the nearest danger',stand:'stays where it is',fight:'walks to the goal, attacks members of other teams on the way',down:'lies down and is removed after the timer'};
 export const crowdConditions={always:'as soon as the timer allows',danger:'a danger is within its radius',safe:'no danger is near any more',arrived:'the goal is reached',near:'a player is within distance meters',far:'no player is within distance meters',blocked:'no progress for two seconds',hit:'the member was damaged',enemy:'a member of another team is within distance meters',clear:'no enemy is within distance meters'};
 const range=(v,low,high)=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isFinite(n)&&n>=low&&n<=high)&&v[0]<=v[1],name=v=>typeof v==='string'&&/^[A-Za-z_가-힣][\w가-힣-]{0,39}$/.test(v);
