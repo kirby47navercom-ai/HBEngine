@@ -4,7 +4,9 @@
 // `ai` is one plain English sentence: what it does, units, and what it needs. It is shown to AI clients through MCP.
 // Add one import and one list entry here and in ./runtime.js; nodes, components, palettes, packaging and MCP follow.
 import {feature as uiNavigation} from './ui-navigation.js';
+import {feature as splitScreen} from './split-screen.js';
 export const features=[
+  splitScreen,
   uiNavigation,
 ];
 export const featureNodes=()=>features.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));

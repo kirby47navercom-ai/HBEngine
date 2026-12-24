@@ -41,7 +41,7 @@ export class NativeWidgetRasterWorker {
     else{nodes.push(node);this.fullNodes++;}sent.set(node.id,snapshot);
    }update={...nodes.length?{nodes}:{},...nodeDeltas.length?{nodeDeltas}:{}};}
    const lists=[];let versions=this.listStates.get(view);if(!versions){versions=new Map();this.listStates.set(view,versions);}for(const [id,list]of view.lists){const state=list.paintState();if(update?.data||versions.get(id)!==state.revision){lists.push([id,state]);versions.set(id,state.revision);}}
-   rows.push({key,owner:view.state.owner,instance:view.state.instance,worldBox:view.worldBox,...update,...lists.length?{lists}:{},scrollOffsets:[...view.scrollOffsets]});this.views.set(key,view);this.dirty.delete(view);
+   rows.push({key,owner:view.state.owner,instance:view.state.instance,worldBox:view.worldBox,region:view.region,...update,...lists.length?{lists}:{},scrollOffsets:[...view.scrollOffsets]});this.views.set(key,view);this.dirty.delete(view);
   }
   for(const key of this.views.keys())if(!live.has(key)){this.readySnapshots.delete(this.views.get(key));this.nodeSnapshots.delete(this.views.get(key));this.views.delete(key);}
   const reference=hit=>hit?{key:viewKey(hit.view),id:hit.node.id,...hit.row?{row:{list:hit.row.node.id,index:hit.row.index}}:{}}:null;

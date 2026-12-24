@@ -57,14 +57,19 @@ view.fontsReady=async(scale=view.assetScale||1)=>{view.assetScale=scale;if(this.
   hit.view.options.event({...hit.node,id:row.node.id,rowIndex:row.index,rowElement:hit.node.name,rowItem:item},type);
  }
  placeWorld(vm,camera,width,height){
+  const local=vm.localPlayers,regions=local?.regions(),splits=camera?.userData.gameViews;
   for(const view of this.views){
+   // Split screen: a player's widget is laid out in that player's region.
+   const player=local?view.playerChoice??local.objectPlayer(view.state.owner)??-1:-1,part=regions?.get(player);view.player=part?player:undefined;
+   const next=part?{x:part[0]*width,y:part[1]*height,w:part[2]*width,h:part[3]*height}:null,had=view.region;if(!next!==!had||next&&(next.x!==had.x||next.y!==had.y||next.w!==had.w||next.h!==had.h)){view.region=next;this.revision++;}
    const object=vm.object(view.state.owner),component=object?.components?.find(row=>row.type==='UIWidget'&&row.properties?.enabled!==false&&(row.properties?.instance||'HUD')===view.state.instance);
    const p=component?.properties;
    if(p?.space!=='tracked'&&view.worldBox==null)continue;
    let box=null;
    if(p?.space==='tracked'){
     const settings={...componentDefaults('UIWidget'),...p};
-    const placed=worldWidgetPlacement(object,vm.objects,camera,width,height,settings);
+    // ponytail: with several views a tracked widget is shown in one of them (its player's, else the first that sees it).
+    let placed={visible:false};for(const v of splits||[{camera,region:[0,0,1,1]}]){if(v.overlay||part&&splits&&(v.region[0]!==part[0]||v.region[1]!==part[1]))continue;placed=worldWidgetPlacement(object,vm.objects,v.camera,v.region[2]*width,v.region[3]*height,settings);if(placed.visible){placed.x+=v.region[0]*width;placed.y+=v.region[1]*height;break;}}
     if(placed.visible){
      const w=settings.drawWidth*placed.scale,h=settings.drawHeight*placed.scale;
      box={x:placed.x-w*settings.pivotX,y:placed.y-h*settings.pivotY,w,h,depth:placed.depth};
@@ -200,7 +205,7 @@ view.fontsReady=async(scale=view.assetScale||1)=>{view.assetScale=scale;if(this.
   for(const view of views){
    const root=view.data.nodes.find(node=>!node.parent);if(root&&!nativeWidgetVisible(root,this.touch))continue;
    const pad=view.data.safeArea?view.data.safeAreaPadding||[0,0,0,0]:[0,0,0,0];
-   const area=view.worldBox||{x:0,y:0,w:width,h:height};
+   const area=view.worldBox||view.region||{x:0,y:0,w:width,h:height};
    const box={x:area.x+pad[3]*pixelRatio,y:area.y+pad[0]*pixelRatio,w:area.w-(pad[1]+pad[3])*pixelRatio,h:area.h-(pad[0]+pad[2])*pixelRatio};
    const viewScale=pixelRatio*widgetScale(view.data,(view.data.scaleRule?area.w:box.w)/pixelRatio,(view.data.scaleRule?area.h:box.h)/pixelRatio),children=new Map();const assetStart=this.profile?performance.now():0;await view.fontsReady(viewScale);if(this.profile)assetsMS+=performance.now()-assetStart;
    if(view.nativeTreeRevision!==undefined&&view.nativeTreePlan?.revision===view.nativeTreeRevision){for(const [key,list]of view.nativeTreePlan.children)children.set(key,list);}else{for(const n of view.data.nodes){const list=children.get(n.parent)||[];list.push(n);children.set(n.parent,list);}for(const list of children.values())list.sort((a,b)=>(a.slot.zIndex||0)-(b.slot.zIndex||0));if(view.nativeTreeRevision!==undefined)view.nativeTreePlan={revision:view.nativeTreeRevision,children};}const clips=[];

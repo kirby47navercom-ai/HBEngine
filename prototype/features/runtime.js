@@ -1,6 +1,8 @@
 // Feature registry (runtime). See ./index.js. host: {hooks,operation,target,sceneWorldPosition,setSceneWorldPosition,trace}.
 import {runtime as uiNavigation} from './ui-navigation-runtime.js';
+import {runtime as splitScreen} from './split-screen-runtime.js';
 export const runtimes=[
+  splitScreen,
   uiNavigation,
 ];
 export function createFeatureRuntime(host,list=runtimes){

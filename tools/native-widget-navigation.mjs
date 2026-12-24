@@ -27,6 +27,7 @@ export class NativeWidgetNavigation {
   constructor(layer){this.layer=layer;this.mode=undefined;this.players=1;this.playerOf=()=>0;this.reset();}
   reset(){this.menus=[];this.held=new Map();this.events=[];this.visible=false;this.ringKey='';}
   setMode(mode){this.mode=mode;}
+  setPlayers(local){this.players=local?4:1;this.playerOf=local?packet=>local.packetPlayer(packet).index:()=>0;}
   view(owner,instance){const view=[...this.layer.views].find(v=>v.state.owner===owner&&v.state.instance===instance);if(!view)throw Error('메뉴로 열 위젯이 화면에 없어요. 먼저 UI 표시 노드로 보여 주세요: '+instance);return view;}
   node(view,name){const node=view.data.nodes.find(n=>n.id===name||n.name===name);if(!node)throw Error('위젯 요소가 없어요. 이름을 확인해 주세요: '+name);return node;}
   open(owner,instance,element){
