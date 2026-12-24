@@ -818,3 +818,13 @@ AudioListener.voiceSelection mixer/legacy·Components SetString 공용 편집. �
 2026-11-18: 컴포넌트 추가: Rotating Movement(초당 회전), Projectile Movement(처음 속도·최대 속도·중력 배율, 맞으면 멈춤 또는 튕김, 속도 방향 회전), Spring Arm(부모 위치+보정에서 카메라 시선 뒤로 팔 길이, 막히면 당김, 지연), Text Render(오브젝트 위치를 따라가는 글자 위젯, 거리 크기). 노드: Set Text Render Text. Set Input Mode game은 위젯 이벤트를 막아요. 이동 컴포넌트는 매 프레임 Tick 뒤에 적용해요. 검증: `node tools/check-movement-components.mjs`, 네이티브 플레이에서 Text Render 위젯 인스턴스 1개 확인. 편집기 뷰포트에는 Text Render 글자를 아직 그리지 않아요.
 2026-11-18: 게임 기본 기능: 이동 컴포넌트는 게임 시간(일시정지 0, 시간 배율 적용)으로 움직여요. Start/Stop Camera Fade(실제 시간, 끝 값 유지), Health 컴포넌트(최대 체력·피해 뒤 무적·지연 회복·죽으면 제거)와 Get Health·Is Dead·Set Health·Heal·On Death, Set Checkpoint·Respawn(체크포인트→Player Start→시작 위치, 체력 채움), Preload Assets·Get Preload Progress(장면이 가리키는 에셋 포함), 업적·통계(Unlock Achievement·On Achievement Unlocked·Add To Stat 등, 플레이어 데이터에 저장), Play Random Sound(무작위 클립·피치), Show/Clear Subtitle, Set UI Text Scale, Set Colorblind Mode(D3D12 출력 단계 보정 1~3), Reset Player Settings, Show Frame Stats, Draw Debug String. 게임이 정한 전체 화면·해상도·VSync·프레임 제한·전체 볼륨은 플레이어 설정에 저장돼 다음 실행에 다시 적용돼요. 배포 게임은 상태 폴더 Logs/game.log(이전 실행은 game-previous.log)에 기록해요. 편집기 뷰포트가 Text Render 글자를 표시해요. 검증: `node tools/check-game-essentials.mjs`, `node tools/check-native-player-options.mjs`.
 2026-11-18: Line Trace에 Ignore Self·Actors To Ignore(물리 질의와 메시 추적 모두), 이동 컴포넌트 추적은 자기 자신과 붐 부모를 무시해요. Was Recently Rendered(게임 카메라 시야 안 메시), Get Supported Resolutions(플레이어가 첫 프레임에 모니터 해상도 목록 전달), Get Action Keys(다시 지정한 키 반영, 버튼 안내용), Set Mouse Cursor Image(Assets 안 PNG·JPG·BMP를 64px 안으로 줄여 Windows 커서로, 핫스팟). 배포 게임이 오류로 끝나면 오류 스택도 game.log에 남아요. 검증: `node tools/check-utility-nodes-4.mjs`, `node tools/check-native-player-options.mjs`(실제 모니터 해상도 24개, 커서 이미지 실행).
+
+## 기능 모듈 노드 (`prototype/features/`)
+
+- 스플라인: Spline 컴포넌트에 점을 넣으면 곡선·직선·닫힌 고리 경로가 되고, Spline Movement로 일정한 속도의 이동(한 번·반복·왕복), Spline Mesh로 같은 메시의 반복 배치를 해요. 뷰포트에서 점을 끌어 옮기는 조작은 아직 없고, 실행 중 점을 옮기면 Spline Mesh의 충돌은 다시 만들지 않아요.
+- 웅크리기: 발 위치를 유지한 채 충돌 높이와 속도를 낮추고, 천장이 낮으면 일어설 공간이 생길 때까지 웅크려요. 첫 번째 Capsule/Box 충돌체만 낮춰요.
+- 캐릭터 발사: 점프대와 넉백 속도를 수평·수직별로 더하거나 바꾸고, 착지 이벤트에서 착지 속도와 떨어진 높이를 받아요.
+- UI 포커스 이동: 열린 메뉴는 방향키·게임패드로 포커스를 옮기고 확인·뒤로 가기를 받으며, 메뉴가 없으면 게임 입력을 가로채지 않아요. 목록 한 줄 안의 위젯은 따로 포커스하지 않아요.
+- 로컬 화면 분할: 2~4명이 한 화면을 나눠 쓰며 플레이어마다 폰·카메라 영역·입력 장치·UI를 따로 가져요. 레벨을 옮기면 플레이어를 다시 추가해야 해요.
+- 3D 외곽선: Outline 컴포넌트나 노드로 색과 픽셀 두께를 정하고, 벽 뒤에서도 보일지 골라요. 외곽선이 있는 메시마다 9~17번 더 그려요.
+- HTTP·JSON: 웹 서버와 주고받고 결과를 이벤트로 받아요. 이 PC와 내부 네트워크 주소는 `allowLocalHttp`를 켠 편집기 실행에서만 되고, 배포한 게임에서는 항상 막혀요.
