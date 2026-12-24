@@ -12,6 +12,7 @@ import {componentDefaults,validComponents} from './scene-components.js';
 export {componentDefaults};
 import {validNative,validNativeReference,nativePins,nativeMember} from './native-model.js';
 import {coreApi,serviceApi} from './core-api.js';
+import {featureNodes} from './features/index.js';
 const pin = (id,label,type='exec',array=false) => ({id,label,type,array});
 export const variableTypes = { bool:'Boolean · 불리언', int:'Integer · 정수', float:'Float · 실수', string:'String · 문자열', vec2:'Vector2 · 벡터2', vec3:'Vector3 · 벡터3', color:'Color · 색상', transform:'Transform · 변환', object:'Object · 클래스 참조', hit:'HitResult · 구조체', record:'Record · 사용자 구조체' };
 export const typeColors = { exec:'#d1dadd', bool:'#d88380', int:'#89c8c1', float:'#9dcc7f', string:'#dba0cd', vec2:'#e2bc71', vec3:'#e2bc71', color:'#99bfea', transform:'#d99f72', object:'#88b9e0', hit:'#ae9ece', record:'#86b4d5', any:'#aab9be' };
@@ -226,6 +227,7 @@ catalog.push(
   {key:'anyDamage',title:'Any Damage',ko:'피해 이벤트',group:'이벤트',keywords:'damage hit 피해 데미지',kind:'event',inputs:[],outputs:[pin('then','실행'),pin('damage','Damage','float'),pin('instigator','Instigator','object')]},
   spec('makeColor','Make Color','색상 만들기','수학',[pin('r','R','float'),pin('g','G','float'),pin('b','B','float'),pin('a','A','float')],[pin('return','Color','color')])
 );
+for(const entry of featureNodes()){if(catalog.some(n=>n.key===entry.key))throw Error('이미 있는 노드 키예요: '+entry.key);catalog.push(entry);}
 for(const entry of [...coreApi,...serviceApi]){const existing=catalog.find(n=>n.key===entry.key);if(existing)Object.assign(existing,entry,{keywords:(existing.keywords||'')+' '+entry.keywords});else catalog.push(entry);}
 catalog.push(
  spec('makeStruct','Make Struct','구조체 만들기','구조체',[],[],'make vector transform color hit result 구조체 생성'),

@@ -1,4 +1,5 @@
 import {primeRuntimeObjectLookup} from './runtime-object-lookup.js';
+import {featureComponents} from './features/index.js';
 import {validRope2D} from './rope2d-config.js';
 import {validDeformableDistanceLimits} from './deformable-distance-limits.js';
 import {validDeformableMassWeights} from './deformable-distribution.js';
@@ -145,6 +146,7 @@ componentDefinitions.ShadowCaster2D={label:'Shadow Caster 2D · 2D 그림자',gr
 componentDefinitions.CompositeShadowCaster2D={label:'Composite Shadow Caster 2D · 그림자 그룹',group:'2D',icon:'group',properties:{enabled:enabled()}};
 const {width:clothWidth,height:clothHeight,columns:clothColumns,rows:clothRows,topology:clothTopology,particles:clothParticles,start:clothStart,end:clothEnd,renderWidth:clothRenderWidth,renderSides:clothRenderSides,endCaps:clothEndCaps,...deformableProperties}=componentDefinitions.Cloth.properties;
 componentDefinitions.Rope2D={label:'Rope 2D · 로프',group:'2D 물리',icon:'curve',properties:{enabled:enabled(),start:field('시작점','vec3',[-1,0,0],{axes:2}),end:field('끝점','vec3',[1,0,0],{axes:2}),particles:field('입자 수','number',24,{min:2,max:4096,step:1}),...deformableProperties,force:{...deformableProperties.force,axes:2},pinMode:field('고정 영역','select','start',{choices:[['none','없음'],['start','시작점'],['end','끝점'],['both','양 끝']]}),renderWidth:field('표시 두께 (m)','number',.05,{min:.001,max:100,section:'표시'})}};
+for(const [type,definition] of Object.entries(featureComponents())){if(Object.hasOwn(componentDefinitions,type))throw Error('이미 있는 컴포넌트예요: '+type);componentDefinitions[type]=definition;}
 const readDefaults=new Map(),freezeDefaults=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freezeDefaults);Object.freeze(value);}return value;};
 // Read-only runtime fallbacks; authoring receives a separate mutable deep copy.
 export function componentDefaultValues(type){if(!readDefaults.has(type))readDefaults.set(type,freezeDefaults(Object.fromEntries(Object.entries(componentDefinitions[type]?.properties||{className:field('클래스','text','MyComponent'),enabled:enabled()}).map(([key,meta])=>[key,structuredClone(meta.default)]))));return readDefaults.get(type);}
