@@ -75,7 +75,7 @@ try{
   // Time limit and cancel end the child process.
   const at=Date.now(),long=rpc('tools/call',{name:'hbengine_play',arguments:{seconds:120,timeoutSeconds:120}}),longId=id;await new Promise(r=>setTimeout(r,300));mcp.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:longId}})+'\n');
   assert.ok((await call('status')).project,'answers while a run is cancelled');void long;assert.ok(Date.now()-at<5000);
-  const limited=await call('play',{seconds:120,timeoutSeconds:2});assert.equal(limited.ok,false);assert.match(limited.error.message,/제한 시간|안에 끝나지/);
+  const limited=await call('play',{seconds:120,timeoutSeconds:1});assert.equal(limited.ok,false);assert.match(limited.error.message,/제한 시간|안에 끝나지/);
 
   // Validation, denied commands, recycle path, save.
   assert.equal((await call('validate')).errors,0,JSON.stringify((await call('validate')).issues));

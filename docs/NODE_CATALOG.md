@@ -1,6 +1,6 @@
 # HBEngine 기본 노드 전체 목록
 
-기본 노드 **1048개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
+기본 노드 **1059개**, 실제 공통 C++ API **810개**. 변수·사용자 함수/매크로·C++ 공개 선언·통신 시그니처에서 생성되는 추가 노드는 별도다. 이 문서는 tools/generate-catalog.mjs가 실제 등록 테이블에서 생성한다.
 
 모든 노드에 실행 경로가 있다. 서비스가 필요한 노드는 아래 범위와 [BP 구현 상태](BLUEPRINT_SPEC.md)를 따른다. 실행 경로가 존재한다는 뜻을 모든 시스템의 native 구현 완료로 해석하지 않는다. 새 공통 221개 함수는 실제 C++/JS 결과 비교를 수행한다.
 
@@ -53,6 +53,7 @@
 | 렌더링|외곽선 | 2 | 0 |
 | 게임플레이|로컬 플레이어 | 10 | 0 |
 | UI|메뉴 | 7 | 0 |
+| 영상 | 11 | 0 |
 | 정수 | 14 | 14 |
 | 벡터2 | 20 | 20 |
 | 회전 | 9 | 9 |
@@ -926,6 +927,22 @@
 | uiFocusedWidget | Get Focused Widget / 포커스된 위젯 가져오기 | player: int | return: bool, owner: object, instance: string, element: string, type: string, text: string, value: float | — | VM / 브라우저 서비스 |
 | onUiBack | On UI Back / UI 뒤로 가기 | — | then: exec, instance: string, player: int | — | VM 이벤트 진입점 |
 | onUiFocusChanged | On UI Focus Changed / UI 포커스 바뀜 | — | then: exec, instance: string, element: string, player: int | — | VM 이벤트 진입점 |
+
+## 영상
+
+| ID | 영어 / 한글 | 입력 핀 | 출력 핀 | C++ | 실행 범위 |
+| --- | --- | --- | --- | --- | --- |
+| videoPlay | Play Video / 영상 재생 | exec: exec, target: object, clip: string | then: exec | — | VM / 브라우저 서비스 |
+| videoPause | Pause Video / 영상 일시정지 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| videoStop | Stop Video / 영상 정지 | exec: exec, target: object | then: exec | — | VM / 브라우저 서비스 |
+| videoSeek | Seek Video / 영상 위치 이동 | exec: exec, target: object, time: float | then: exec | — | VM / 브라우저 서비스 |
+| videoIsPlaying | Is Video Playing / 영상 재생 중 | target: object | return: bool | — | VM / 브라우저 서비스 |
+| videoState | Get Video State / 영상 상태 | target: object | status: string, time: float, duration: float, width: int, height: int, error: string | — | VM / 브라우저 서비스 |
+| playCutscene | Play Cutscene / 컷신 재생 | exec: exec, clip: string, skippable: bool, pauseGame: bool, showUI: bool, volume: float | then: exec | — | VM / 브라우저 서비스 |
+| stopCutscene | Stop Cutscene / 컷신 정지 | exec: exec | then: exec | — | VM / 브라우저 서비스 |
+| cutsceneState | Get Cutscene State / 컷신 상태 | — | playing: bool, time: float, duration: float | — | VM / 브라우저 서비스 |
+| onVideoFinished | On Video Finished / 영상이 끝났을 때 | — | then: exec, clip: string, skipped: bool, cutscene: bool | — | VM 이벤트 진입점 |
+| onVideoFailed | On Video Failed / 영상 재생 실패 | — | then: exec, clip: string, error: string | — | VM 이벤트 진입점 |
 
 ## 정수
 

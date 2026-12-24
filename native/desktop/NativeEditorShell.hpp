@@ -5557,7 +5557,7 @@ private:
         // Real input path: set the thread key state, then send the key through the accelerator table, the editor key
         // handler or the panel window procedure exactly as the message loop does.
         Json realInput=Json::object();{
-            const auto withKeys=[&](std::initializer_list<int> held,auto&& run){BYTE keep[256]{},state[256]{};GetKeyboardState(keep);std::memcpy(state,keep,256);for(const int k:held)state[k]=0x80;SetKeyboardState(state);run();SetKeyboardState(keep);};
+            const auto withKeys=[&](std::initializer_list<int> held,auto&& run){BYTE keep[256]{},state[256]{};GetKeyboardState(keep);/* start from no keys: the person may be holding Shift in another app */for(const int k:held)state[k]=0x80;SetKeyboardState(state);run();SetKeyboardState(keep);};
             const auto accel=[&](std::initializer_list<int> held,UINT key){bool hit=false;withKeys(held,[&]{MSG m{window,WM_KEYDOWN,key,0};hit=TranslateAcceleratorW(window,accelerator,&m)!=0;});return hit;};
             // Ctrl+Shift+Z redo
             if(sceneOpen()){if(sceneSelection.empty()&&!hierarchyOrder.empty())selectActor(hierarchyOrder.front());const auto keep=snapOn;snapOn=false;nudgeSelection("right",false);snapOn=keep;perform(Undo);const auto before=document.value("revision",Json());realInput["redo"]=accel({VK_CONTROL,VK_SHIFT},'Z')&&document.value("revision",Json())!=before;perform(Undo);}
