@@ -14,7 +14,7 @@ const fps=60,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 // The project with its startup scene swapped for one that only holds an effect asset over a floor.
 export async function effectScene(source,path){
-  const [{createAsset},{createPlacedObject},{addSceneComponent}]=await Promise.all(['asset-documents','placement-catalog','scene-components'].map(f=>import('../prototype/'+f+'.js')));
+  const [{createAsset},{createPlacedObject},{addSceneComponent}]=await Promise.all([import('../prototype/asset-documents.js'),import('../prototype/placement-catalog.js'),import('../prototype/scene-components.js')]);
   const scene=createAsset('scene','Effect'),effect=createPlacedObject('empty',{id:'Effect'}),ground=createPlacedObject('plane',{id:'Ground'});ground.position=[0,-.08,0];ground.scale=[8,1,8];addSceneComponent(effect,'VisualEffect').properties.effect=path;scene.objects=[...scene.objects.filter(o=>o.components?.some(c=>/Light|Camera/.test(c.type))),ground,effect];
   return {...source,overlay:{...source.overlay,[source.startupScene]:JSON.stringify(scene)}};
 }

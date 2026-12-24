@@ -76,6 +76,8 @@ function frustumSphere(vp){frustumInverse.copy(vp).invert();const corners=[];for
 // Cascaded directional shadows (Unreal/Unity CSM): the camera frustum up to the shadow distance is split (practical split,
 // lambda .75) and each split gets its own texel-snapped orthographic map; the shader walks the cascades near to far.
 // userData.hbShadowCascades (1-4, default 3) and userData.hbShadowDistance (default max(60, 4x the shadow extent)) tune it.
+// A flat surface shadows itself in stripes unless the lookup moves off it by more than a shadow texel, so that much is always applied.
+const shadowTexelBias=1.5;
 const cascadeLook=new THREE.Matrix4(),cascadeInverse=new THREE.Matrix4(),cascadeView=new THREE.Matrix4(),cascadeProjection=new THREE.Matrix4();
 function cascadeShadows(light,camera,count){
   const shadow=light.shadow,map=shadow.mapSize.toArray().map(v=>Math.max(256,Math.round(v*qualityShadowScale))),records=[];
@@ -92,7 +94,7 @@ function cascadeShadows(light,camera,count){
     const back=Math.max(100,radius*2),eye=center.clone().addScaledVector(dir,-(radius+back));
     cascadeView.copy(cascadeLook).setPosition(eye).invert();cascadeProjection.makeOrthographic(-radius,radius,radius,-radius,0,2*radius+back);
     const vp=new THREE.Matrix4().multiplyMatrices(cascadeProjection,cascadeView);
-    records.push({frustum:new THREE.Frustum().setFromProjectionMatrix(vp),sphere:frustumSphere(vp),packed:[...clipDepth.clone().multiply(vp).toArray(),shadow.bias,shadow.normalBias*Math.max(1,texel/baseTexel),shadow.radius,shadow.intensity,...map,count,0],casters:[]});
+    records.push({frustum:new THREE.Frustum().setFromProjectionMatrix(vp),sphere:frustumSphere(vp),packed:[...clipDepth.clone().multiply(vp).toArray(),shadow.bias,Math.max(shadow.normalBias*Math.max(1,texel/baseTexel),texel*shadowTexelBias),shadow.radius,shadow.intensity,...map,count,0],casters:[]});
   }
   return records;
 }
@@ -101,7 +103,7 @@ export function nativeShadows(light,camera=null){
   light.target?.updateWorldMatrix(true,false);const shadow=light.shadow,records=[];
   const cascades=light.isDirectionalLight&&light.target&&camera?.isPerspectiveCamera?Math.max(1,Math.min(4,Math.round(light.userData.hbShadowCascades??3))):1;
   if(cascades>1)return cascadeShadows(light,camera,cascades);
-  for(let face=0;face<shadow.getViewportCount();face++){shadow.updateMatrices(light,face);const vp=new THREE.Matrix4().multiplyMatrices(shadow.camera.projectionMatrix,shadow.camera.matrixWorldInverse);records.push({frustum:new THREE.Frustum().setFromProjectionMatrix(vp),sphere:frustumSphere(vp),packed:[...clipDepth.clone().multiply(vp).toArray(),shadow.bias,shadow.normalBias,shadow.radius,shadow.intensity,...shadow.mapSize.toArray().map(v=>Math.max(256,Math.round(v*qualityShadowScale))),0,0],casters:[]});}return records;
+  for(let face=0;face<shadow.getViewportCount();face++){shadow.updateMatrices(light,face);const vp=new THREE.Matrix4().multiplyMatrices(shadow.camera.projectionMatrix,shadow.camera.matrixWorldInverse);records.push({frustum:new THREE.Frustum().setFromProjectionMatrix(vp),sphere:frustumSphere(vp),packed:[...clipDepth.clone().multiply(vp).toArray(),shadow.bias,light.isDirectionalLight?Math.max(shadow.normalBias,(shadow.camera.right-shadow.camera.left)/shadow.camera.zoom/Math.max(256,Math.round(shadow.mapSize.x*qualityShadowScale))*shadowTexelBias):shadow.normalBias,shadow.radius,shadow.intensity,...shadow.mapSize.toArray().map(v=>Math.max(256,Math.round(v*qualityShadowScale))),0,0],casters:[]});}return records;
 }
 // uploadBytes: a big mesh travels as raw bytes instead of JSON numbers.
 export function packedGeometry(geometry,uploadBytes=null){

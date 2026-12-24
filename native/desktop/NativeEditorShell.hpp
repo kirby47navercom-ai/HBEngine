@@ -5140,9 +5140,9 @@ private:
             const auto frame=drawViewport(std::move(preview));
             if((!frame.contains("translation")&&!frame.contains("sceneTransform"))||inspectActor()!=transformBefore)throw std::runtime_error("Native transform preview failed");
             viewport.probe(WM_LBUTTONUP,0,MAKELPARAM(xEnd,yEnd));
-            auto commit=std::move(cameraInput);cameraInput=nullptr;drawViewport(std::move(commit));
+            auto commit=std::move(cameraInput);cameraInput=nullptr;const auto sent=commit.dump();const auto committed=drawViewport(std::move(commit));
             const auto after=inspectActor();
-            if(after.at(field)==transformBefore.at(field))throw std::runtime_error(std::string("Native transform commit failed: ")+field);
+            if(after.at(field)==transformBefore.at(field))throw std::runtime_error(std::string("Native transform commit failed: ")+field+" sent "+sent+" got "+committed.value("sceneTransform",Json()).dump()+" preview "+committed.value("preview",Json()).dump());
             for(const auto* other:{"position","rotation","scale"})
                 if(std::string(other)!=field&&after.at(other)!=transformBefore.at(other))throw std::runtime_error("Native transform changed a separate field");
             command(Undo);
