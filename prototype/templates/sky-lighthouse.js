@@ -1,7 +1,7 @@
 // 3D sample "하늘 등대": collect three light shards on floating islands, then light the lighthouse before the time runs out.
 // The list below is exactly what an AI client sends to the MCP tools (hbengine_<name>); the project template and
 // tools/check-sample-games.mjs both apply it, so this file is the one source of the game.
-import {audio,bp,button,label,panel,ui} from './shared.js';
+import {audio,bp,button,label,panel,ui,A,X,near,wait,walk,winTest} from './shared.js';
 const scene='Assets/Scenes/Garden.hbscene.json';
 const grass='#8fcf6a',cliff='#a9785a',leaf='#4fa36b',trunk='#7a5238',stone='#cfd3dd',cream='#fff4e0',coral='#ff7a66',gold='#ffd257';
 
@@ -64,6 +64,8 @@ const objects=[
   {id:'Camera',kind:'camera',position:[0,5,10],rotation:[-24,0,0],components:{Camera:{main:true,fieldOfView:55,followTarget:'Player',followOffset:[0,5.2,9],far:400}}}];
 
 
+export const skyWin=[{press:A},walk([0,0,-4]),near('Platform_A','Player',3),walk('Platform_A',{within:.3}),near('Platform_A',[0,0,-13.4],.6),walk([0,0,-17]),walk('Shard_A'),walk([0,0,-18.4]),walk([0,0,-23],{keys:['C']}),walk([0,0,-24.6]),wait(2.6),
+      walk('Shard_B'),walk([5.6,5,-35]),near('Platform_B','Player',3),walk('Platform_B'),near('Platform_B',[14.4,4.8,-37.5],.8),walk('Shard_C'),walk([16.6,5,-37.2]),near('Platform_B','Player',2.8),walk('Platform_B'),near('Platform_B',[7.7,4.8,-35],.6),walk([1.5,5,-34]),{press:X},wait(2)];
 export const skyLighthouse=[
   ['sound_write',{path:audio('Pickup'),sound:{layers:[{wave:'triangle',notes:'E5 G5 B5 E6:2',beat:.07,volume:.6},{wave:'sine',notes:'E6 G6 B6 E7:2',beat:.07,volume:.2}]}}],
   ['sound_write',{path:audio('Jump'),sound:{notes:'G4',beat:.16,slide:9,volume:.35,wave:'triangle'}}],
@@ -169,4 +171,5 @@ export const skyLighthouse=[
     {id:'Sky_Fill',kind:'skyLight',position:[0,0,0],components:{SkyLight:{color:[.75,.88,1,1],groundColor:[.55,.5,.42,1],intensity:.9}}},
     {id:'Clouds',kind:'volumetricCloud',position:[0,0,0],components:{VolumetricCloud:{color:[1,1,1,1],coverage:.45,opacity:.8,layerBottomHeight:28,layerHeight:5}}},
     {id:'Tower_Spark',kind:'particles',position:[0,13,-38],components:{ParticleSystem:{playOnStart:false,shape:'sphere',radius:1.2,speed:3,lifetime:1.5,lifetimeMax:2.5,size:.25,rate:60,color:[1,.85,.4,1],endColor:[1,.5,.1,0]}}}]}],
+  ...winTest('SkyLighthouseBest',10,skyWin),
 ];

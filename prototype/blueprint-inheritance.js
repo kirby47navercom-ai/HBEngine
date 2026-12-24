@@ -7,9 +7,11 @@ import {validBlueprint,isBlueprintParent,allGraphContexts,basePins,catalog,valid
 import {nativeMember,nativeSourceReference,validNativeReference,readNativeHeader,canonicalNativeText} from './native-model.js';
 import {componentDefaults,validComponentProperties} from './scene-components.js';
 import {inputKey} from './runtime-input.js';
+import {featureNodes,watchPluginFeatures} from './features/index.js';
 
 const copy=v=>structuredClone(v),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const events=new Set([...catalog.filter(n=>n.kind==='event').map(n=>n.key),'nativeEvent','dispatcherEvent']);
+watchPluginFeatures((added,removed)=>{for(const n of featureNodes(removed))events.delete(n.key);for(const n of featureNodes(added))if(n.kind==='event')events.add(n.key);});
 export const blueprintEventIdentity=n=>events.has(n.key)?JSON.stringify([n.key,n.nativeId||'',n.symbolId||'',n.options?.action||'',n.options?.componentId||'',n.key==='input'?inputKey(n.options?.key||'E'):n.options?.key||'',n.options?.axis||'',n.key==='customEvent'?(n.options?.eventName||n.title||'Custom Event'):'']):null;
 const stableId=text=>{let h=14695981039346656037n;for(const c of text){h^=BigInt(c.codePointAt(0));h=BigInt.asUintN(64,h*1099511628211n);}return 'bp_'+h.toString(16);};
 const views=root=>[['event',root],...(root.construction?[['construction',root.construction]]:[]),...(root.functions||[]).map(d=>[d.id,d.graph]),...(root.macros||[]).map(d=>[d.id,d.graph])];

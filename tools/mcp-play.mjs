@@ -29,7 +29,7 @@ export function inputPackets(inputs=[],frames,size=[1280,720]){
   }
   return packets.sort((a,b)=>a.frame-b.frame);
 }
-const secondsToFrames=seconds=>{if(!Number.isFinite(seconds)||seconds<=0||seconds>120)throw Error('seconds는 0보다 크고 120 이하로 정하세요.');return Math.max(1,Math.round(seconds*fps));};
+const secondsToFrames=(seconds,most=120)=>{if(!Number.isFinite(seconds)||seconds<=0||seconds>most)throw Error('seconds는 0보다 크고 '+most+' 이하로 정하세요.');return Math.max(1,Math.round(seconds*fps));};
 
 // Child process: killed as a tree at the deadline or on cancel, so a stuck game or compiler never outlives the test.
 function bounded(command,args,{env,input,seconds,signal}){
@@ -45,13 +45,14 @@ function bounded(command,args,{env,input,seconds,signal}){
     child.stdin.end(input??'');
   });
 }
-export async function playTest(source,{steps,seconds=steps?120:2,inputs,scene,watch,sampleEvery,saved,timeoutSeconds=60},signal){
+// test: {blueprint} of a .hbgametest.json run (tools/project-tests.mjs); the result then has test:{checks,finished,failures}.
+export async function playTest(source,{steps,seconds=steps?120:2,inputs,scene,watch,sampleEvery,saved,timeoutSeconds=60,test},signal){
   if(steps!==undefined)checkSteps(steps);
-  const frames=secondsToFrames(seconds);if(!Number.isFinite(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>600)throw Error('timeoutSeconds는 1~600으로 정하세요.');
+  const frames=secondsToFrames(seconds,test?600:120);if(!Number.isFinite(timeoutSeconds)||timeoutSeconds<1||timeoutSeconds>600)throw Error('timeoutSeconds는 1~600으로 정하세요.');
   if(watch!==undefined&&(!Array.isArray(watch)||watch.some(w=>typeof w!=='string')))throw Error('watch는 오브젝트 이름이나 id 목록이에요.');
   if(sampleEvery!==undefined&&!(sampleEvery>0))throw Error('sampleEvery는 0보다 큰 초예요.');
   if(saved!==undefined&&(!saved||typeof saved!=='object'||Array.isArray(saved)))throw Error('saved는 앞선 실행 결과의 saved 값을 그대로 넣으세요.');
-  const job={...source,frames,inputs:inputPackets(inputs,frames),scene,watch,sampleEvery,saved,steps,deadlineMs:timeoutSeconds*1000};
+  const job={...source,frames,inputs:inputPackets(inputs,frames),scene,watch,sampleEvery,saved,steps,test,deadlineMs:timeoutSeconds*1000};
   const run=await bounded(process.execPath,[self,'--play-child'],{input:JSON.stringify(job),seconds:timeoutSeconds+5,signal});
   if(run.timedOut)return {ok:false,error:{message:'실행이 '+timeoutSeconds+'초 안에 끝나지 않아 멈췄어요. 끝나지 않는 반복이 있는지 보고, C++ 첫 컴파일이면 timeoutSeconds를 늘리세요.'},engineOutput:run.errors.slice(-1500)};
   const line=run.out.split('\n').find(l=>l.startsWith('HB_PLAY\t'));
@@ -71,7 +72,7 @@ export async function renderFrame(source,{seconds,inputs,played,scene,camera,wid
   try{
     await fs.mkdir(path.join(work,'Profile'));await fs.writeFile(job,JSON.stringify({overlay:source.overlay,frames,hold,inputs:played||inputPackets(inputs,hold)}));
     const run=await bounded(player,['--hidden','--silent','--uncapped','--frames',String(frames),'--report',report,'--package',path.dirname(player),'--editor-project',source.file,'--editor-profile',path.join(work,'Profile'),'--editor-size',width+'x'+height,...(scene?['--editor-scene',scene]:[]),...(camera?['--editor-simulate',[...camera.position,...camera.target].join(',')]:[])],
-      {env:{HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/fps),HB_USER_DATA_DIR:path.join(work,'UserData')},seconds:timeoutSeconds,signal});
+      {env:{HB_PLAYTEST:job,HB_FIXED_DELTA:String(1/fps),HB_TRUST_DIR:(await import('./project-plugins.mjs')).trustDirectory(),HB_USER_DATA_DIR:path.join(work,'UserData')},seconds:timeoutSeconds,signal});
     const pixels=await fs.readFile(report+'.rgba').catch(()=>null);
     if(!pixels){const dir=path.join(work,'Profile','Sessions'),log=await fs.readdir(dir).then(async names=>(await Promise.all(names.filter(n=>n.endsWith('.log')).map(n=>fs.readFile(path.join(dir,n),'utf8')))).join('\n')).catch(()=>'');throw Error((run.timedOut?'화면을 '+timeoutSeconds+'초 안에 그리지 못했어요. ':'화면을 그리지 못했어요. ')+(log||run.errors).trim().slice(-2500));}
     const stats=JSON.parse(await fs.readFile(report,'utf8')),[w,h]=stats.canvas||[width,height],{encodePng}=await import('./png-encode.mjs');
@@ -95,13 +96,20 @@ export async function traceNodeErrors(){
   for(const name of ['execute','evaluate']){const original=BlueprintRuntime.prototype[name];BlueprintRuntime.prototype[name]=async function(node,f,...rest){if(!frozen)last=[this,node,f];try{return await original.call(this,node,f,...rest);}catch(error){mark(error,this,node,f);}};}
   const stop=BlueprintRuntime.prototype.stop;BlueprintRuntime.prototype.stop=function(...args){frozen=true;return stop.apply(this,args);};
   const start=BlueprintRuntime.prototype.start;BlueprintRuntime.prototype.start=function(...args){frozen=false;return start.apply(this,args);};
-  return {of:error=>error?.hbNode||(last?describe(...last):null)};
+  return {here:()=>last&&describe(...last),of:error=>error?.hbNode||(last?describe(...last):null)};
+}
+// The test blueprint runs on its own hidden object of the first scene, added to this run only.
+async function placeTestBlueprint(record,job){
+  const file=job.scene||=record.manifest.startupScene,text=job.overlay?.[file]??await fs.readFile((await record.project.read(file)).file,'utf8'),scene=JSON.parse(text.replace(/^\uFEFF/,'')),{createPlacedObject}=await import('../prototype/placement-catalog.js');
+  scene.objects.push({...createPlacedObject('empty',{position:[0,0,0]}),id:'hb-test',name:'Game Test',blueprintAsset:job.test.blueprint});job.overlay={...job.overlay,[file]:JSON.stringify(scene)};
 }
 const round=v=>typeof v==='number'?Math.round(v*1000)/1000:Array.isArray(v)?v.map(round):v;
 async function playChild(){
   let text='';for await(const chunk of process.stdin)text+=chunk;const job=JSON.parse(text),began=Date.now();
   console.log=(...values)=>console.error(...values);
   const trace=await traceNodeErrors(),{runProject}=await import('./run-project.mjs'),{readProjectManifest}=await import('./project-manifest.mjs'),{NativeWidgetLayer}=await import('./native-widget-layer.mjs'),{NativeInputQueue}=await import('./native-input-queue.mjs'),{projectBytes}=await import('./project-bytes.mjs');
+  const testing=job.test?{checks:0,finished:false,failures:[],check(){this.checks++;},fail(message){if(this.finished||this.failures.length>=50)return;this.failures.push({message,seconds:round(vm?.core.time||0),...trace.here()});},finish(message){if(!this.finished){this.finished=true;this.message=message||undefined;}}}:null;
+  if(testing)(await import('../prototype/features/testing-runtime.js')).testSession.current=testing;
   // The real UI layer without a window: clicks, gamepad focus and texts work as in the player. Laid out only when needed.
   const queue=new NativeInputQueue(),packets=new Map(),script=job.steps&&stepPlayer(job.steps,fps),played=[],sounds=[],stored=new Map(Object.entries(job.saved||{}).map(([key,value])=>[key,JSON.stringify(value)]));let layer,laidOut,ui;
   for(const {frame:at,...packet} of job.inputs)packets.set(at,[...packets.get(at)||[],packet]);
@@ -117,15 +125,15 @@ async function playChild(){
     await runProject(job.file,{scene:job.scene,frames:job.frames,captureState:false,beforeWorldStop:()=>{ui=uiState();},
       storage:{getItem:key=>stored.get(key)??null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key),keys:()=>[...stored.keys()]},
       presentation:async({project})=>{await layer?.dispose();layer=new NativeWidgetLayer({readBytes:name=>projectBytes(project,name)},async()=>({}));laidOut=undefined;return {services:{widgetView:layer.create,legacyWidget:layer.legacy,uiNavigation:layer.navigation,
-        visualEvents:{push:event=>{if(event.type==='audio'&&!/stop/i.test(event.operation)&&sounds.length<200)sounds.push({frame,name:event.asset});}}}};},openProject:async file=>{const record=await readProjectManifest(file);overlayProject(record.project,job.overlay);return record;},
+        visualEvents:{push:event=>{if(event.type==='audio'&&!/stop/i.test(event.operation)&&sounds.length<200)sounds.push({frame,name:event.asset});}}}};},openProject:async file=>{const record=await readProjectManifest(file);if(job.test?.blueprint)await placeTestBlueprint(record,job);overlayProject(record.project,job.overlay);return record;},
       onLog:message=>{logCount++;if(logs.length<200)logs.push({frame,message:String(message?.text??message).slice(0,2000)});},
-      beforeFrame:async(at,state)=>{if(vm!==state){vm=state;initial=new Map(vm.objects.map(o=>[o.id,JSON.stringify(o.position)]));}frame=at;if(Date.now()-began>job.deadlineMs){stopped='timeout';return {stop:true};}
+      beforeFrame:async(at,state)=>{if(vm!==state){vm=state;initial=new Map(vm.objects.map(o=>[o.id,JSON.stringify(o.position)]));}frame=at;if(testing?.finished)return {stop:true};if(Date.now()-began>job.deadlineMs){stopped='timeout';return {stop:true};}
         if(script?.done)return {stop:true};const now=[...packets.get(at)||[],...script?.frame(at,state)||[]];if(script)for(const packet of now)played.push({frame:at,...packet});if(now.length||layer?.navigation.menus.length)await layoutUI();if(now.length){for(const packet of now)queue.push({event:'input',packet});await queue.apply(state,layer);}},
       onFrame:(at,state)=>{time=state.core.time;frame=at+1;if(everyFrames&&frame%everyFrames===0&&samples.length<100)samples.push({seconds:round(frame/fps),...Object.fromEntries(pick().filter(o=>!o.missing).map(o=>[o.id,round(o.position)]))});}});
   }catch(error){failure=error;}
-  const node=failure&&trace.of(failure),quit=!failure&&!stopped&&frame<job.frames&&!script?.done;
+  const node=failure&&trace.of(failure),quit=!failure&&!stopped&&!testing?.finished&&frame<job.frames&&!script?.done;
   const result={ok:!failure&&!stopped&&(!script||script.report.length===job.steps.length&&script.report.every(r=>r.ok)),seconds:round(time),frames:frame,...(quit?{stoppedBy:'Quit Game node'}:{}),...(failure?{error:{message:String(failure.message).split('\n')[0],...(node||{})}}:stopped?{error:{message:'제한 시간에 닿아 '+frame+'프레임에서 멈췄어요. timeoutSeconds를 늘리거나 seconds를 줄이세요.'}}:{}),
-    ...(script?{steps:script.report,...(script.report.length<job.steps.length&&script.report.every(r=>r.ok)?{stepsLeft:job.steps.length-script.report.length+(failure||stopped?'':' (seconds ran out)')}:{}),played}:{}),logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(vm?{objects:pick().map(brief),objectCount:vm.objects.length}:{}),...(sounds.length?{sounds}:{}),...(ui?.length?{ui}:{}),...(stored.size?{saved:Object.fromEntries([...stored].map(([key,value])=>[key,JSON.parse(value)]))}:{}),...(samples.length?{samples}:{})};
+    ...(script?{steps:script.report,...(script.report.length<job.steps.length&&script.report.every(r=>r.ok)?{stepsLeft:job.steps.length-script.report.length+(failure||stopped?'':' (seconds ran out)')}:{}),played}:{}),...(testing?{test:{checks:testing.checks,finished:testing.finished,...(testing.message?{message:testing.message}:{}),failures:testing.failures}}:{}),logs,...(logCount>logs.length?{moreLogs:logCount-logs.length}:{}),...(vm?{objects:pick().map(brief),objectCount:vm.objects.length}:{}),...(sounds.length?{sounds}:{}),...(ui?.length?{ui}:{}),...(stored.size?{saved:Object.fromEntries([...stored].map(([key,value])=>[key,JSON.parse(value)]))}:{}),...(samples.length?{samples}:{})};
   await new Promise(done=>process.stdout.write('HB_PLAY\t'+JSON.stringify(result)+'\n',done));process.exit(0);
 }
 if(process.argv[2]==='--play-child'&&process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await playChild();

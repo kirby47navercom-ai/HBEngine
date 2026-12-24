@@ -56,10 +56,13 @@ Print state to check a game: print; its messages come back in hbengine_play logs
 - Play the game to its win and to its failure, then look at a picture of both (screenshot:true).
 - error.node, error.blueprint and error.object say which node failed for which object.
 - sampleEvery records positions during the run (jump arcs, patrols).
+- Keep behaviour checked: hbengine_create_asset {kind:"gametest"} makes a test asset. Set its blueprint (a test-only blueprint using assertTrue, assertEqual, assertNear, assertNearVector and then finishTest), scene, inputs (or add steps, same as in hbengine_play) and seconds with hbengine_patch, then hbengine_play {tests:"all"}. Asserts may also sit in game blueprints; packaging removes them.
 
 ## Other documents
 - hbengine_find kind "asset" lists asset kinds; hbengine_create_asset makes one, hbengine_open reads it, hbengine_patch changes any field with JSON pointers.
 - C++: files in Source are text documents; hbengine_patch {path,text} replaces the text.
+- Plugins: a folder Plugins/<Name>/ in the project with plugin.json and optional Content, Source, feature.js and runtime.js (see docs/FEATURES.md). hbengine_extensions lists them with their problems. Code runs only after the person approves it in the editor, and again after every code change; node keys and component types are "Name.key".
+- The same change in many documents: an editor script EditorScripts/<name>.mjs (export default async function(hb): hb.call, hb.read, hb.edit, hb.progress, hb.args), run with hbengine_extensions {action:"run",name}. It needs the same approval.
 - Two finished sample games are project templates: "하늘 등대" (3D) and "별 토끼" (2D). Their blueprints are good to read.
 - Less common editor commands (build profiles, sequencer, asset move or delete) run through hbengine_call. content.delete moves the asset to the Recycle Bin.
 - Opening or creating another project is done by the person, not through these tools.

@@ -61,6 +61,10 @@ import {resolveTakePresetTree,takePresetGroups,takePresetRevisionGuard} from '..
 import {applyTakePreset,takePresetFromSequence} from '../prototype/take-preset-assets.js';
 import {captureSaveSettings} from '../prototype/audio-capture-save.js';
 import {authoringMethods} from './mcp-authoring.mjs';
+import {testMethods} from './project-tests.mjs';
+import {scriptMethods} from './editor-scripts.mjs';
+import {readOnly} from './ai-bridge.mjs';
+import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
 const gameplayGraphs=new Set(['behaviortree','statemachine','animgraph']);
@@ -141,11 +145,11 @@ export function nativeEditorSession(bridge) {
   };
   // mergeKey: consecutive edits with the same key (one value drag) share a single undo step.
   // Undo history panel: every history entry keeps the name of the edit that left it (requestLabel of the running request).
-  let requestLabel='편집';
+  let requestLabel='편집',scriptRun=null; // scriptRun: every edit of one editor script run is one undo step per document
   function change(doc, next, mergeKey) {
     if (!validAsset(doc.kind, next)) throw Error('에셋 형식이나 값 범위를 확인하세요.');
     if (JSON.stringify(next) === JSON.stringify(doc.data)) return;
-    doc.historyLabels??=[];doc.futureLabels??=[];
+    doc.historyLabels??=[];doc.futureLabels??=[];if(scriptRun)mergeKey=scriptRun.key;
     if(!(mergeKey&&doc.mergeKey===mergeKey&&doc.history.length)){doc.history.push(doc.data);doc.historyLabels.push(requestLabel);}
     doc.mergeKey=mergeKey||null;
     if (doc.history.length > 80){doc.history.shift();doc.historyLabels.shift();}
@@ -223,6 +227,7 @@ export function nativeEditorSession(bridge) {
     layerNames=Array.from({length:32},(_,i)=>next.collisionLayers?.[i]||'');return {names:layerNames,matrix:next.collisionMatrix||Array(32).fill(4294967295)};
   }
   async function openProject(next) {
+    if(methods['script.status']().status==='running')throw Error('편집기 스크립트가 끝나거나 취소한 뒤 프로젝트를 바꾸세요.');
     if (tabs().some(doc => doc.dirty)) throw Error('변경한 문서를 먼저 저장하거나 닫으세요.');
     if(cppJob?.status==='running'||build&&buildJobs.get(record,build).status==='running')throw Error('빌드가 끝나면 프로젝트를 바꾸세요.');
     const candidate = await next();
@@ -235,7 +240,7 @@ export function nativeEditorSession(bridge) {
     contentScan?.controller.abort();contentScan=undefined;
     if(meshAtlas?.worker)await meshAtlas.worker.terminate();
     meshAtlas=undefined;
-    record = candidate;layerNames=null;
+    record = candidate;layerNames=null;await loadPlugins(record);
     documents = new AssetDocuments();
     buildJobs?.close();buildJobs=undefined;build=undefined;lastBuild=undefined;
     cppJob=undefined;
@@ -566,7 +571,7 @@ export function nativeEditorSession(bridge) {
     const size=jsonList(doc,parts)&&Array.isArray(data)?[{key:'length',label:'개수',type:'number',control:{kind:'text',value:String(data.length)}}]:[];
     return size.concat(Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
       const type = value === null ? 'null' : typeof value;
-      const definition=component&&componentDefinitions[component.type]?.properties[key];
+      const definition=component&&componentDefinitions[component.type]?.properties[key]||doc.kind==='gametest'&&!parts.length&&{scene:{label:'장면',type:'asset',assetKind:'scene'},blueprint:{label:'테스트 블루프린트',type:'asset',assetKind:'blueprint'},seconds:{label:'게임 시간 제한(초)'},passAtEnd:{label:'시간이 끝나면 통과'},timeoutSeconds:{label:'실제 시간 제한(초)'},inputs:{label:'입력'}}[key];
       const label = definition?.label || fieldLabels[key] || value?.name || key;
       const modelChoices=modelSettings?(key==='sourceUnit'?modelUnitChoices:key==='sourceUp'?modelUpChoices:null)
         :lodMode&&key==='mode'?[['distance','거리'],['screen','화면 높이']]:null;
@@ -2315,6 +2320,7 @@ export function nativeEditorSession(bridge) {
     if(metadata){next.native=doc.data.native;nativeMetadata.set(next,metadata);}change(doc,next);return result;
   };
   Object.assign(methods,authoringMethods({project,record:()=>{project();return record;},documents:()=>documents.items,load:loadDocument,change,response,editGraph,placeAsset:placeSceneAsset,source:assetDocumentSource,text:file=>projectText(project(),file)}));
+  Object.assign(methods,testMethods({project,source:methods['ai.playSource']}),pluginMethods({record:()=>{project();return record;}}));
   async function restore(from,to,file,expected) {
     const doc = targetDocument(file);
     if(file!==undefined||expected!==undefined)await check(doc,expected);
@@ -2328,11 +2334,15 @@ export function nativeEditorSession(bridge) {
     return response(doc);
   }
   const actionLabels={add:'오브젝트 추가',placeAsset:'에셋 배치',delete:'삭제',translate:'이동',rotate:'회전',scale:'크기',rename:'이름 바꾸기',duplicate:'복제',paste:'붙여넣기',component:'컴포넌트 추가',removeComponent:'컴포넌트 제거',resetTransform:'트랜스폼 초기화',groupParent:'빈 부모로 묶기',pasteTransform:'트랜스폼 붙여넣기',moveComponent:'컴포넌트 순서',resetComponent:'컴포넌트 초기화',particlePreset:'파티클 프리셋',pasteComponentValues:'컴포넌트 값 붙여넣기',pasteComponent:'컴포넌트 붙여넣기',reparent:'부모 변경',lock:'잠금',visible:'보이기',setWorldTransform:'조종 위치 적용',prefabApply:'프리팹 적용',prefabRevert:'프리팹 되돌리기',prefabRefresh:'프리팹 새로 고침',prefabUnpack:'프리팹 풀기'};
-  return async (method,params={}) => {
+  const dispatch=async (method,params={}) => {
     if (!Object.hasOwn(methods,method)) throw Error('지원하지 않는 편집기 명령이에요.');
-    requestLabel=method==='scene.edit'?actionLabels[params.action]||params.action:method==='asset.fieldEdit'?'속성: '+params.key:method==='scene.runtimeSet'?'실행 설정: '+params.key:method==='scene.bakeLightmaps'?'라이트맵 베이크':method==='navmesh.bake'?'내비 메시 굽기':method==='lod.generate'?'LOD 자동 생성':method==='ai.graphWrite'||method==='ai.sceneWrite'?'AI 편집':method;
+    requestLabel=scriptRun?scriptRun.label:method==='scene.edit'?actionLabels[params.action]||params.action:method==='asset.fieldEdit'?'속성: '+params.key:method==='scene.runtimeSet'?'실행 설정: '+params.key:method==='scene.bakeLightmaps'?'라이트맵 베이크':method==='navmesh.bake'?'내비 메시 굽기':method==='lod.generate'?'LOD 자동 생성':method==='ai.graphWrite'||method==='ai.sceneWrite'?'AI 편집':method;
     return methods[method](params);
   };
+  // Script commands take turns with the editor's own requests; whoever queues those replaces enqueue(task,method).
+  let turns=Promise.resolve();dispatch.enqueue=task=>{const run=turns.then(task);turns=run.catch(()=>{});return run;};
+  Object.assign(methods,scriptMethods({record:()=>{project();return record;},documents:()=>documents.items,dispatch,asScript:(run,method,command)=>dispatch.enqueue(async()=>{scriptRun=run;try{return await command();}finally{scriptRun=null;}},method)}));
+  return dispatch;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -2348,6 +2358,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let queue=Promise.resolve(),externalRevision=0;
   // AI bridge (external AI apps through tools/hb-mcp.mjs): same queue as the editor; HB_AI_BRIDGE=0 turns it off.
   const queued=(method,params)=>{const run=queue.then(()=>dispatch(method,params));queue=run.catch(()=>{});return run;};
+  dispatch.enqueue=(task,method)=>{const run=queue.then(task).finally(()=>{if(!readOnly.test(method))externalRevision++;});queue=run.catch(()=>{});return run;};
   let bridge=null;
   if(process.env.HB_AI_BRIDGE!=='0'&&process.env.HB_USER_DATA_DIR){try{bridge=await (await import('./ai-bridge.mjs')).startAiBridge({dispatch:queued,file:path.join(process.env.HB_USER_DATA_DIR,'ai-bridge.json'),onChange:()=>{externalRevision++;}});}catch{}}
   const closeBridge=()=>{if(bridge){const b=bridge;bridge=null;void b.close();}};process.once('exit',()=>{if(bridge)try{rmSync(bridge.file,{force:true});}catch{}});

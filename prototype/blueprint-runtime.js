@@ -12,7 +12,7 @@ import {derivesFrom} from './class-types.js';
 import {isStructNode,evaluateStruct} from './struct-operations.js';
 import {inputReference} from './blueprint-references.js';
 import {switchMatch} from './flow-pins.js';
-import {catalog,basePins,effectivePins,structFieldPins,fieldsFor,defaultInputValue,defaultsFor,validBlueprint,graphContext,allGraphContexts as allParentContexts,sampleTimeline,timelineLength,legacyTemplateConstruction} from './blueprint-model.js';
+import {catalog,basePins,effectivePins,structFieldPins,fieldsFor,defaultInputValue,defaultsFor,validBlueprint,graphContext,allGraphContexts as allParentContexts,sampleTimeline,timelineLength,legacyTemplateConstruction,missingPluginNode} from './blueprint-model.js';
 import {createCorePreview,evaluateCore,blueprintPure as pure} from './core-preview.js';
 import {nativeMember,nativeTargetPin} from './native-model.js';
 import {nativeTickPlan,nativeTickBlock,nativeChainPlan,nativeChainBlock,nativeEventBlock} from './native-tick-batch.js';
@@ -21,11 +21,13 @@ import {NativeProtocol} from './native-protocol.js';
 import {installBlueprintInstances,blueprintInstanceDefaults} from './blueprint-overrides.js';
 import {sceneContacts,sceneWorldPosition} from './scene-runtime.js';
 import {applyHealthDamage,healthOf} from './health-component.js';
+import {featureNodes,watchPluginFeatures,missingPluginMessage} from './features/index.js';
 const copy=v=>structuredClone(v);
 const events=new Set(catalog.filter(s=>s.kind==='event').map(s=>s.key));
 const nativeProtocol=new NativeProtocol();
 const adapters=new Set(['spawn','destroy','visibility','attach','getComponent','addComponent','componentEnabled','trace','lineTrace','impulse','collisionEnabled','sound','playSoundAt','stopSound','playAnimation','stopAnimation','setMaterial','materialTexture','materialFloat','materialVector','materialColor','lightIntensity','openScene','reloadScene','getCurrentScene','getViewportSize','getPlatformName','isGamePaused','now','formatText','getMasterVolume','setMasterVolume','setFieldOfView','projectWorldToScreen','arrayShuffle','textRenderSetText','wasRecentlyRendered','getSupportedResolutions','getActionKeys','setMouseCursorImage','startCameraFade','stopCameraFade','showSubtitle','clearSubtitle','drawDebugString','setStatsVisible','setUiTextScale','setColorblindMode','resetPlayerSettings','statAdd','statSet','statGet','achievementUnlock','achievementUnlocked','achievementList','achievementReset','preloadAssets','preloadProgress','playSoundRandom','getHealth','isDead','setHealth','heal','setCheckpoint','respawnActor','getDisplayName','getActorBounds','getDistanceTo','getOverlappingActors','isOverlappingActor','createWidget','addViewport','setText','saveGame','loadGame','doesSaveGameExist','getSaveSlotNames','deleteSaveGame','door','getGameMode','getGameState','getPlayerController','getPlayerState','getPlayerPawn','possess','unPossess','addMovementInput','jump','getVelocity','setVelocity','addForce','getWorldPosition','setWorldPosition','getLocalPosition','setLocalPosition']);
 export const runtimeKeys=new Set([...events,...Object.keys(pure),...adapters,...catalog.filter(s=>s.cppName||s.feature).map(s=>s.key),'timeline','branch','sequence','delay','forLoop','forEach','doOnce','doN','multiGate','whileLoop','forLoopBreak','forEachBreak','retriggerDelay','switchInt','switchString','switchName','makeStruct','breakStruct','setMembers','selectValue','flipFlop','gate','print','quitGame','setFullscreen','setResolution','setVSync','setMouseCursorVisible','setLifeSpan','launchURL','copyToClipboard','takeScreenshot','drawDebugArrow','setViewTarget','applyDamage','applyRadialDamage','delayNextTick','setInputMode','arrayInsert','arrayClear','setMaxFps','gamepadRumble','drawDebugLine','drawDebugSphere','drawDebugBox','arrayGet','arraySet','arrayAdd','arrayRemove','self','members','isValid','cast','customFunction','callParent','parentEntry']);
+watchPluginFeatures((added,removed)=>{for(const n of featureNodes(removed)){events.delete(n.key);runtimeKeys.delete(n.key);}for(const n of featureNodes(added)){if(n.kind==='event')events.add(n.key);runtimeKeys.add(n.key);}});
 export class BlueprintRuntime {
   constructor(objects,bindings,hooks={}){
     this.objects=objects;if(bindings.length)primeRuntimeObjectLookup(this,bindings.map(row=>row.self));this.hooks=hooks;this.nativeMetadataSnapshots=new WeakMap();this.inputState=hooks.inputState||new RuntimeInput();this.inputQueue=Promise.resolve();this.inputEpoch=0;this.core=createCorePreview(hooks.now);this.values=this.core.values;this.referenceWarnings=new Set();this.bindings=bindings.map(row=>{if(row.retained&&hooks.game?.binding)return hooks.game.binding;const binding=this.makeBinding(row);if(this.object(row.self)?.frameworkRole==='gameInstance')hooks.game?.bind(binding);return binding;});for(const b of this.bindings)for(const [key,value] of this.inputState.keys)b.input.set(key,value);
@@ -285,7 +287,7 @@ export class BlueprintRuntime {
     else if(k==='self')output={return:b.self};else if(k==='isValid')output={return:!!this.object(a.target,b)};
     else if(k==='members'){const o=this.object(a.target,b);if(!o)throw Error('오브젝트가 없어요.');output={position:o.position,rotation:o.rotation,scale:o.scale,name:o.name,visible:o.visible};}
     else if(adapters.has(k)||catalog.find(s=>s.key===k)?.service){if(!this.hooks.operation)throw Error('엔진 서비스가 없어요: '+k);output=await this.hooks.operation(k,a,b,this)||{};}
-    else throw Error('실행 구현이 없는 노드: '+k);
+    else throw Error(missingPluginNode(n)?missingPluginMessage(k):'실행 구현이 없는 노드: '+k);
     f.outputs.set(n.id,output);this.values.set(n.id,copy(output));return output;
   }
   async nativeChain(n,f){

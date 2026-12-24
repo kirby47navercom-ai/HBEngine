@@ -1,6 +1,6 @@
 // 2D sample "별 토끼": a side-scrolling platformer. Collect stars, jump on slimes, reach the flag, beat the best score.
 // Like sky-lighthouse.js this is the list of MCP tool calls (hbengine_<name>) that builds the game from the empty 2D project.
-import {audio,bp,button,label,panel,ui} from './shared.js';
+import {audio,bp,button,label,panel,ui,A,near,wait,walk,winTest} from './shared.js';
 const scene='Assets/Scenes/Garden.hbscene.json',art=name=>'Assets/Textures/'+name+'.svg';
 
 // ---- drawings (original, tiles are 128 units = 1 metre, stored at twice that) ----
@@ -52,6 +52,8 @@ const objects=[
   // The backdrop hangs on the player, whom the camera follows.
   {id:'Sky',kind:'sprite',parent:'Player',position:[1.5,2,-40],solid:false,components:sprite('Sky',26,20,-100)}];
 
+const run=x=>walk([x,0,0]),hop=x=>walk([x,0,0],{keys:['Space']}),stomp=id=>[wait(.9),near(id,'Player',2.9),walk(id,{keys:['Space'],gone:true,timeout:4}),wait(.7)];
+export const rabbitWin=[{press:A},run(1),hop(3),run(4.4),...stomp('Slime_A'),run(9.5),hop(13.8),hop(16),wait(.8),hop(19.5),...stomp('Slime_B'),run(24.6),hop(29),wait(.3),hop(31.8),wait(.8),run(30),...stomp('Slime_C'),run(37.6),near('Lift',[39.6,-.25,0],.4),walk('Lift'),near('Lift',[43.4,-.25,0],.3),run(45.4),...stomp('Slime_D'),wait(.4),run(49.8),hop(52.2),...stomp('Slime_E'),run(59.4),wait(1.5)];
 export const starRabbit=[
   ...Object.entries(pictures).map(([name,text])=>['patch',{path:art(name),create:true,text}]),
   ['sound_write',{path:audio('Star'),sound:{notes:'B5 E6:2',beat:.07,volume:.35,wave:'square'}}],
@@ -162,4 +164,5 @@ export const starRabbit=[
       'space -> ifGround','padA -> ifGround','ground.return -> ifGround.condition','ifGround.true -> hop.exec']}],
 
   ['scene_write',{path:scene,remove:['Ground','Player','Camera','Platform 1','Platform 2','Platform 3'],add:objects}],
+  ...winTest('StarRabbitBest',150,rabbitWin),
 ];
