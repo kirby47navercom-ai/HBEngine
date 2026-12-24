@@ -9,6 +9,7 @@ import {autoControlRig} from '../prototype/control-rig-auto.js';
 import {rigGraphInputs} from '../prototype/control-rig-editing.js';
 import {rememberAnimationBindPose} from '../prototype/animation-skeleton.js';
 import {assetSuffix} from '../prototype/asset-documents.js';
+import {createPlacedObject} from '../prototype/placement-catalog.js';
 import {defaultEnvironment,defaultSurface} from '../prototype/model.js';
 
 const deg=THREE.MathUtils.radToDeg,rad=THREE.MathUtils.degToRad,near=(a,b)=>Math.abs(a-b)<1e-4,clean=v=>Math.round(v*1e4)/1e4+0;
@@ -17,6 +18,7 @@ const matrixOf=g=>new THREE.Matrix4().compose(g.p,g.q,g.s),objectMatrix=o=>new T
 const axes={position:[[2,1],[0,-1],[1,1]],rotation:[[2,1],[0,-1],[1,-1]],scale:[[2,1],[0,1],[1,1]]};
 const transformActions=new Set(['translate','rotate','scale','setWorldTransform','pasteTransform','snapToGrid']);
 
+const sun={...createPlacedObject('directionalLight',{id:' sun'}),position:[0,5,0],rotation:[-45,25,0],locked:true};
 export function rigEditor({project,rigs,load,change,readAsset,makeFile}){
   const states=new WeakMap(),scenes=new WeakMap(),links=new WeakMap();
   const state=doc=>{let s=states.get(doc);if(!s)states.set(doc,s={mode:'rig',time:0,setup:false,playing:0,onion:false,path:true});return s;};
@@ -39,12 +41,14 @@ export function rigEditor({project,rigs,load,change,readAsset,makeFile}){
     if(tracks&&!s.playing&&!dragging){const playback=new RigPlayback(sequence),c=rig.controlIndex.has(selected)&&rig.control(selected);
       if(s.path&&c?.pose){const n=Math.min(96,Math.max(8,Math.round(sequence.length*sequence.fps))),points=[];for(let i=0;i<=n;i++){playback.apply(rig,sequence.length*i/n);points.push(rig.readGlobal(selected).position);}for(let i=1;i<points.length;i++)lines.push({color:'#ffd84d',a:points[i-1],b:points[i]});}
       if(s.onion)for(const [shift,color] of [[-2,'#5f8fd6'],[-1,'#7fb2ff'],[1,'#ffb27f'],[2,'#d68a5f']]){const time=s.time+shift*3/sequence.fps;if(time<0||time>sequence.length)continue;poseRigAt(rig,playback,time);rig.bones.forEach((b,i)=>{if(b.parent>=0)lines.push({color,a:rig.global(b.parent).p.toArray(),b:rig.global(i).p.toArray()});});}}
-    const out={objects:[{id:' model',name:'Model',kind:'empty',position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],visible:true,locked:true,components:[{id:'mesh',type:'MeshRenderer',properties:{mesh:doc.data.model}}]},...objects],surface:defaultSurface,environment:defaultEnvironment,rig:{data:doc.data,values,lines,setup:s.setup,animating:!!running}};
+    const out={objects:[{id:' model',name:'Model',kind:'empty',position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],visible:true,locked:true,components:[{id:'mesh',type:'MeshRenderer',properties:{mesh:doc.data.model}}]},sun,...objects],surface:defaultSurface,environment:defaultEnvironment,rig:{data:doc.data,values,lines,setup:s.setup,animating:!!running}};
     scenes.set(doc,{data:doc.data,key,sequence:sequenceNow,scene:out});return out;
   }
   // Writes control values: into the pose of the current time, or straight into the keys when automatic keys are on.
   async function commit(doc,names,write,mergeKey,{key=false}={}){
     const s=state(doc);s.playing=0;const {rig,sequence}=await posed(doc);write(rig);const next=structuredClone(doc.data),editor=next.editor??={},rows=rig.values(),values={};
+    // A key on an IK goal or an FK control also keys the switch that makes it count.
+    if(key||editor.autoKey&&editor.sequence)names=[...new Set([...names,...names.map(n=>rig.control(n).spec.visible?.replace(/^!/,'')).filter(Boolean)])];
     for(const n of names){const now=rig.read(n),c=rig.control(n);values[n]=c.pose?{...(rows[n]||{}),...(!rows[n]?.position?{position:now.position}:{}),...(!rows[n]?.rotation?{rotation:now.rotation}:{}),...(rows[n]?.scale||sequence?.tracks.some(t=>t.control===n&&t.property==='scale')?{scale:now.scale}:{})}:now;}
     if(key||editor.autoKey&&editor.sequence){await writeKeys(doc,next,rig,values);return;}
     const pose=editor.pose&&near(editor.pose.time,s.time)?editor.pose:{time:s.time,values:{}};Object.assign(pose.values,values);editor.pose=pose;change(doc,next,mergeKey);
