@@ -1,5 +1,9 @@
 // Feature registry (runtime). See ./index.js. host: {hooks,operation,target,sceneWorldPosition,setSceneWorldPosition,trace}.
+import {runtime as spline} from './spline-runtime.js';
+import {runtime as characterMovement} from './character-movement-runtime.js';
 export const runtimes=[
+  spline,
+  characterMovement,
 ];
 export function createFeatureRuntime(host,list=runtimes){
   const services=new Map(),live=[];

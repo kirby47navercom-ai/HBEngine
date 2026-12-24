@@ -20,7 +20,7 @@ import {buildVehicleWheels,updateVehicleWheels} from './vehicle-rendering.js';
 import {TileChunkIndex,tileChunkGeometry} from './tilemap-chunks.js';
 import {RibbonTrail} from './ribbon-trail.js';
 import {updateWorldVisual} from './world-visual-update.js';
-import {worldAssetKind,loadWorldVisual,updateWorldLODs,prepareWorldColliders} from './world-rendering.js';
+import {worldAssetKind,loadWorldVisual,updateWorldLODs,prepareWorldColliders,instanceAlongSpline} from './world-rendering.js';
 import {loadPathEnvironment} from './path-environment.js';
 import {lookupSize} from './post-processing.js';
 import {BloomRendering} from './bloom-rendering.js';
@@ -274,6 +274,7 @@ export function sceneRendering({read,fileUrl,loadModel,current,all=()=>[],editor
     group.userData.reflectionProbes=[];group.userData.reflectionProxyVolumes=[];group.userData.spriteActor=object;textureStreaming.track(group,object);const components=objectComponents(object),meshComponent=components.find(c=>c.type==='MeshRenderer'),renderer=meshComponent?{...componentDefaults('MeshRenderer'),...meshComponent.properties}:null;
     group.userData.componentSignature=visualComponentSignature(object);group.userData.lightComponents=new Map();group.userData.primaryLight=null;group.userData.light2dComponent=null;const meshPath=renderer?.mesh||object.asset;
     if(meshPath){const loaded=worldAssetKind(meshPath)?{object:await loadWorldVisual(meshPath,read),animations:[]}:await loadModel(meshPath);if(group.userData.disposed){const temporary=new THREE.Group();adopt(temporary,loaded.object);dispose(temporary);return;}adopt(group,loaded.object);group.userData.animations=loaded.animations;}
+    for(const mesh of instanceAlongSpline(object,group))own(group,mesh);
     const skin=components.find(c=>c.type==='SpriteSkin'&&c.properties?.enabled!==false)?.properties,rig=skin?.rig?await read(skin.rig):null;
     if(rig&&!components.some(c=>c.type==='SpriteRenderer'&&c.properties?.enabled!==false))throw Error('Sprite Skin에는 활성 Sprite Renderer가 필요해요.');
     for(const component of components){const p={...componentDefaults(component.type),...component.properties};if(p.enabled===false)continue;

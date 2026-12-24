@@ -11,6 +11,8 @@ import {raycastTerrainGrid} from '../prototype/terrain-grid-raycast.js';
 import {editSceneTransform} from '../prototype/scene-editor.js';
 import {defaultSurface} from '../prototype/model.js';
 import {loadModel} from '../prototype/engine-services.js';
+import {splineCurve} from '../prototype/spline-curve.js';
+import {enabledComponent} from '../prototype/scene-components.js';
 import {loadHeadlessModel,disposeHeadlessModel} from './headless-model.mjs';
 import {installNativeAssets} from './native-game-platform.mjs';
 import {projectBytes,projectText} from './project-bytes.mjs';
@@ -64,6 +66,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   let selection='', gizmo, handles, models=new Set(), groups=new Map(), owners=new Map();
   let editorHiddenApplied=new Set(),solidGizmo=null,collisionView=null,particleClock=0,particleRestartSeen=0;const streamingRings=new Map();
   const ringMaterials=[new THREE.LineBasicMaterial({color:0x7bdc8a,depthTest:false,transparent:true,opacity:.9}),new THREE.LineBasicMaterial({color:0xf0a35a,depthTest:false,transparent:true,opacity:.9})];
+  let splineLine=null,splineKey='';
   const unitRing=new THREE.BufferGeometry().setFromPoints(Array.from({length:64},(_,i)=>new THREE.Vector3(Math.cos(i/64*Math.PI*2),0,Math.sin(i/64*Math.PI*2))));
   let previewTransform,worldOutline,outlineKey;
   // The last gizmo drag draft stays on screen across redraws until the drag commits or cancels (no snap-back frames).
@@ -104,7 +107,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   const releaseVisual=()=>{
     if (!world) return;
     if(worldOutline){worldOutline.geometry.dispose();worldOutline.material.dispose();worldOutline=null;}
-    outlineKey=null;
+    outlineKey=null;if(splineLine){splineLine.geometry.dispose();splineLine.material.dispose();splineLine=null;}
     gizmo?.geometry.dispose();gizmo?.material.dispose();gizmo=null;
     handles?.geometry.dispose();handles?.material.dispose();handles=null;
     disposeSceneEnvironment(world);
@@ -521,6 +524,13 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     if(showStreaming&&!gameView)for(const object of data.objects){const root=groups.get(object.id);if(!root||object.visible===false)continue;for(const c of object.components||[]){if(c.type!=='LevelStreaming'||c.properties?.enabled===false)continue;const center=root.getWorldPosition(new THREE.Vector3());
       for(const [k,radius] of [[0,c.properties.loadRadius??50],[1,c.properties.unloadRadius??65]]){const key=c.id+':'+k;let ring=streamingRings.get(key);if(!ring){ring=new THREE.LineLoop(unitRing,ringMaterials[k]);ring.userData.editorHelper=true;ring.renderOrder=999;ring.frustumCulled=false;streamingRings.set(key,ring);}if(ring.parent!==world)world.add(ring);ring.position.copy(center);ring.scale.setScalar(Math.max(.01,radius));ring.updateMatrixWorld(true);ring.visible=true;ringsUsed.add(key);}}}
     for(const [key,ring] of streamingRings)if(!ringsUsed.has(key)){ring.removeFromParent();streamingRings.delete(key);}
+    // Spline of the selected object: the curve and a cross on every point, in the object's own space.
+    {const spline=group&&!gameView?enabledComponent(data.objects.find(o=>o.id===selection)||{},'Spline'):null,key=spline?JSON.stringify([selection,spline.points,spline.mode,spline.closed]):'';
+      if(splineLine&&(!spline||key!==splineKey)){splineLine.removeFromParent();splineLine.geometry.dispose();splineLine.material.dispose();splineLine=null;}
+      if(spline&&!splineLine){const v=splineCurve(spline.points,spline).vertices,lines=[];for(let i=1;i<v.length;i++)lines.push(new THREE.Vector3(...v[i-1]),new THREE.Vector3(...v[i]));
+        for(const p of spline.points)for(let a=0;a<3;a++)for(const s of [-.12,.12])lines.push(new THREE.Vector3(...p).setComponent(a,p[a]+s));
+        splineLine=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),new THREE.LineBasicMaterial({color:0xffd84d,depthTest:false,depthWrite:false,toneMapped:false,transparent:true}));splineLine.userData.editorHelper=true;splineLine.renderOrder=1001;splineLine.frustumCulled=false;splineLine.matrixAutoUpdate=false;}
+      splineKey=key;if(splineLine){if(splineLine.parent!==world)world.add(splineLine);group.updateWorldMatrix(true,false);splineLine.matrix.copy(group.matrixWorld);splineLine.updateMatrixWorld(true);}}
     if(group)gizmo.box.setFromObject(group);
     gizmo.visible=false; // the orange outline marks the selection now
     {const ids=Array.isArray(extra.selectedIds)?extra.selectedIds.filter(id=>typeof id==='string'):selection?[selection]:[];syncOutlines(gameView?[]:ids,gameView?'':hoveredId);}
@@ -648,7 +658,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     }finally{for(const n of hiddenForFrame)n.visible=true;if(pane)delete active.userData.gameViews;}
     const {backend,shaderPreparation,calls,cameraViews,upscales,ldrAntiAliasingPasses}=renderer.hbDiagnostics();
     const ms=(a,b)=>Math.round((timing[b]-timing[a])*100)/100;
-    return {animating,editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:sceneStats()}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
+    return {animating,editorHidden:[...editorHiddenApplied].filter(id=>groups.has(id)).length,particles:[...groups.values()].reduce((n,g)=>n+[...(g.userData.particleStates?.values?.()||[]),g.userData.particleState].filter(Boolean).reduce((m,s)=>m+(s.simulation?.particles?.length||0)+(s.simulation?.birthUploads||0),0),0),streamingRings:streamingRings.size,splineLine:splineLine?.geometry.attributes.position.count||0,collisionShapes:collisionView?.group.visible?collisionView.group.children.filter(c=>c.visible).length:0,target:target.toArray(),gpuMs:renderer.hbDiagnostics().gpuTimeMs??null,resolution:{...renderer.hbResolution,upscales,ldrAntiAliasingPasses},timing:{drawCalls:Number(calls)||0,prepareMs:ms("scene","prepared"),bloomMs:ms("prepared","submit"),openMs:ms("start","open"),sceneMs:ms("open","scene"),submitMs:ms("scene","submit"),finishMs:ms("submit","finish")},backend,shaderPreparation,calls,...(extra.stats?{stats:sceneStats()}:{}),hovered:hoveredId,outlines:[...outlines.values()].filter(line=>line.parent).length,...(measure?{measure}:{}),cameraViews,selection,cameraPosition:active.position.toArray(),fov:active.isPerspectiveCamera?active.fov:null,projection:active.isOrthographicCamera?'orthographic':'perspective',segments,...(worldBrush?{worldBrush}:{}),...(worldSelection?{worldSelection}:{}),...(placement?{placement}:{}),...(translation?{translation}:{}),...(sceneTransform?{sceneTransform}:{}),...(preview?{preview}:{}),...(drops?{drops}:{}),...(boxSelection?{boxSelection}:{}),...(pilotPose?{pilotPose}:{}),...(bookmarkResult?{bookmark:bookmarkResult}:{}),warnings:content.warnings.slice(0,8)};
   }
   // Lightmap bake input: one row per drawn object, world matrices current.
   const bakeRows=objects=>objects.flatMap(object=>{const root=groups.get(object.id);if(!root)return[];root.updateMatrixWorld(true);const renderer=(object.components||[]).find(c=>c.type==='MeshRenderer');return[{object,root,contribute:!!renderer&&renderer.properties?.enabled!==false&&renderer.properties?.contributeGI!==false}];});

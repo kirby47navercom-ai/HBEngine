@@ -542,6 +542,8 @@ export function nativeEditorSession(bridge) {
     }else throw Error('이 그래프에서 사용할 수 있는 편집 명령을 선택하세요.');
     change(doc,next);
   }
+  // The list of a component's JSON property (Spline points, collider paths): the details form shows its size as a field.
+  const jsonList=(doc,parts)=>{if(doc.kind!=='scene'||parts.length!==6||parts[0]!=='objects'||parts[2]!=='components'||parts[4]!=='properties')return false;return componentDefinitions[doc.data.objects[parts[1]]?.components?.[parts[3]]?.type]?.properties[parts[5]]?.type==='json';};
   function fieldsFor(doc, parts) {
       if (doc.kind === 'text' || graphKind(doc)&&!gameplayGraphs.has(doc.kind)) throw Error('속성 편집 문서를 선택하세요.');
     let data = doc.data;
@@ -558,7 +560,8 @@ export function nativeEditorSession(bridge) {
     // Properties added to a component type after the scene was saved are listed with their defaults.
     if(defaults)data={...defaults,...data};
     const layerChoices=component&&layerNames&&(componentDefinitions[component.type]?.properties?.layer||componentDefinitions[component.type]?.properties?.renderLayer)?Array.from({length:32},(_,i)=>[String(i),i+': '+(layerNames[i]||'레이어 '+i)]):null;
-    return Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
+    const size=jsonList(doc,parts)&&Array.isArray(data)?[{key:'length',label:'개수',type:'number',control:{kind:'text',value:String(data.length)}}]:[];
+    return size.concat(Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
       const type = value === null ? 'null' : typeof value;
       const definition=component&&componentDefinitions[component.type]?.properties[key];
       const label = definition?.label || fieldLabels[key] || value?.name || key;
@@ -571,7 +574,7 @@ export function nativeEditorSession(bridge) {
         : type === 'boolean' ? {kind:'checkbox',checked:value}
         : {kind:'text',value:String(value),disabled:key==='version' || type==='null'};
       return {key, label, type, control, ...(definition?.type==='color'?{color:true}:{}),...(definition?.type==='asset'?{asset:definition.assetKind||''}:{}),...(defaults&&Object.hasOwn(defaults,key)&&JSON.stringify(value)!==JSON.stringify(defaults[key])?{changed:true}:{})};
-    });
+    }));
   }
   const scene=()=>{
     const doc=current();
@@ -2008,6 +2011,10 @@ export function nativeEditorSession(bridge) {
       if (!field || field.control.disabled || field.type==='object') throw Error('편집 가능한 속성을 선택하세요.');
       if (field.type==='number' && typeof value==='string' && value.trim()) value=Number(value);
       if (typeof value!==field.type || typeof value==='number' && !Number.isFinite(value)) throw Error('속성 값의 형식을 확인하세요.');
+      // List size: new items continue the last step of a list of vectors, other items repeat the last one.
+      if(key==='length'&&jsonList(doc,parts)){let list=doc.data;for(const part of parts)list=list[part];if(!Number.isInteger(value)||value<0||value>4096||!list.length&&value)throw Error('개수는 0~4096 사이 정수로 입력하세요.');
+        const next=structuredClone(list.slice(0,value));while(next.length<value){const a=next.at(-1),b=next.at(-2),step=[a,b].every(v=>Array.isArray(v)&&v.length&&v.every(Number.isFinite))&&a.length===b.length;next.push(step?a.map((v,i)=>v+(v-b[i])):structuredClone(a));}
+        const pointer='/'+parts.map(pointerPart).join('/');change(doc,patchAsset(doc.kind,doc.data,[{op:'replace',path:pointer,value:next}]),'edit:'+pointer+':'+Date.now()+Math.random());return response(doc);}
       if(doc.kind==='lod'&&!parts.length&&key==='mode'&&value!==doc.data.mode){
         const next=structuredClone(doc.data);next.mode=value;
         next.levels.forEach((level,index)=>level.threshold=value==='distance'?.001+index*20:1/(index+1));

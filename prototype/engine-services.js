@@ -625,7 +625,7 @@ export function engineOperations(hooks){
     const extended=await systems.operation(key,a,b,vm);if(extended!==undefined)return extended;
     throw Error('실행 서비스가 없어요: '+key);
   };
-  const featureRuntime=createFeatureRuntime({hooks,operation,target,sceneWorldPosition,setSceneWorldPosition,trace:async(vm,start,end,ignore=[])=>(await operation('lineTrace',{start,end,ignore},{self:null},vm))?.hit});
+  const featureRuntime=createFeatureRuntime({hooks,operation,physics:ensurePhysics,target,sceneWorldPosition,setSceneWorldPosition,trace:async(vm,start,end,ignore=[])=>(await operation('lineTrace',{start,end,ignore},{self:null},vm))?.hit});
   return {
     lodState:()=>({animationBudget:{owner:animationBudgetOwner?.id||null,...animationBudget.snapshot()},collisionCache:collisionLODs.stats(),actors:(currentVM?.objects||[]).flatMap(o=>{const state=lodStates.get(o);return state?[{actor:o.id,...state}]:[];})}),
     valuesState:(id,{offset=0,limit=64}={})=>{const object=currentVM?.object(id);if(!object||!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>256)throw Error('변수 대상과 페이지를 확인하세요.');const rows=recordableRuntimeValues(object,currentVM.bindings);return {actor:id,total:rows.length,offset,values:structuredClone(rows.slice(offset,offset+limit)),nextOffset:offset+limit<rows.length?offset+limit:null};},
