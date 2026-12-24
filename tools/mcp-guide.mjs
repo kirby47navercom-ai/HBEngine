@@ -13,6 +13,7 @@ export const guide=`# Building a game in HBEngine through MCP
 5. hbengine_widget_write for screens, hbengine_sound_write for sounds, hbengine_effect for particle effects (fire, smoke, explosions, weather), hbengine_physics for ragdolls, breakable objects and soft bodies, hbengine_rig to rig a skinned model and author its animations from poses, hbengine_patch {path, create:true, text} for drawings (.svg in Assets/Textures) and other text files.
 6. hbengine_play: play it with steps or scripted keys, read logs, error.node, screens, sounds and the final state of watched objects. Fix, repeat.
 7. hbengine_screenshot, hbengine_validate, hbengine_save.
+8. hbengine_build: action check, then build, makes the finished game (Windows, web, Android, iOS, Linux, macOS, Linux server).
 
 ## World
 - Metres, seconds, degrees. Right-handed axes, Y up. An actor's forward is +Z, so rotation [0,90,0] faces +X. Cameras look along their own -Z.

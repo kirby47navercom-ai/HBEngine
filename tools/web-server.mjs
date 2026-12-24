@@ -6,12 +6,13 @@ import {createReadStream} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.wav':'audio/wav','.mp3':'audio/mpeg','.ogg':'audio/ogg','.mp4':'video/mp4','.webm':'video/webm','.woff2':'font/woff2','.ttf':'font/ttf'};
-export async function startWebServer(directory,{port=0,prefix='/'}={}){
+export async function startWebServer(directory,{port=0,prefix='/',handle}={}){
   const root=await fs.realpath(directory);if(!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(prefix))throw Error('웹 미리보기 경로 오류');
   const server=http.createServer(async(req,res)=>{
     try{
-      if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end();
       const url=new URL(req.url,'http://localhost');if(!url.pathname.startsWith(prefix))return res.writeHead(404).end();
+      if(handle&&await handle(req,res,url.pathname.slice(prefix.length)))return;
+      if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end();
       const name=decodeURIComponent(url.pathname.slice(prefix.length))||'index.html';
       if(/[\\:\x00-\x1f]/.test(name)||name.split('/').some(p=>!p||p==='.'||p==='..'))return res.writeHead(403).end();
       const file=await fs.realpath(path.join(root,name));if(!file.toLowerCase().startsWith((root+path.sep).toLowerCase()))return res.writeHead(403).end();

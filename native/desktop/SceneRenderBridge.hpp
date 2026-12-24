@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include "VisualEffects.hpp"
 #include "CrowdRender.hpp"
+#include "VRSession.hpp"
 #include "DenseMeshFile.hpp"
 #include <unordered_map>
 #include <algorithm>
@@ -182,6 +183,8 @@ template<class Backend> class SceneRenderBridgeCore {
 public:
     const NativeVideoSource* videos=nullptr;
     bool initialized()const{return bool(renderer);}
+    auto& gpuDevice(){return *device;}
+    void setStereo(hb::gpu::d3d12::StereoTarget* target){if constexpr(std::is_same<Backend,SceneRenderD3D12>::value)renderer->stereo=target;}
     template<class Regions> bool updateOverlay(const std::vector<std::uint8_t>& pixels,unsigned width,unsigned height,const Regions* regions){
         if constexpr(std::is_same<Backend,SceneRenderD3D12>::value){
             std::vector<typename Renderer::OverlayRegion> dirty;
@@ -416,6 +419,8 @@ public:
     template<class Regions> bool updateOverlay(const std::vector<std::uint8_t>& pixels,unsigned width,unsigned height,const Regions* regions){
         return d3d12&&d3d12->initialized()&&d3d12->updateOverlay(pixels,width,height,regions);
     }
+    // Headset output needs the direct Direct3D12 renderer; null when the game runs on another one.
+    SceneRenderBridgeCore<SceneRenderD3D12>* direct12(){return d3d12&&d3d12->initialized()?d3d12.get():nullptr;}
     std::uint64_t overlayDraws()const{return d3d12?d3d12->overlayDraws():0;}
     std::uint64_t overlayUploadBytes()const{return d3d12?d3d12->overlayUploadBytes():0;}
     void shutdown(){if(d3d11)d3d11->shutdown();if(d3d12)d3d12->shutdown();d3d11.reset();d3d12.reset();}
