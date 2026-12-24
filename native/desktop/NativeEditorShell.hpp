@@ -437,6 +437,11 @@ class NativeEditorShell {
                     if(field.at("key")=="delete")selectedTransition.clear();
                     showDocument(std::move(changed));return;
                 }
+                if(rigOpen()){
+                    const auto edit=rigEdits.at(i);Json value=event.contains("checked")?event.at("checked"):event.value("value",Json());
+                    if(edit.contains("assetKind")){const auto asset=chooseAssetOfKind(edit.at("assetKind"),edit.value("current",std::string()));if(asset.empty())return;value=asset;}
+                    editRig(edit,value,event.value("merge",false));return;
+                }
                 if(document.value("graph",false)&&!gameplayGraphOpen()){
                     const auto edit=graphInputEdit(graphInputs.at(i),graphSelection,event);
                     if(!edit.is_null())editGraph(edit);
@@ -937,6 +942,11 @@ class NativeEditorShell {
         const int choice=popup(menu,at);DestroyMenu(menu);if(choice>0)perform(Command(choice));
     }
     void sceneContextMenu(POINT at){
+        if(rigOpen()){
+            HMENU menu=CreatePopupMenu();static const std::pair<const char*,const wchar_t*> rows[]={{"key",L"키 넣기"},{"reset",L"초기화"},{"mirror",L"반대쪽에 복사"},{"keyAll",L"모두 키 넣기"},{"resetAll",L"모두 초기화"},{"mirrorAll",L"좌우 바꾸기"},{"match",L"IK·FK 맞추기"},{"graph",L"노드 그래프"}};
+            for(int i=0;i<8;++i){if(i==3)AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING|(i<3&&sceneSelection.empty()?MF_GRAYED:0),UINT_PTR(i+1),rows[i].second);}
+            const int choice=popup(menu,at);DestroyMenu(menu);if(choice>0)editRig({{"op",rows[choice-1].first}});return;
+        }
         if(sceneSelection.empty()){contextMenu({{AddActor,L"오브젝트 추가…"},{PasteActor,L"붙여넣기\tCtrl+V"},{Command(0),nullptr},{ExpandAllOutliner,L"모두 펼치기"},{CollapseAllOutliner,L"모두 접기"}},at);return;}
         contextMenu({{RenameActor,L"이름 바꾸기\tF2"},{CutActor,L"잘라내기\tCtrl+X"},{CopyActor,L"복사\tCtrl+C"},{PasteActor,L"붙여넣기\tCtrl+V"},{DuplicateActor,L"복제\tCtrl+D"},{DeleteActor,L"삭제\tDelete"},{Command(0),nullptr},
             {FocusActor,L"선택 항목에 초점\tF"},{DropToFloor,L"바닥에 붙이기\tEnd"},{PilotToggle,L"이 오브젝트 조종\tCtrl+Shift+P"},{DetachActor,L"부모에서 분리"},{AddComponent,L"컴포넌트 추가…"},{Command(0),nullptr},
@@ -1414,7 +1424,7 @@ class NativeEditorShell {
                 view="event";graphSelection.clear();selectedTransition.clear();graph.resetView();model=request("graph.read",{{"view",view}});
             }
         }else model=updated;
-        if(model.value("kind",std::string())=="vfx")view=model.at("view").get<std::string>();
+        if(const auto kind=model.value("kind",std::string());kind=="vfx"||kind=="controlrig")view=model.at("view").get<std::string>();
         graph.update(model);markChanges();
         const auto previous=SendMessageW(palette,CB_GETCURSEL,0,0);
         SendMessageW(palette,CB_RESETCONTENT,0,0);
@@ -1479,8 +1489,10 @@ class NativeEditorShell {
         return {{"action",input.value("property",false)?"property":"input"},{"id",selection},{"pin",pin},{"value",std::move(value)}};
     }
     // Prefab assets open in the scene editor too (Unity prefab mode): same viewport, outliner and details.
-    bool sceneOpen()const{const auto kind=document.value("kind",std::string());return kind=="scene"||kind=="prefab";}
-    bool prefabMode()const{return document.value("kind",std::string())=="prefab";}
+    bool sceneOpen()const{const auto kind=document.value("kind",std::string());return kind=="scene"||kind=="prefab"||rigOpen();}
+    // A control rig opens there as well: its controls are the objects (the session translates).
+    bool rigOpen()const{return document.value("rig",false);}
+    bool prefabMode()const{return document.value("kind",std::string())=="prefab"||rigOpen();}
     bool gameplayGraphOpen()const{
         const auto kind=document.value("kind",std::string());return kind=="behaviortree"||kind=="statemachine"||kind=="animgraph";
     }
@@ -1875,6 +1887,13 @@ class NativeEditorShell {
         }
         return state;
     }
+    // Control rig details: every row control carries its edit (tools/native-editor-rig.mjs).
+    Json rigEdits=Json::array();
+    void editRig(const Json& edit,const Json& value=Json(),bool merge=false){
+        const auto kept=sceneSelection;auto changed=request("rig.edit",{{"edit",edit},{"value",value},{"id",sceneSelection},{"ids",selectedIds()},{"merge",merge},{"expectedRevision",document.at("revision")}});
+        const auto message=changed.value("message",std::string());if(changed.contains("selection")){sceneSelection=changed.at("selection").get<std::string>();sceneExtra.clear();}
+        const auto next=sceneSelection;if(changed.value("graph",false))view="graph";showDocument(std::move(changed));if(next!=kept){sceneSelection=next;refreshHierarchy();refreshForm();}queueViewport();if(!message.empty())statusText(wide(message).c_str());
+    }
     void editScene(Json input){
         if(!sceneOpen())return;
         input["expectedRevision"]=document.at("revision");
@@ -1891,6 +1910,7 @@ class NativeEditorShell {
     }
     void refreshForm(){
         if(!document.value("form",false)&&!gameplayGraphOpen())return;
+        if(rigOpen()){auto panel=request("rig.fields",{{"id",sceneSelection},{"ids",selectedIds()}});rigEdits=std::move(panel.at("edits"));fields=Json::array();fieldPath=Json::array();form.update({{"rows",std::move(panel.at("rows"))},{"revision",++formRevision}});return;}
         Json base=Json::array();
         if(!selectedTransition.empty()){
             const auto transitions=request("graph.transitions",{{"view",view}});
@@ -4015,7 +4035,7 @@ class NativeEditorShell {
         if(command==ResetPosition||command==ResetRotation||command==ResetScale){if(!sceneOpen()||sceneSelection.empty())return;editScene({{"action","resetTransform"},{"id",sceneSelection},{"ids",selectedIds()},{"value",command==ResetPosition?"position":command==ResetRotation?"rotation":"scale"}});return;}
         // Collision layers (Unity layer collision matrix): one submenu per layer to rename it or toggle which layers it hits.
         // Play from here (Unreal): the player pawn spawns at the editor camera instead of the PlayerStart.
-        if(command==CopyTransform){if(!sceneOpen()||sceneSelection.empty())return;for(const auto& o:[&]{return Json::parse(document.at("text").get<std::string>()).at("objects");}())if(o.value("id",std::string())==sceneSelection){transformClipboard={{"position",o.value("position",Json::array({0,0,0}))},{"rotation",o.value("rotation",Json::array({0,0,0}))},{"scale",o.value("scale",Json::array({1,1,1}))}};statusText(L"트랜스폼을 복사했어요.");}return;}
+        if(command==CopyTransform){if(!sceneOpen()||rigOpen()||sceneSelection.empty())return;for(const auto& o:[&]{return Json::parse(document.at("text").get<std::string>()).at("objects");}())if(o.value("id",std::string())==sceneSelection){transformClipboard={{"position",o.value("position",Json::array({0,0,0}))},{"rotation",o.value("rotation",Json::array({0,0,0}))},{"scale",o.value("scale",Json::array({1,1,1}))}};statusText(L"트랜스폼을 복사했어요.");}return;}
         if(command==PasteTransform){if(!sceneOpen()||sceneSelection.empty()||!transformClipboard.is_object())return;editScene({{"action","pasteTransform"},{"id",sceneSelection},{"ids",selectedIds()},{"value",transformClipboard}});return;}
         if(command==FrameAll){if(sceneOpen())queueViewport({{"command","frameAll"}});return;}
         if(command==GroupSelection){if(!sceneOpen()||sceneSelection.empty())return;editScene({{"action","groupParent"},{"id",sceneSelection},{"ids",selectedIds()}});return;}
@@ -4103,7 +4123,7 @@ class NativeEditorShell {
         if(command>=ShowPanelFirst&&command<=ShowPanelLast){static const char* panels[]={"outliner","details","content","log","history","profiler","source"};const std::string panel=panels[command-ShowPanelFirst];if(panel=="content"&&contentWindow){ShowWindow(contentWindow,SW_SHOW);SetForegroundWindow(contentWindow);return;}dockActive[dockSlotOf(panel)]=panel;layout();return;}
         if(command>=PreviewShapeFirst&&command<=PreviewShapeLast){static const char* shapes[]={"sphere","cube","plane","cylinder","capsule"};previewShape=shapes[command-PreviewShapeFirst];CheckMenuRadioItem(GetMenu(window),PreviewShapeFirst,PreviewShapeLast,command,MF_BYCOMMAND);queuePreview();return;}
         if(command==NewScene){if(projectFile.empty())return;const auto name=inputName(L"새 장면 이름",L"NewScene",80);if(name.empty())return;captureSource();showDocument(request("content.create",{{"folder","Assets/Scenes"},{"kind","scene"},{"name",utf8(name)}}));refreshFiles();return;}
-        if(command==SelectChildren){if(!sceneOpen()||sceneSelection.empty())return;const auto data=Json::parse(document.at("text").get<std::string>());std::vector<std::string> open;for(const auto& id:selectedIds())open.push_back(id.get<std::string>());std::set<std::string> seen(open.begin(),open.end());
+        if(command==SelectChildren){if(!sceneOpen()||rigOpen()||sceneSelection.empty())return;const auto data=Json::parse(document.at("text").get<std::string>());std::vector<std::string> open;for(const auto& id:selectedIds())open.push_back(id.get<std::string>());std::set<std::string> seen(open.begin(),open.end());
             for(std::size_t k=0;k<open.size();++k)for(const auto& o:data.value("objects",Json::array())){const auto parent=o.value("parent",o.value("parentId",std::string()));if(parent==open[k]&&seen.insert(o.value("id",std::string())).second){open.push_back(o.value("id",std::string()));selectActor(open.back(),1);}}
             statusText(wide(std::to_string(selectedIds().size())+(hb::editor_english::enabled()?" selected":"개 선택")).c_str());queueViewport();return;}
         if(command==FindReferences){if(document.value("kind",std::string())!="blueprint"||graphSelection.empty())return;const auto found=request("graph.references",{{"view",view},{"id",graphSelection}}).at("results");
@@ -4850,6 +4870,7 @@ class NativeEditorShell {
                 const auto i=SendMessageW(views,CB_GETCURSEL,0,0);
                 if(i>=0){
                     if(sceneOpen()){selectCameraView(cameraRows.at(i),cameraId,cameraDirection,cameraOutputs);queueViewport();}
+                    else if(model.value("kind",std::string())=="controlrig"){if(model.at("views").at(i).at(0)=="rig")try{editRig({{"op","rig"}});}catch(const std::exception& error){report(error);}}
                     else{view=model.at("views").at(i).at(0);graph.resetView();graphSelection.clear();selectedTransition.clear();refreshGraph();layout();}
                 }
             }else if(HIWORD(w)==0||(HIWORD(w)==1&&l==0))perform(id); // 0 = menu / button, 1 with no control = accelerator key
@@ -5669,6 +5690,15 @@ private:
             customKeys=keep;saveKeyBindings();rebuildAccelerators();}
         // Prefab mode: a prefab opens in the scene editor and draws in the viewport.
         bool prefabEditor=false;{const auto scenePath=document.at("path");captureSource();showDocument(request("document.open",{{"path","Assets/PF_Mode.hbprefab.json"}}));layout();const auto drawn=drawViewport();prefabEditor=prefabMode()&&sceneOpen()&&drawn.contains("cameraPosition");captureSource();showDocument(request("document.open",{{"path",scenePath}}));layout();}
+        // Control rig: controls listed as objects, one picked and dragged in the viewport, keyed, undone and shown as nodes.
+        Json rigEditor=false;{const auto scenePath=document.at("path");captureSource();showDocument(request("document.open",{{"path","Assets/CR_Native.hbcontrolrig.json"}}));layout();queueViewport({{"command","frameAll"}});
+            for(int i=0;i<40;++i)drawViewport({{"command",i?"":"frameAll"}});const auto rows=sceneRows.size();const auto grab=[&]{const auto size=viewport.size();for(int y=4;y<size.cy;y+=5)if(!drawViewport({{"command","pick"},{"x",size.cx/2},{"y",y}}).value("selection",std::string()).empty())return true;return false;};
+            const bool picked=grab();selectActor("arm_r_ik");editRig({{"op","value"}},1);selectActor("hand_r");drawViewport();
+            const int size=int(std::min(viewport.size().cx,viewport.size().cy));Json drag={{"x",viewport.size().cx/2},{"y",viewport.size().cy/2},{"dx",size/12},{"dy",-size/8},{"tool","translate"}};drag["command"]="translatePreview";const auto preview=drawViewport(drag);const auto before=document.at("revision");drag["command"]="translate";drawViewport(drag);const bool moved=document.at("revision")!=before;
+            editRig({{"op","key"}});const auto keyed=Json::parse(document.at("text").get<std::string>()).at("editor").contains("sequence");perform(Undo);const bool undone=!Json::parse(document.at("text").get<std::string>()).at("editor").contains("sequence");
+            perform(Redo);editRig({{"op","time"}},1);drag["command"]="translate";drag["dx"]=size/6;drag["dy"]=size/5;drawViewport(drag);editRig({{"op","key"}});editRig({{"op","onion"}},true);editRig({{"op","time"}},.5);for(int i=0;i<30;++i)drawViewport();const auto shot=request("scene.screenshot").value("file",std::string());editRig({{"op","graph"}});layout();const bool nodes=document.value("graph",false)&&!sceneOpen()&&model.at("nodes").size()>50;graphSelection=model.at("nodes").at(0).at("id").get<std::string>();refreshGraphInputs();const bool inputs=graphInputs.size()>3;editRig({{"op","rig"}});layout();
+            rigEditor={{"controls",rows>40},{"picked",picked},{"preview",preview.contains("preview")},{"moved",moved},{"keyed",keyed},{"undone",undone},{"nodes",nodes},{"inputs",inputs},{"back",sceneOpen()},{"screenshot",shot}};
+            captureSource();showDocument(request("document.open",{{"path",scenePath}}));layout();}
         // Named layouts: a saved arrangement comes back after the dock changes.
         bool namedLayout=false;{const auto keepSlots=dockSlots;saveNamedLayout(L"검사 레이아웃");auto moved=dockSlots;std::swap(moved["left"],moved["right"]);dockSlots=moved;layout();
             const auto files=namedLayouts();if(!files.empty()&&files.front().stem()==L"검사 레이아웃"){loadNamedLayout(files.front());namedLayout=dockSlots==keepSlots;}dockSlots=keepSlots;layout();}
@@ -5892,7 +5922,7 @@ private:
         if(const char* capture=std::getenv("HB_EDITOR_CAPTURE")){showDocument(request("document.open",{{"path",startupScenePath}}));layout();UpdateWindow(window);if(!browserTiles)setBrowserTiles(true);navigateFolder("Assets");refreshFiles();if(!hierarchyOrder.empty())selectActor(hierarchyOrder.back());if(const char* orbit=std::getenv("HB_EDITOR_CAPTURE_ORBIT")){double dx=0,dy=0;std::sscanf(orbit,"%lf,%lf",&dx,&dy);drawViewport({{"command","orbit"},{"dx",dx},{"dy",dy}});}layout();UpdateWindow(window);captureWindow(fs::path(capture));}
         // Theme review: HB_EDITOR_SMOKE_CAPTURE=<file.bmp> saves the window as the smoke test leaves it.
         if(const char* shot=std::getenv("HB_EDITOR_SMOKE_CAPTURE")){command(ResetLayout);drawViewport();captureWindow(fs::u8path(shot));{auto outliner=fs::u8path(shot);outliner.replace_filename(outliner.stem().wstring()+L"-outliner.png.b64");write(outliner,hierarchy.snapshot());}const auto scenePath=document.value("path",std::string());const auto listed=request("content.list",{{"query",""},{"recursive",true}});for(const auto& [suffix,name]:std::initializer_list<std::pair<std::string,const wchar_t*>>{{".hbblueprint.json",L"-graph"},{".hbmaterial.json",L"-material"}})for(const auto& e:listed.value("entries",Json::array())){const auto p=e.value("path",std::string());if(p.size()>suffix.size()&&p.compare(p.size()-suffix.size(),suffix.size(),suffix)==0){try{showDocument(request("document.open",{{"path",p}}));layout();auto file=fs::u8path(shot);file.replace_filename(file.stem().wstring()+name+L".png.b64");write(file,graph.snapshot());}catch(...){}break;}}if(!scenePath.empty())showDocument(request("document.open",{{"path",scenePath}}));}
-        write(smoke,Json{{"ok",true},{"help",help},{"projectTools",projectToolsEvidence},{"docking",true},{"editingBasics",editingBasics},{"blueprintDepth",blueprintDepth},{"denseMesh",denseEvidence},{"ragdoll",ragdollEvidence},{"webview",GetModuleHandleW(L"WebView2Loader.dll")!=nullptr},{"assets",assets},{"contentDock",savedLayout.at("contentDetached")},{"outputLog",savedLayout.at("console")},{"sceneSurface",sceneSurface},{"sceneColors",colors.size()},{"sceneTransforms",transformEvidence},{"viewportControls",{{"uniformScale",uniformScale},{"flightKeys",flightKeys},{"outline",outline},{"hover",hover},{"arrowCamera",arrowCamera},{"doubleFocus",doubleFocus},{"escCancel",escCancel},{"drawer",drawer},{"englishHelp",englishHelp}}},{"sceneAssetDrop",true},{"graphSearchAndWire",true},{"newCube",newCube},{"play",playEvidence},{"timelineSurface",timelineSurface},{"widgetSurface",widgetSurface},{"widget",widget},{"blueprintNodes",count+2},{"materialNodes",materialCount+1},{"blueprintSurface",blueprintSurface},{"materialSurface",materialSurface},{"materialPreview",{{"backend",materialPreview.at("backend")},{"calls",materialPreview.at("calls")}}},{"componentPreview",{{"backend",componentPreview.at("backend")},{"calls",componentPreview.at("calls")}}},{"assetSurface",{{"backend",assetSurface.at("backend")},{"paints",assetSurface.at("paints")}}},{"imageSurface",imageSurface},{"stateSurface",stateSurface},{"independentDocuments",independentDocuments},{"simultaneousDocking",true},{"browserTreeAndFilter",true},{"modelImportPreview",true},{"independentAssetPreview",true},{"worldAssets",{{"backend","D3D12"},{"terrain",true},{"foliage",true},{"mesh",true},{"meshTools",true},{"uvView",true},{"lod",true}}},{"curveBox",true},{"debugSnapshot",playDebug},{"independentAssetForm",true},{"debugBreaks",playBreaks},{"saved",!document.at("dirty").get<bool>()}}.dump());
+        write(smoke,Json{{"ok",true},{"help",help},{"projectTools",projectToolsEvidence},{"docking",true},{"editingBasics",editingBasics},{"rigEditor",rigEditor},{"blueprintDepth",blueprintDepth},{"denseMesh",denseEvidence},{"ragdoll",ragdollEvidence},{"webview",GetModuleHandleW(L"WebView2Loader.dll")!=nullptr},{"assets",assets},{"contentDock",savedLayout.at("contentDetached")},{"outputLog",savedLayout.at("console")},{"sceneSurface",sceneSurface},{"sceneColors",colors.size()},{"sceneTransforms",transformEvidence},{"viewportControls",{{"uniformScale",uniformScale},{"flightKeys",flightKeys},{"outline",outline},{"hover",hover},{"arrowCamera",arrowCamera},{"doubleFocus",doubleFocus},{"escCancel",escCancel},{"drawer",drawer},{"englishHelp",englishHelp}}},{"sceneAssetDrop",true},{"graphSearchAndWire",true},{"newCube",newCube},{"play",playEvidence},{"timelineSurface",timelineSurface},{"widgetSurface",widgetSurface},{"widget",widget},{"blueprintNodes",count+2},{"materialNodes",materialCount+1},{"blueprintSurface",blueprintSurface},{"materialSurface",materialSurface},{"materialPreview",{{"backend",materialPreview.at("backend")},{"calls",materialPreview.at("calls")}}},{"componentPreview",{{"backend",componentPreview.at("backend")},{"calls",componentPreview.at("calls")}}},{"assetSurface",{{"backend",assetSurface.at("backend")},{"paints",assetSurface.at("paints")}}},{"imageSurface",imageSurface},{"stateSurface",stateSurface},{"independentDocuments",independentDocuments},{"simultaneousDocking",true},{"browserTreeAndFilter",true},{"modelImportPreview",true},{"independentAssetPreview",true},{"worldAssets",{{"backend","D3D12"},{"terrain",true},{"foliage",true},{"mesh",true},{"meshTools",true},{"uvView",true},{"lod",true}}},{"curveBox",true},{"debugSnapshot",playDebug},{"independentAssetForm",true},{"debugBreaks",playBreaks},{"saved",!document.at("dirty").get<bool>()}}.dump());
         return 0;
     }
 };

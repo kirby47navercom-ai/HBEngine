@@ -20,9 +20,11 @@ import {feature as vfx} from './vfx.js';
 import {feature as ragdoll} from './ragdoll.js';
 import {feature as softBody} from './soft-body.js';
 import {feature as destruction} from './destruction.js';
+import {feature as controlRig} from './control-rig.js';
 export const features=[
   spline,
   characterMovement,
+  controlRig,
   http,
   localFog,
   outline,

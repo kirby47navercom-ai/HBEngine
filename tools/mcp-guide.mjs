@@ -10,7 +10,7 @@ export const guide=`# Building a game in HBEngine through MCP
 2. hbengine_find: exact node keys with pins, component properties with ranges, object kinds, asset kinds.
 3. hbengine_scene_write: add, modify and remove objects in one undoable edit. Give new objects a readable id ("Goal") so blueprints can refer to it.
 4. hbengine_blueprint_write: variables, nodes and connections in one undoable edit. Attach it with hbengine_scene_write modify {object, blueprint}.
-5. hbengine_widget_write for screens, hbengine_sound_write for sounds, hbengine_effect for particle effects (fire, smoke, explosions, weather), hbengine_physics for ragdolls, breakable objects and soft bodies, hbengine_patch {path, create:true, text} for drawings (.svg in Assets/Textures) and other text files.
+5. hbengine_widget_write for screens, hbengine_sound_write for sounds, hbengine_effect for particle effects (fire, smoke, explosions, weather), hbengine_physics for ragdolls, breakable objects and soft bodies, hbengine_rig to rig a skinned model and author its animations from poses, hbengine_patch {path, create:true, text} for drawings (.svg in Assets/Textures) and other text files.
 6. hbengine_play: play it with steps or scripted keys, read logs, error.node, screens, sounds and the final state of watched objects. Fix, repeat.
 7. hbengine_screenshot, hbengine_validate, hbengine_save.
 

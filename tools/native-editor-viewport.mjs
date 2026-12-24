@@ -21,6 +21,7 @@ import {projectBytes,projectText} from './project-bytes.mjs';
 import {editorEffects} from './native-editor-effects.mjs';
 import {ragdollLines} from './native-editor-physics.mjs';
 import {generateRagdoll} from '../prototype/ragdoll-asset.js';
+import {createRigView} from './native-editor-rig.mjs';
 import {defaultViewportSettings} from '../prototype/viewport-controls.js';
 import {applyViewportDirection,fitViewportSelection,viewportDirections} from '../prototype/viewport-presentation.js';
 
@@ -69,7 +70,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
   const canvas={width:1,height:1,clientWidth:1,clientHeight:1,pixelRatio:1};
   let renderer, content, world, source, project, dimension, camera, orthoCamera, sky, visual, primitives, updateEnvironment;
   let selection='', gizmo, handles, models=new Set(), groups=new Map(), owners=new Map();
-  let editorHiddenApplied=new Set(),solidGizmo=null,collisionView=null,particleClock=0,particleRestartSeen=0,effects=null;const streamingRings=new Map();
+  let editorHiddenApplied=new Set(),solidGizmo=null,collisionView=null,particleClock=0,particleRestartSeen=0,effects=null,rigView=null;const streamingRings=new Map();
   const ringMaterials=[new THREE.LineBasicMaterial({color:0x7bdc8a,depthTest:false,transparent:true,opacity:.9}),new THREE.LineBasicMaterial({color:0xf0a35a,depthTest:false,transparent:true,opacity:.9})];
   let splineLine=null,splineKey='';let ragdollView=null,ragdollData=null,ragdollKey='';
   const unitRing=new THREE.BufferGeometry().setFromPoints(Array.from({length:64},(_,i)=>new THREE.Vector3(Math.cos(i/64*Math.PI*2),0,Math.sin(i/64*Math.PI*2))));
@@ -115,7 +116,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     ragdollView?.geometry.dispose();ragdollView?.material.dispose();ragdollView=null;ragdollKey='';outlineKey=null;if(splineLine){splineLine.geometry.dispose();splineLine.material.dispose();splineLine=null;}
     gizmo?.geometry.dispose();gizmo?.material.dispose();gizmo=null;
     handles?.geometry.dispose();handles?.material.dispose();handles=null;
-    effects?.dispose();effects=null;
+    effects?.dispose();effects=null;rigView?.dispose();rigView=null;
     disposeSceneEnvironment(world);
     for (const model of models) disposeHeadlessModel(model);
     for (const group of groups.values()) visual.dispose(group);
@@ -406,6 +407,8 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
       const actor=content.objects.find(row=>row.id===dragDraft.id),group=groups.get(dragDraft.id);
       if(actor&&group){previewTransform={group,actor};transform(dragDraft.draft,group);group.updateWorldMatrix(false,true);}else dragDraft=null;
     }
+    // Control rig editor: the model follows the controls, also while one is dragged.
+    if(data.rig){rigView??=createRigView(world);rigView.pose(data.rig,groups,previewTransform?selection:'');if(data.rig.animating)animating=true;}
     let placement;
     if(command==='place'&&authoring&&x>=0&&y>=0&&x<width&&y<height){
       ray.setFromCamera({x:2*x/width-1,y:1-2*y/height},active);
@@ -498,6 +501,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
       }
     }
     const pickAt=(x,y)=>{
+      if(rigView)return rigView.pick(screen,x,y);
       let selection='';
       const hitY=height-y-.5;
       const hitView=views?.findLast(view=>{
@@ -524,6 +528,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
     };
     if(command==='pick')selection=pickAt(x,y);
     if(command==='hover'){const next=x<0||y<0?'':pickAt(x,y);if(next===hoveredId&&!quad&&!(extra.hoverAxis>=0))return {hoverUnchanged:true};hoveredId=next;}
+    if(rigView)rigView.draw(data.rig.lines,new Set([selection,...(Array.isArray(extra.selectedIds)?extra.selectedIds:[])]),hoveredId,!gameView);
     // One selection box reused every frame (a new helper per frame re-uploaded its mesh each draw).
     const group=groups.get(selection);
     if(!gizmo){gizmo=new THREE.Box3Helper(new THREE.Box3(),0x68abff);gizmo.userData.editorHelper=true;gizmo.material.depthTest=false;gizmo.renderOrder=999;gizmo.frustumCulled=false;}
@@ -602,7 +607,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
           handles.geometry.setDrawRange(0,positions.length/3);handles.visible=false;
         }
         // Unreal-style gizmo: arrows (move), rings (rotate), cube tips (scale); the dragged axis turns yellow.
-        solidGizmo??=createSolidGizmo();if(!solidGizmo.parent)world.add(solidGizmo);
+        solidGizmo??=createSolidGizmo();if(solidGizmo.parent!==world)world.add(solidGizmo);
         poseSolidGizmo(solidGizmo,{tool,origin,length,basis:a=>tool==='translate'?axisOf(group,a).multiplyScalar(axisSign(a)):tool==='scale'?localBasis(a).multiplyScalar(axisSign(a)):axisOf(group,a),active:command.startsWith('transform')||command.startsWith('translate')?axis:Number.isInteger(extra.hoverAxis)&&extra.hoverAxis<3?extra.hoverAxis:-1});
       }
     }
@@ -631,7 +636,7 @@ export function nativeEditorViewport(bridge,surface='native-editor') {
         const corner=(px,py)=>new THREE.Vector3(2*px/width-1,1-2*py/height,-.98).unproject(active),c=[corner(x0,y0),corner(x1,y0),corner(x1,y1),corner(x0,y1)];
         const p=marqueeLine.geometry.attributes.position;[0,1,1,2,2,3,3,0].forEach((k,i)=>p.setXYZ(i,c[k].x,c[k].y,c[k].z));p.needsUpdate=true;marqueeLine.visible=true;
       }else if(command==='boxSelect'){boxSelection=[];
-        for(const actor of content.objects){const g=groups.get(actor.id);if(!g||!shownInChain(g))continue;const bounds=new THREE.Box3().setFromObject(g);const point=(bounds.isEmpty()?g.getWorldPosition(new THREE.Vector3()):bounds.getCenter(new THREE.Vector3())).project(active);
+        for(const actor of content.objects){const g=groups.get(actor.id);if(!g||!shownInChain(g)||rigView&&actor.locked)continue;const bounds=new THREE.Box3().setFromObject(g);const point=(bounds.isEmpty()?g.getWorldPosition(new THREE.Vector3()):bounds.getCenter(new THREE.Vector3())).project(active);
           const sx=(point.x+1)*width/2,sy=(1-point.y)*height/2;if(point.z>=-1&&point.z<=1&&sx>=x0&&sx<=x1&&sy>=y0&&sy<=y1)boxSelection.push(actor.id);}}
     }
     let pilotPose;

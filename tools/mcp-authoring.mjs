@@ -3,6 +3,7 @@
 // `access` is the part of the editor session they need; every write is prepared on a copy and applied once.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import * as THREE from 'three';
 import {catalog,defaultInputValue,effectivePins,basePins,fieldsFor,graphContext,localVariableOwner,localVariablesOf,makeDefinition,makeNode,nodeTitle,splitPin,validBlueprint,validValue,variableTypes,defaultsFor} from '../prototype/blueprint-model.js';
 import {connectAutomatic,nodeBounds} from '../prototype/blueprint-connections.js';
 import {editBookmark,listBookmarks} from '../prototype/blueprint-bookmarks.js';
@@ -19,6 +20,9 @@ import {describeWidget,editWidget} from './mcp-widgets.mjs';
 import {synthesizeSound} from '../prototype/sound-synth.js';
 import {effectCatalog,effectErrorText,normalizeEffect} from '../prototype/vfx-graph.js';
 import {effectTemplates} from '../prototype/vfx-templates.js';
+import {rigCatalog,rigWorkspace,describeRig,writePoses,readRig,rigValuesAt} from './control-rig-authoring.mjs';
+import {autoControlRig} from '../prototype/control-rig-auto.js';
+import {bakeRigClip,clipToControls,controlSequence} from '../prototype/control-rig-animation.js';
 import {describeEffect} from '../prototype/vfx-editing.js';
 import {pluginNamesIn} from './project-plugins.mjs';
 import {completeObject,makePhysics,physicsAssets,physicsTypes} from './native-editor-physics.mjs';
@@ -365,7 +369,7 @@ export function authoringMethods(access){
   const {project,record,documents,load,change,editGraph,placeAsset}=access;
   const read=async file=>documents().get(file)?.data??JSON.parse((await access.text(file)).replace(/^\uFEFF/,''));
   const readAsset=async(file,kinds,where)=>{if(typeof file!=='string'||![].concat(kinds).includes(assetKind(file)))throw Error(where+': '+[].concat(kinds).join('/')+' 에셋 경로를 적으세요. 받은 값: '+short(file));try{return await read(file);}catch{throw Error(where+': 파일이 없어요: '+file);}};
-  const helpers={readAsset,placeAsset};
+  const helpers={readAsset,placeAsset},rigs=access.rigs??=rigWorkspace(project);
   // A new file from bytes or text; an existing one is never replaced here.
   const newFile=async(file,extensions,bytes)=>{
     if(typeof file!=='string'||!/^(Assets|Source)\/./.test(file)||!extensions.test(file))throw Error('새 파일 경로는 Assets/ 또는 Source/로 시작하고 '+extensions.source.replace(/[\\$()]|\?:/g,'').replaceAll('|',', ')+' 중 하나로 끝나야 해요. 받은 값: '+short(file));
@@ -437,6 +441,31 @@ export function authoringMethods(access){
       const doc=await load(file),next=structuredClone(doc.data),object=next.objects?.find(o=>o.id===id);if(!object)throw Error('장면에서 오브젝트를 고르세요.');const component=object.components.find(c=>c.id===componentId);if(!physicsAssets[component?.type])throw Error('래그돌이나 부서지는 물체 컴포넌트를 고르세요.');
       const old=component.properties.asset;component.properties.asset='';const made=await makePhysics(project(),object,component.type,async()=>null);component.properties.asset=await savePhysics(object,component.type,made.data,old);change(doc,next);return access.response(doc);
     },
+    // Control rigs in one command: how they work, one made from a model, read, written, animated by poses, baked, read back.
+    'ai.rig':async({path:file,auto,rig:given,create=false,animation,read:wanted})=>{
+      if(file===undefined)return rigCatalog();
+      const made=typeof auto==='string'?{model:auto}:auto,t=await target(file,'controlrig',create||!!made||!!given),result={};let data=t.exists?(await load(t.file)).data:null;
+      if(made||given){
+        if(made){const {group}=await rigs.model(made.model),r=autoControlRig(group,{name:made.name||path.posix.basename(t.file).slice(0,-assetSuffix.controlrig.length),model:made.model,fingers:made.fingers!==false});data=r.data;Object.assign(result,{type:r.type,parts:r.parts,...(r.notes.length?{notes:r.notes}:{})});}
+        else data={version:1,name:path.posix.basename(t.file).slice(0,-assetSuffix.controlrig.length),model:'',...given};
+        await rigs.rig(data);const doc=await load(t.exists?t.file:await makeFile(t,'controlrig'));change(doc,data);Object.assign(result,{...(t.exists?{}:{created:true}),...summary(doc),controls:data.controls.map(c=>c.name),nodes:data.nodes.length});if(!animation&&!wanted)return result;
+      }else if(!animation&&!wanted)return {path:t.file,...describeRig(data)};
+      const solver=await rigs.rig(data);let sequence=null;result.path=t.file;
+      if(animation){
+        const a=animation,s=await target(a.sequence||t.file.replace(/\.hbcontrolrig\.json$/,'')+'_'+(a.name||'Anim'),'sequenceasset',true),name=path.posix.basename(s.file).slice(0,-assetSuffix.sequenceasset.length),old=s.exists&&!a.replace?structuredClone((await load(s.file)).data):null;
+        if(a.from){const {animations}=await rigs.model(data.model);let clip=animations.find(c=>c.name===a.from);if(!clip&&String(a.from).endsWith(assetSuffix.skeletalclip))clip=THREE.AnimationClip.parse(await readAsset(a.from,'skeletalclip','animation.from'));if(!clip)throw Error('animation.from: 모델에 없는 클립이에요: '+a.from+'. 있는 클립: '+(animations.map(c=>c.name).join(', ')||'없음'));const r=clipToControls(solver,clip,{name,fps:a.fps||30,tolerance:a.tolerance??1});sequence=r.sequence;result.backwardErrorMm=Math.round(r.error*1e6)/1e3;}
+        else{sequence=old||controlSequence(name,{length:1});if(!a.keys&&!old)throw Error('animation.keys에 [{time, pose}]를 적거나 from에 클립 이름을 적으세요.');}
+        for(const [k,ok] of [['length',v=>v>0&&v<=600],['fps',v=>Number.isInteger(v)&&v>=1&&v<=240]])if(a[k]!==undefined){if(!ok(a[k]))throw Error('animation.'+k+' 값을 확인하세요.');sequence[k]=a[k];}if(a.length===undefined&&!old&&!a.from&&a.keys)sequence.length=Math.max(.1,...a.keys.map(k=>Number(k?.time)||0));if(a.loop!==undefined)sequence.loop=a.loop===true;
+        if(sequence.tracks.some(x=>x.keys.some(k=>k.time>sequence.length)))throw Error('animation.length보다 뒤에 있는 키가 있어요. 길이를 늘려 주세요.');if(a.keys)writePoses(solver,sequence,a.keys,{interpolation:a.interpolation});
+        const doc=await load(s.exists?s.file:await makeFile(s,'sequenceasset'));change(doc,sequence);sequence=doc.data;result.sequence=doc.path;result.keys=sequence.tracks.reduce((n,x)=>n+x.keys.length,0);result.length=sequence.length;
+        if(a.clip){const c=await target(a.clip===true?s.file.replace(assetSuffix.sequenceasset,''):a.clip,'skeletalclip',true),baked=bakeRigClip(solver,sequence,{name:path.posix.basename(c.file).slice(0,-assetSuffix.skeletalclip.length)}),out=await load(c.exists?c.file:await makeFile(c,'skeletalclip'));change(out,baked.clip);result.clip=out.path;result.worstReachErrorMm=Math.round(baked.error*1e4)/10;}
+        if(!wanted&&a.keys)result.poses=readRig(solver,{sequence,times:[...new Set(a.keys.map(k=>k.time))].slice(0,24)});
+      }
+      if(wanted){if(wanted.sequence&&!sequence)sequence=await readAsset(wanted.sequence,'sequenceasset','read.sequence');result.poses=readRig(solver,{sequence,times:wanted.times,controls:wanted.controls,bones:wanted.bones});}
+      return result;
+    },
+    // What a picture of a rig needs: the model and the control values at each time.
+    'ai.rigPicture':async({path:file,sequence,times=[0]})=>{const data=(await load((await target(file,'controlrig')).file)).data,solver=await rigs.rig(data),keys=sequence?await readAsset(sequence,'sequenceasset','sequence'):null;const box=new THREE.Box3();for(let i=0;i<solver.bones.length;i++)box.expandByPoint(solver.bones[i].restG.p);return {model:data.model,size:box.getSize(new THREE.Vector3()).toArray(),center:box.getCenter(new THREE.Vector3()).toArray(),poses:times.map(t=>keys?rigValuesAt(solver,keys,t):[])};},
     'ai.validate':async({path:only}={})=>{
       const files=(await project().files()).filter(f=>f.kind!=='folder').map(f=>f.path),known=new Set(files),issues=[];let checked=0;
       const add=(level,file,message,node)=>{issues.push({level,path:file,...(node?{node}:{}),message});};

@@ -1,0 +1,16 @@
+import {action,assetField,enabled,field,input,pin,pure} from './define.js';
+const target=pin('target','Target','object'),control=input('control','Control','string',''),space=input('space','Space','string','world'),seconds=input('seconds','Seconds','float',.2),needs=' The object needs a Control Rig component or an animation graph with a Control Rig node.';
+export const feature={id:'control-rig',title:'Control Rig · 컨트롤 릭',
+  ai:'Controls that move the bones of a skinned model: hands, feet, look-at, tail. A rig is a .hbcontrolrig.json asset; one MCP call makes one for a person or an animal. In a game the rig keeps the playing animation and only changes what the controls ask for. Read gameplayDebug.controlRig: overrides, error in metres, ms.',
+  components:{ControlRig:{label:'Control Rig · 컨트롤 릭',group:'애니메이션',icon:'person',ai:'Runs a .hbcontrolrig.json on this skinned model after its animation. follow on keeps the playing animation and lays the controls over it; off poses the model from the controls alone. controls sets start values, a list such as [{"name":"look_weight","value":1},{"name":"hand_r","position":[0,0.2,0.1]}].',
+    properties:{enabled:enabled(),rig:assetField('컨트롤 릭','controlrig'),weight:field('영향','number',1,{min:0,max:1,step:.01}),follow:field('애니메이션 따르기','checkbox',true),controls:field('컨트롤 값','json',[])}}},
+  nodes:[
+    action('rigSetPosition','Set Control Position','컨트롤 위치 설정','컨트롤 릭',[target,control,input('position','Position','vec3',[0,0,0]),space],[],'Moves a control. Space is world, component (the model) or local (offset from its rest pose). Stays until Clear Control.'+needs),
+    action('rigSetRotation','Set Control Rotation','컨트롤 회전 설정','컨트롤 릭',[target,control,input('rotation','Rotation','vec3',[0,0,0]),space],[],'Turns a control, degrees.'+needs),
+    action('rigSetNumber','Set Control Number','컨트롤 숫자 설정','컨트롤 릭',[target,control,input('value','Value','float',1)],[],'Sets a number control such as look_weight, fist_r or arm_r_ik (0 FK, 1 IK).'+needs),
+    action('rigReach','Reach Object','오브젝트로 뻗기','컨트롤 릭',[target,control,pin('object','Object','object'),input('offset','Offset','vec3',[0,0,0]),input('rotate','Match Rotation','bool',false),seconds],[],'A control such as hand_r or foot_l follows another object (a door handle, a ledge) and its IK switches on, blending in over Seconds. End it with Clear Control.'+needs),
+    action('rigLookAt','Look At','바라보기','컨트롤 릭',[target,input('position','Position','vec3',[0,0,0]),input('weight','Weight','float',1),seconds],[],'Head and neck of an automatic rig turn to a world position.'+needs),
+    action('rigClear','Clear Control','컨트롤 해제','컨트롤 릭',[target,control,seconds],[],'Gives a control back to the animation over Seconds, with its IK switch. Empty Control clears all.'+needs),
+    pure('rigGetControl','Get Control','컨트롤 읽기','컨트롤 릭',[target,control,space],[pin('position','Position','vec3'),pin('rotation','Rotation','vec3'),pin('value','Value','float')],'Where a control was after the last frame.'+needs),
+    pure('rigState','Get Rig State','릭 상태','컨트롤 릭',[target],[pin('running','Running','bool'),pin('error','Error','float'),pin('ms','Milliseconds','float')],'Error is how far the worst IK end is from its goal, in metres; ms what solving this character costs.'+needs),
+  ]};

@@ -16,10 +16,12 @@ import {runtime as vfx} from './vfx-runtime.js';
 import {runtime as ragdoll} from './ragdoll-runtime.js';
 import {runtime as softBody} from './soft-body-runtime.js';
 import {runtime as destruction} from './destruction-runtime.js';
+import {runtime as controlRig} from './control-rig-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
 export const runtimes=[
   spline,
   characterMovement,
+  controlRig,
   http,
   localFog,
   outline,
@@ -52,7 +54,7 @@ export function createFeatureRuntime(host,list=runtimes){
     async call(key,args,context){const run=services.get(key);if(run)return await run(args,context)||{};const id=pluginOfKey(key);
       throw Error(failed.has(id)?'플러그인 "'+id+'"이(가) 시작하지 못해 "'+key+'"을(를) 실행할 수 없어요: '+failed.get(id):pluginRuntimes.some(r=>r.id===id)?'플러그인 "'+id+'"의 runtime.js에 "'+key+'" 처리가 없어요.':missingPluginMessage(key));},
     async step(vm,delta,rawDelta){for(const f of live)if(f.step)await f.step(vm,delta,rawDelta);},
-    // pose: after animation wrote the bones, before physics. late: after physics, before attachments and drawing.
+    // pose: after animation wrote the bones, before physics. late: after physics and sequences, before attachments and drawing; a ragdoll writes after a control rig.
     async pose(vm,delta){for(const f of live)if(f.pose)await f.pose(vm,delta);},
     async late(vm,delta){for(const f of live)if(f.late)await f.late(vm,delta);},
     dispose(){let first;for(const f of live)try{f.dispose?.();}catch(error){first??=error;}if(first)throw first;},
