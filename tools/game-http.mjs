@@ -25,11 +25,12 @@ export function httpHeaders(value){
   for(const [name,text] of Object.entries(value)){if(ownedHeaders.has(name.toLowerCase()))throw Error('엔진이 정하는 헤더라서 바꿀 수 없어요: '+name);if(!['string','number','boolean'].includes(typeof text))throw Error('헤더 값은 글자나 숫자로 적어 주세요: '+name);try{http.validateHeaderName(name);http.validateHeaderValue(name,String(text));}catch{throw Error('헤더 이름이나 값에 쓸 수 없는 글자가 있어요: '+name);}out[name]=String(text);}
   return out;
 }
+// receive(response): takes a body of any size piece by piece instead (updates); timeout then means silence, not the whole time.
 // Resolves with {status,body,headers} for any HTTP answer; rejects when there is none (address refused, timeout, too large, cancelled).
-export async function gameHttp({method='GET',url:text,headers={},body='',timeout=10,signal},{allowLocal=false}={}){
+export async function gameHttp({method='GET',url:text,headers={},body='',timeout=10,signal},{allowLocal=false,receive}={}){
   if(!httpLimits.methods.includes(method))throw Error('요청 방식은 '+httpLimits.methods.join(', ')+' 중 하나로 적어 주세요: '+method);if(!Number.isFinite(timeout)||timeout<httpLimits.timeout[0]||timeout>httpLimits.timeout[1])throw Error('제한 시간은 0.1–120초로 적어 주세요.');
   let url=checkHttpUrl(text,allowLocal),sent=httpHeaders(headers),payload=Buffer.from(String(body),'utf8');if(payload.length>httpLimits.requestBytes)throw Error('보낼 내용이 너무 커요. 1MB까지 보낼 수 있어요.');
-  const stop=AbortSignal.any([AbortSignal.timeout(timeout*1000),...(signal?[signal]:[])]);
+  const stop=receive?signal:AbortSignal.any([AbortSignal.timeout(timeout*1000),...(signal?[signal]:[])]);
   const lookup=(host,options,done)=>dns.lookup(host,{...options,all:true},(error,list)=>{
     if(error)return done(Error('서버 주소를 찾지 못했어요: '+host));const usable=allowLocal?list:list.filter(row=>publicAddress(row.address));if(!usable.length)return done(privateError(host));
     if(options.all)done(null,usable);else done(null,usable[0].address,usable[0].family);});
@@ -37,10 +38,11 @@ export async function gameHttp({method='GET',url:text,headers={},body='',timeout
     const answer=await new Promise((resolve,reject)=>{
       const request=(url.protocol==='https:'?https:http).request(url,{method,agent:false,lookup,signal:stop,maxHeaderSize:65536,headers:{'user-agent':'HBEngine-Game','accept-encoding':'identity',...sent,...(payload.length||method==='POST'||method==='PUT'?{'content-length':payload.length}:{})}},response=>{
         const status=response.statusCode;if([301,302,303,307,308].includes(status)&&response.headers.location){response.resume();response.destroy();return resolve({status,location:response.headers.location});}
+        if(receive){response.on('aborted',()=>response.destroy(Error('서버가 응답 중에 연결을 끊었어요.')));receive(response).then(()=>resolve({status,headers:response.headers}),error=>{request.destroy();reject(error);});return;}
         const chunks=[];let bytes=0;if(Number(response.headers['content-length'])>httpLimits.responseBytes){request.destroy(Error('응답이 너무 커요. 4MB까지 받을 수 있어요.'));return;}
         response.on('data',chunk=>{bytes+=chunk.length;if(bytes>httpLimits.responseBytes)request.destroy(Error('응답이 너무 커요. 4MB까지 받을 수 있어요.'));else chunks.push(chunk);});
         response.on('end',()=>resolve({status,body:Buffer.concat(chunks).toString('utf8'),headers:response.headers}));response.on('error',reject);response.on('aborted',()=>reject(Error('서버가 응답 중에 연결을 끊었어요.')));
-      });request.on('error',reject);request.end(payload);
+      });if(receive)request.setTimeout(timeout*1000,()=>request.destroy(Error('제한 시간 '+timeout+'초 안에 응답이 없었어요.')));request.on('error',reject);request.end(payload);
     });
     if(answer.location===undefined)return answer;if(hop>=httpLimits.redirects)throw Error('주소가 너무 여러 번 바뀌어서 멈췄어요.');
     const next=checkHttpUrl(answer.location,allowLocal,url);if(url.protocol==='https:'&&next.protocol!=='https:')throw Error('보안 연결(https)에서 http 주소로 넘어가는 응답은 받지 않아요.');
@@ -48,7 +50,7 @@ export async function gameHttp({method='GET',url:text,headers={},body='',timeout
     if(next.origin!==url.origin){sent={};if([307,308].includes(answer.status)&&payload.length)throw Error('다른 서버로 내용을 다시 보내라는 응답은 따르지 않아요: '+next.origin);}
     if(answer.status===303||[301,302].includes(answer.status)&&method==='POST'){method='GET';payload=Buffer.alloc(0);sent=Object.fromEntries(Object.entries(sent).filter(([k])=>k.toLowerCase()!=='content-type'));}url=next;
   }}catch(error){
-    if(signal?.aborted)throw Error('요청을 취소했어요.');if(stop.aborted)throw Error('제한 시간 '+timeout+'초 안에 응답이 없었어요.');
+    if(signal?.aborted)throw Error('요청을 취소했어요.');if(!receive&&stop.aborted)throw Error('제한 시간 '+timeout+'초 안에 응답이 없었어요.');
     throw error.code?Error('서버에 연결하지 못했어요 ('+error.code+'): '+url.host):error;
   }
 }

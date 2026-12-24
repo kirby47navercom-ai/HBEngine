@@ -78,13 +78,18 @@ const lost=[
   ['runtime','worldPartition','월드 파티션','먼 곳을 대신하는 메시가 없고, 셀을 읽을 때 더 끊길 수 있어요.','World partition without far stand-in meshes'],
   ['node','httpRequest','HTTP 요청 노드','요청이 항상 실패해요.','HTTP request nodes always fail'],
 ];
-export function windowsOnly(content){
+// Store services, updates and content packs live in the Windows game host; settings: the project's distribution settings, if any.
+export function windowsOnly(content,settings){
   const rows=new Map(),add=(row,where)=>{const r=rows.get(row[1])||{feature:row[2],result:row[3],english:row[4],where:[]};if(!r.where.includes(where)&&r.where.length<20)r.where.push(where);rows.set(row[1],r);};
   for(const [name,bytes] of content){
     const kind=assetKind(name);if(!['scene','prefab','blueprint'].includes(kind)||!Buffer.isBuffer(bytes))continue;let data;try{data=JSON.parse(bytes);}catch{continue;}
     for(const row of lost)if(row[0]==='runtime'&&kind==='scene'){const v=data.runtime?.[row[1]];if(v&&v!=='off')add(row,name);}
     const visit=value=>{if(!value||typeof value!=='object')return;if(typeof value.type==='string'&&value.properties&&value.properties.enabled!==false)for(const row of lost)if(row[0]==='component'&&row[1]===value.type)add(row,name);if(typeof value.key==='string'&&value.position)for(const row of lost)if(row[0]==='node'&&value.key.toLowerCase().startsWith(row[1].toLowerCase()))add(row,name);for(const v of Object.values(value))visit(v);};visit(data);
   }
+  const where=['배포 설정'],store=settings&&(settings.platform?.provider==='steam'||['achievements','stats','leaderboards'].some(k=>settings[k]?.length));
+  if(store)rows.set('store',{feature:'스토어 플랫폼',result:'업적·통계·순위표와 Steam 기능이 동작하지 않아요.',english:'Achievements, statistics, leaderboards and Steam features do not work',where});
+  if(settings?.update?.url)rows.set('update',{feature:'원격 업데이트',result:'업데이트를 확인하거나 받지 않아요.',english:'No remote updates',where});
+  if(settings?.packs?.length)rows.set('packs',{feature:'콘텐츠 팩(DLC)',result:'콘텐츠 팩을 불러올 수 없어요.',english:'Content packs cannot be loaded',where});
   return [...rows.values()];
 }
 // Windows ignores the case of file names, Linux does not: a reference must name the file exactly.
@@ -129,7 +134,7 @@ async function nodes(target,record,warnings){const out=[],found=[];for(const sys
 export async function buildUnix(record,profile,inputs,{dryRun=false,signal,onProgress=()=>{}}={}){
   const target=profile.target,{content,report}=inputs,mac=target==='macos',name=quote(profile.productName),warnings=[...report.warnings],cases=wrongCase(content);
   if(cases.length&&!mac)throw Error(caseError(cases));for(const c of cases)warnings.push('파일 이름의 대소문자가 달라요: '+c.in+'의 "'+c.written+'" → '+c.file);
-  const missing=windowsOnly(content);warnings.push(unixTargets[target].label+' 실제 시스템에서 시험하지 않은 빌드예요. 출시 전에 그 컴퓨터에서 직접 실행해 보세요.','게임 PC에 Chrome·Edge·Chromium이 없으면 기본 브라우저 탭에서 열려요.');
+  const missing=windowsOnly(content,report.distribution);warnings.push(unixTargets[target].label+' 실제 시스템에서 시험하지 않은 빌드예요. 출시 전에 그 컴퓨터에서 직접 실행해 보세요.','게임 PC에 Chrome·Edge·Chromium이 없으면 기본 브라우저 탭에서 열려요.');
   if(!mac&&systemFontText(content))warnings.push('화면 글자를 시스템 글꼴로 그려요. 한글 글꼴이 없는 Linux에서는 글자가 네모로 보여요(예: fonts-noto-cjk 설치 필요).');
   if(mac)warnings.push('Apple 개발자 서명과 공증이 없어 처음 실행할 때 macOS가 막아요. 시스템 설정의 개인정보 보호 및 보안에서 허용하거나, Mac에서 codesign과 notarytool로 서명하세요.');
   const facts={...report,target,renderer:(mac?'macOS':'Linux')+' 브라우저 창 · '+(report.renderBackend==='webgpu'?'WebGPU':'WebGL2'),testedOnTarget:false,windowsOnly:missing,warnings};

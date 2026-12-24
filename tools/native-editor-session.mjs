@@ -76,6 +76,7 @@ import {placementLevel,bakedRows} from './placement.mjs';
 import {loadPlugins,pluginMethods} from './project-plugins.mjs';
 import {partitionFields} from '../prototype/partition-settings.js';
 import {worldEditor} from './world-editor.mjs';
+import {distributionError,distributionRows,distributionLabels,distributionChoices} from '../prototype/distribution-settings.js';
 import {boundsReader} from './world-cells.mjs';
 
 const materialKinds = new Set(['material', 'materialfunction', 'materiallayer', 'materialblend']);
@@ -580,7 +581,8 @@ export function nativeEditorSession(bridge) {
     change(doc,next);
   }
   // The list of a component's JSON property (Spline points, collider paths): the details form shows its size as a field.
-  const jsonList=(doc,parts)=>{if(doc.kind!=='scene'||parts.length!==6||parts[0]!=='objects'||parts[2]!=='components'||parts[4]!=='properties')return false;return componentDefinitions[doc.data.objects[parts[1]]?.components?.[parts[3]]?.type]?.properties[parts[5]]?.type==='json';};
+  let publishing=null;
+  const jsonList=(doc,parts)=>{if(doc.kind==='distribution')return parts.length===1&&Object.hasOwn(distributionRows,parts[0]);if(doc.kind!=='scene'||parts.length!==6||parts[0]!=='objects'||parts[2]!=='components'||parts[4]!=='properties')return false;return componentDefinitions[doc.data.objects[parts[1]]?.components?.[parts[3]]?.type]?.properties[parts[5]]?.type==='json';};
   function fieldsFor(doc, parts) {
       if (doc.kind === 'text' || graphKind(doc)&&!gameplayGraphs.has(doc.kind)) throw Error('속성 편집 문서를 선택하세요.');
     let data = doc.data;
@@ -600,19 +602,21 @@ export function nativeEditorSession(bridge) {
     // The blueprint an object runs is always offered, so logic can be put on an object that is already placed.
     const sceneObject=doc.kind==='scene'&&parts.length===2&&parts[0]==='objects';if(sceneObject){const {blueprint,blueprintAsset='',...rest}=data;data={...rest,blueprintAsset};}
     const layerChoices=component&&layerNames&&(componentDefinitions[component.type]?.properties?.layer||componentDefinitions[component.type]?.properties?.renderLayer)?Array.from({length:32},(_,i)=>[String(i),i+': '+(layerNames[i]||'레이어 '+i)]):null;
+    if(doc.kind==='distribution'&&!parts.length)data=Object.fromEntries(Object.entries(data).filter(([key])=>key!=='name'));
     const size=jsonList(doc,parts)&&Array.isArray(data)?[{key:'length',label:'개수',type:'number',control:{kind:'text',value:String(data.length)}}]:[];
     return size.concat(Object.entries(data).filter(([key])=>!(key==='version'&&!parts.length)&&(!component||componentPropertyVisible(component.type,key,data))).map(([key,value]) => {
       const type = value === null ? 'null' : typeof value;
       const definition=component&&componentDefinitions[component.type]?.properties[key]||doc.kind==='gametest'&&!parts.length&&{scene:{label:'장면',type:'asset',assetKind:'scene'},blueprint:{label:'테스트 블루프린트',type:'asset',assetKind:'blueprint'},seconds:{label:'게임 시간 제한(초)'},passAtEnd:{label:'시간이 끝나면 통과'},timeoutSeconds:{label:'실제 시간 제한(초)'},inputs:{label:'입력'}}[key];
-      const label = definition?.label || fieldLabels[key] || value?.name || key;
+      const label = doc.kind==='distribution'?distributionLabels[key]||(value?.id?value.title||value.id:key):definition?.label || fieldLabels[key] || value?.name || key;
       const modelChoices=modelSettings?(key==='sourceUnit'?modelUnitChoices:key==='sourceUp'?modelUpChoices:null)
+        :doc.kind==='distribution'?distributionChoices[key]||(key==='stat'?[['','없음'],...doc.data.stats.map(s=>[s.id,s.title||s.id])]:null)
         :lodMode&&key==='mode'?[['distance','거리'],['screen','화면 높이']]:null;
       const control = modelChoices ? {kind:'select',value,options:modelChoices}
         : layerChoices&&(key==='layer'||key==='renderLayer')&&typeof value==='number' ? {kind:'select',value:String(value),options:layerChoices}
         : definition?.type==='select' ? {kind:'select',value,options:definition.choices.map(choice=>Array.isArray(choice)?choice:[choice,choice])}
         : type === 'object' ? {kind:'button',text:Array.isArray(value) ? `열기 (${value.length})` : '열기'}
         : type === 'boolean' ? {kind:'checkbox',checked:value}
-        : {kind:'text',value:String(value),disabled:key==='version' || type==='null'};
+        : {kind:'text',value:String(value),disabled:key==='version'&&doc.kind!=='distribution' || type==='null'};
       return {key, label, type, control, ...(definition?.type==='color'?{color:true}:{}),...(definition?.type==='asset'?{asset:definition.assetKind||''}:sceneObject&&key==='blueprintAsset'?{asset:'blueprint'}:{}),...(defaults&&Object.hasOwn(defaults,key)&&JSON.stringify(value)!==JSON.stringify(defaults[key])?{changed:true}:{})};
     }));
   }
@@ -657,6 +661,20 @@ export function nativeEditorSession(bridge) {
       }
       return {path:file};
     },
+    // Store platform, achievements, updates and content packs of the project: one settings asset, made on first use.
+    'project.distribution': async ()=>{project();return {path:await (await import('./distribution.mjs')).ensureDistribution(record)};},
+    'project.distributionWrite': async ({settings})=>{
+      if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('바꿀 배포 설정을 객체로 적어 주세요.');const {path}=await methods['project.distribution'](),doc=await loadDocument(path),next=structuredClone(doc.data);
+      for(const [key,value] of Object.entries(settings)){if(!Object.hasOwn(next,key)||['version','name'].includes(key))throw Error('배포 설정에 없는 항목이에요: '+key+'. 있는 항목: '+Object.keys(next).slice(2).join(', '));next[key]=Object.hasOwn(distributionRows,key)&&Array.isArray(value)?value.map((row,i)=>({...distributionRows[key](i+1),...row})):value&&typeof value==='object'&&!Array.isArray(value)?{...next[key],...value}:value;}
+      const problem=distributionError(next);if(problem)throw Error(problem);change(doc,next);await methods['document.save']({path,expectedRevision:await revision(doc)});return {path,settings:next};
+    },
+    // Update key, update files, content packs and the store folder (tools/publish.mjs); long ones are read with publishStatus.
+    'project.publish': async params=>{
+      project();if(publishing?.status==='running')throw Error('이미 배포 파일을 만들고 있어요.');if(!['status','key'].includes(params.action)&&tabs().some(doc=>doc.dirty))throw Error('배포 파일을 만들기 전에 변경한 문서를 저장하세요.');
+      const {publish}=await import('./publish.mjs'),target=record;if(['status','key'].includes(params.action)){const settings=target.manifest.distribution;if(params.action==='key'&&tabs().some(doc=>doc.path===settings&&doc.dirty))throw Error('배포 설정을 먼저 저장하세요.');const made=await publish(target,params);if(params.action==='key'&&settings){const open=documents.items.get(settings);if(open&&!open.dirty)await methods['document.reload']({path:settings,expectedRevision:await revision(open)});}return made;}
+      const job=publishing={status:'running',action:params.action,row:params.action==='pack'?'pack:'+params.pack:params.action,step:''};void publish(target,params,{onProgress:step=>{job.step=step;}}).then(result=>Object.assign(job,{status:'done',result}),error=>Object.assign(job,{status:'error',error:error.message}));return job;
+    },
+    'project.publishStatus': ()=>publishing||{status:'idle'},
     'project.buildProfiles': async ()=>{
       project();
       const {readBuildProfiles}=await import('./build-game.mjs');
@@ -677,7 +695,7 @@ export function nativeEditorSession(bridge) {
       const index=profiles.findIndex(item=>item.id===id);
       if(index<0)throw Error('빌드 프로필을 선택하세요.');
       const profile=profiles[index];
-      const editable=new Set(['name','productName','configuration','width','height','targetFrameRate','framePacing','scenes','nativeGraphicsAPI','mobile','windowsSigning','kiosk','target','windowsRuntime','windowsRenderer','windowsVersion','windowsIcon','splash']);
+      const editable=new Set(['name','productName','windowsVersion','windowsIcon','splash','configuration','width','height','targetFrameRate','framePacing','scenes','nativeGraphicsAPI','mobile','windowsSigning','kiosk','target','windowsRuntime','windowsRenderer','windowsVersion','windowsIcon','splash']);
       if(action==='delete')profiles.splice(index,1);
       else{
         if(!changes||typeof changes!=='object'||Array.isArray(changes)||Object.keys(changes).some(key=>!editable.has(key)))throw Error('편집할 빌드 설정을 확인하세요.');
@@ -2116,8 +2134,8 @@ export function nativeEditorSession(bridge) {
       if (field.type==='number' && typeof value==='string' && value.trim()) value=Number(value);
       if (typeof value!==field.type || typeof value==='number' && !Number.isFinite(value)) throw Error('속성 값의 형식을 확인하세요.');
       // List size: new items continue the last step of a list of vectors, other items repeat the last one.
-      if(key==='length'&&jsonList(doc,parts)){let list=doc.data;for(const part of parts)list=list[part];if(!Number.isInteger(value)||value<0||value>4096||!list.length&&value)throw Error('개수는 0~4096 사이 정수로 입력하세요.');
-        const next=structuredClone(list.slice(0,value));while(next.length<value){const a=next.at(-1),b=next.at(-2),step=[a,b].every(v=>Array.isArray(v)&&v.length&&v.every(Number.isFinite))&&a.length===b.length;next.push(step?a.map((v,i)=>v+(v-b[i])):structuredClone(a));}
+      if(key==='length'&&jsonList(doc,parts)){let list=doc.data;for(const part of parts)list=list[part];if(!Number.isInteger(value)||value<0||value>4096||!list.length&&value&&doc.kind!=='distribution')throw Error('개수는 0~4096 사이 정수로 입력하세요.');
+        const next=structuredClone(list.slice(0,value));if(doc.kind==='distribution')for(let i=1;next.length<value;i++){const row=distributionRows[parts[0]](i);if(!next.some(r=>r.id===row.id))next.push(row);}while(next.length<value){const a=next.at(-1),b=next.at(-2),step=[a,b].every(v=>Array.isArray(v)&&v.length&&v.every(Number.isFinite))&&a.length===b.length;next.push(step?a.map((v,i)=>v+(v-b[i])):structuredClone(a));}
         const pointer='/'+parts.map(pointerPart).join('/');change(doc,patchAsset(doc.kind,doc.data,[{op:'replace',path:pointer,value:next}]),'edit:'+pointer+':'+Date.now()+Math.random());return response(doc);}
       if(doc.kind==='lod'&&!parts.length&&key==='mode'&&value!==doc.data.mode){
         const next=structuredClone(doc.data);next.mode=value;
