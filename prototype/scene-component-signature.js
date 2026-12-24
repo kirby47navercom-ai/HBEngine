@@ -1,5 +1,5 @@
 import {objectComponents} from './scene-components.js';
-const visualTypes=new Set(['Rope2D','Cloth','RaycastVehicle','ReflectionProbe','MeshRenderer','SpriteRenderer','SpriteSkin','TilemapRenderer','SpriteMask','SortingGroup','ShadowCaster2D','CompositeShadowCaster2D','Decal','ParticleSystem','NavigationMesh','NavigationGrid','NavigationArea','Camera','DirectionalLight','PointLight','SpotLight','Light2D','Renderer2D','SkyLight','WaterBody']);
+const visualTypes=new Set(['Rope2D','Cloth','RaycastVehicle','ReflectionProbe','MeshRenderer','SpriteRenderer','SpriteSkin','TilemapRenderer','SpriteMask','SortingGroup','ShadowCaster2D','CompositeShadowCaster2D','Decal','ParticleSystem','NavigationMesh','NavigationGrid','NavigationArea','Camera','DirectionalLight','PointLight','SpotLight','Light2D','Renderer2D','SkyLight','WaterBody','WindResponse']);
 // A spline changes what is drawn only when its object repeats a mesh along it.
 const splineVisual=(object,c)=>(c.type==='Spline'||c.type==='SplineMesh')&&objectComponents(object).some(m=>m.type==='SplineMesh'||m.type==='WaterBody');
 // Waves, colours and foam reach the shader every frame; only the shape rebuilds the water mesh.

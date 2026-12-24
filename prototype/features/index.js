@@ -12,6 +12,7 @@ import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
 import {feature as localFog} from './local-fog.js';
 import {feature as water} from './water.js';
+import {feature as wind} from './wind.js';
 import {feature as testing} from './testing.js';
 export const features=[
   spline,
@@ -24,6 +25,7 @@ export const features=[
   uiNavigation,
   video,
   water,
+  wind,
 ];
 export const featureNodes=(list=features)=>list.flatMap(f=>(f.nodes||[]).map(n=>({...n,feature:f.id})));
 export const featureComponents=(list=features)=>Object.fromEntries(list.flatMap(f=>Object.entries(f.components||{}).map(([type,c])=>[type,{...c,feature:f.id}])));

@@ -4,11 +4,25 @@
 // sun shadows, point lights, probes and screen reflections work on it like on every other surface.
 #include <cstddef>
 namespace hb::gpu {
-inline constexpr std::uint32_t natureWaterFlag=1048576u;
+inline constexpr std::uint32_t natureWindFlag=524288u,natureWaterFlag=1048576u;
 inline constexpr std::size_t natureBytes=(44+16*22)*16;
 inline constexpr const char* sceneNatureDeclarations=R"HLSL(
 struct HBWater{float4 center,frame,grid,deep,absorb,flow,wave[8],motion[8];};
 cbuffer Nature:register(b4){float4 hbNatureInfo,hbWind[3],hbWindVolumes[40];HBWater hbWaters[16];};
+// Same as windAt() in prototype/wind.js. phase: 0 now, 1 the previous frame.
+float3 hbWindAt(float3 p,uint phase){
+ float3 d=hbWind[0].xyz,f=phase?hbWind[2].xyz:hbWind[1].xyz;float along=dot(d,p)*hbWind[1].w,across=(p.z*d.x-p.x*d.z)*hbWind[1].w;
+ float gust=.5*sin(along+across*.35+f.x)+.3*sin(along*2.3-across*.9+f.y)+.2*sin(along*4.7+across*1.6+f.z);float3 w=d*hbWind[0].w*max(0,1+hbWind[2].w*gust);
+ [loop]for(uint i=0;i<(uint)hbNatureInfo.y;i++){float4 q=float4(p,1),v=hbWindVolumes[i*5+3],o=hbWindVolumes[i*5+4];float3 at=float3(dot(hbWindVolumes[i*5],q),dot(hbWindVolumes[i*5+1],q),dot(hbWindVolumes[i*5+2],q)),a=abs(at);float edge=1-(o.y>.5?length(at):max(a.x,max(a.y,a.z)));if(edge<=0)continue;
+  float3 r=p-v.xyz;w+=(v.w!=0?r/max(length(r),1e-3)*v.w:v.xyz)*smoothstep(0,1,edge/o.x)*(phase?o.w:o.z);}
+ return w;}
+// World offset of a point of a plant: it leans over like a rod fixed at the ground, so nothing gets longer, and leaves shiver.
+// ponytail: normals keep their upright direction; turn them too if strong wind ever looks wrongly lit.
+float3 hbSway(float3 at,float3 root,float tall,float flexibility,float flutter,uint phase){
+ float up=at.y-root.y,part=saturate(up/max(tall,1e-4));if(up<=0)return 0;float3 w=hbWindAt(root,phase);w.y=0;float speed=length(w);if(speed<1e-4)return 0;w/=speed;
+ float beat=phase?hbNatureInfo.w:hbNatureInfo.z,power=1-exp(-speed*flexibility*.05),lean=1.2*power*part*(1+.12*sin(beat+dot(root.xz,float2(1.7,2.3))));
+ float3 leaf=float3(sin(beat*2+dot(at,float3(9.1,5.3,3.7)/max(tall,.1))),.6*sin(beat*3+dot(at,float3(4.3,8.9,7.1)/max(tall,.1))),cos(beat*2+dot(at,float3(6.7,2.9,8.3)/max(tall,.1))));
+ return w*up*sin(lean)-float3(0,up*(1-cos(lean)),0)+leaf*flutter*tall*.04*part*power;}
 // Same sum as displaced() in prototype/water.js. phase: 0 now, 1 the previous frame. Waves shorter than two cells fade out.
 float3 hbWaterWave(HBWater w,float2 p,uint phase,float cell,out float3 slope){float3 o=0;slope=float3(0,1,0);[unroll]for(uint i=0;i<8;i++){float4 a=w.wave[i],b=w.motion[i];float fade=saturate(3.14159265/(a.z*max(cell,1e-4))-1),s,c;sincos(a.z*dot(a.xy,p)+b[phase],s,c);o+=float3(a.x*b.z*c,a.w*s,a.y*b.z*c)*fade;slope-=float3(a.x*a.w*c,b.z*s,a.y*a.w*c)*a.z*fade;}return o;}
 float hbWaterHash(float2 p){float3 q=frac(p.xyx*float3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return frac((q.x+q.y)*q.z);}
