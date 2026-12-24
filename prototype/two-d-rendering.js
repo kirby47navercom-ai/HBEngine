@@ -35,7 +35,7 @@ export function spriteMaskUniforms(material){
 // Mask textures are allocated only for an actually used combination of masks.
 // They are shared by sprites with the same scope/range and released when unused.
 export class TwoDRendering{
-  constructor(){this.changes=subscribeObjectChanges();this.block=null;this.targets=new Map();this.maskScene=new THREE.Scene();this.size=new THREE.Vector2();this.clear=new THREE.Color();this.lighting=new TwoDLighting();}
+  constructor(){this.changes=null;this.block=null;this.targets=new Map();this.maskScene=new THREE.Scene();this.size=new THREE.Vector2();this.clear=new THREE.Color();this.lighting=new TwoDLighting();}
   prepare(renderer,scene,camera,groups,layers,{lights=true,matricesCurrent=false}={}){
     layers??=defaultSortingLayers;
     const displayCounts=scene.userData.hbDisplayColorCounts={display:0,sceneColors:0,transparent:false};
@@ -57,7 +57,7 @@ export class TwoDRendering{
     // Objects announced within the last BLOCK_AGE frames do not join a new block (a moving sprite seen clean between two
     // physics steps would otherwise drop the block, and with it a full re-sort, every time it moves).
     const frame=this.blockFrame=(this.blockFrame||0)+1,recent=this.recentChanges??=new WeakMap();
-    for(const o of this.changes){recent.set(o,frame);if(block?.objects.has(o))block=null;}this.changes.clear();
+    this.changes??=subscribeObjectChanges();for(const o of this.changes){recent.set(o,frame);if(block?.objects.has(o))block=null;}this.changes.clear();
     if(block&&(!camera.isOrthographicCamera||!direction.equals(block.direction)||layers!==block.layers||countDisplay||!staticConfig.enabled||revisionConfig.verify||block.epoch!==listCacheConfig.epoch||!listCacheConfig.trusted))block=null;
     let blockSeen=0;
     for(let i=0;i<groups.length;i++){const g=groups[i];if(block&&g.hbBlock2D===block.token){blockSeen++;records[i]=BLOCK_HELD;any2D=true;continue;}if(!countDisplay&&g.hbHost!==undefined&&!g.hbHost.twoD){records[i]=HOST_HELD;continue;}const r=staticGroupRecord(g);records[i]=r;let fl=r&&staticFlags.get(g);if(fl&&(fl.transform!==r.updatedTransform||fl.components!==r.updatedComponents||fl.parent!==g.parent))fl=null;
@@ -138,5 +138,5 @@ export class TwoDRendering{
     return {renderers:entries.length,maskPasses:used.size,maskTargets:this.targets.size,...lighting};
   }
   disposeMasks(){for(const target of this.targets.values())target.dispose();this.targets.clear();this.emptyMask?.dispose();this.emptyMask=null;this.maskScene.clear();}
-  dispose(){this.disposeMasks();this.lighting.dispose();this.lastRoots=null;this.block=null;this.changes.clear();}
+  dispose(){this.disposeMasks();this.lighting.dispose();this.lastRoots=null;this.block=null;if(this.changes)unsubscribeObjectChanges(this.changes);this.changes=null;}
 }

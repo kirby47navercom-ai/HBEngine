@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {probeVideo} from '../media-probe.js';
-import {enabledComponent} from '../scene-components.js';
+import {enabledComponent,objectsWith} from '../scene-components.js';
 import {videoSurface} from '../video-surface.js';
 const skipKeys=['escape',' ','enter','gamepad_facebutton_bottom','gamepad_special_right'];
 
@@ -109,7 +109,7 @@ export const runtime={id:'video',create(host){
       cutsceneState(){return {playing:!!cutscene,time:cutscene?.time||0,duration:cutscene?.info?.duration||0};},
     },
     async step(vm,delta,rawDelta){
-      for(const o of vm.objects){const p=enabledComponent(o,'VideoPlayer');if(p&&!started.has(o)&&o.poolActive!==false){started.add(o);if(p.playOnStart&&p.clip)await start(vm,o,p.clip);}}
+      for(const o of objectsWith(vm.objects,'VideoPlayer')){const p=enabledComponent(o,'VideoPlayer');if(p&&!started.has(o)&&o.poolActive!==false){started.add(o);if(p.playOnStart&&p.clip)await start(vm,o,p.clip);}}
       for(const p of [...live(),...(cutscene?[cutscene]:[])]){
         if(vm.object(p.owner.id)!==p.owner||p.owner.poolActive===false||!p.cutscene&&!enabledComponent(p.owner,'VideoPlayer')){await release(vm,p,'stopped');if(p.owner.poolActive===false)started.delete(p.owner);continue;}
         if(!p.cutscene)p.settings=enabledComponent(p.owner,'VideoPlayer');

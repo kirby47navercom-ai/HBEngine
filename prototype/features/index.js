@@ -10,6 +10,7 @@ import {feature as crowd} from './crowd.js';
 import {feature as uiNavigation} from './ui-navigation.js';
 import {feature as splitScreen} from './split-screen.js';
 import {feature as rayTracing} from './ray-tracing.js';
+import {feature as adaptiveQuality} from './adaptive-quality.js';
 import {feature as upscaling} from './upscaling.js';
 import {feature as outline} from './outline.js';
 import {feature as http} from './http.js';
@@ -48,6 +49,7 @@ export const features=[
   splitScreen,
   testing,
   uiNavigation,
+  adaptiveQuality,
   upscaling,
   vfx,
   video,

@@ -7,12 +7,13 @@ import {spawn} from 'node:child_process';
 import {Euler,Quaternion,Vector3} from 'three';
 import {createProject} from './project-manifest.mjs';
 import {playerExecutable} from './mcp-play.mjs';
+import {defaultSurface} from '../prototype/model.js';
 import {createPlacedObject} from '../prototype/placement-catalog.js';
 import {makeSceneComponent} from '../prototype/scene-components.js';
 const root=path.resolve(import.meta.dirname,'..');
 // place('cube',{id,position,scale,color}, {ComponentType:{property}})
 export function place(key,{id,color,...values}={},components={}){
-  const o={...createPlacedObject(key,{position:values.position||[0,0,0]}),...(id?{id,name:id}:{}),...values,...(color?{color}:{})};
+  const o={...createPlacedObject(key,{position:values.position||[0,0,0]}),...(id?{id,name:id}:{}),...values,...(color?{materialSurface:{...defaultSurface,color}}:{})};
   for(const [type,properties] of Object.entries(components)){const old=o.components.find(c=>c.type===type);if(old)Object.assign(old.properties,properties);else o.components.push(makeSceneComponent(type,properties));}return o;
 }
 let count=0;

@@ -73,7 +73,7 @@ function staticUpdateMatrixWorld(force){
 }
 // Called by the runtime for each object's visual root.
 export function watchStaticGroup(group,object){
- if(!group||records.has(group))return;changes??=subscribeObjectChanges();
+ if(!group||records.has(group))return;changes??=subscribeObjectChanges();if(changes.size>2000)drain();// a game that draws nothing never drains it otherwise
  const record={object,known:-1,knownParent:null,eligible:false,eligibleComponents:-1,updatedTransform:-1,updatedComponents:-1,sphere:new Sphere(),sphereValid:false,box:new Box3(),boxValid:false};records.set(group,record);let list=objectRecords.get(object);if(!list)objectRecords.set(object,list=[]);list.push(record);
  Object.defineProperty(group,'hbStaticRecord',{value:record,writable:true,configurable:true,enumerable:false});
  Object.defineProperty(group,'updateMatrixWorld',{value:staticUpdateMatrixWorld,writable:true,configurable:true,enumerable:false});

@@ -1,3 +1,4 @@
+import {frameCost,blueprintKey} from './frame-cost.js';
 import {lookupRuntimeObject,primeRuntimeObjectLookup} from './runtime-object-lookup.js';
 import {blueprintClassKey,assertBlueprintMemberAccess,assertBlueprintInterfaceImplementation} from './blueprint-access.js';
 import {snapshotNativeMetadata} from './native-model.js';
@@ -30,6 +31,10 @@ export const runtimeKeys=new Set([...events,...Object.keys(pure),...adapters,...
 watchPluginFeatures((added,removed)=>{for(const n of featureNodes(removed)){events.delete(n.key);runtimeKeys.delete(n.key);}for(const n of featureNodes(added)){if(n.kind==='event')events.add(n.key);runtimeKeys.add(n.key);}});
 export class BlueprintRuntime {
   constructor(objects,bindings,hooks={}){
+    if(frameCost.active){// performance runs: time per node and per C++ call
+      const {execute}=this,owner=id=>this.object(id)?.blueprintAsset||this.object(id)?.name||'?';this.execute=async(n,f,arrival)=>{const cost=frameCost.active,depth=cost?.enter(blueprintKey(owner(f.b.self),f.b.self,n.id));try{return await execute.call(this,n,f,arrival);}finally{cost?.leave(depth);}};
+      if(hooks.native){const native=hooks.native;hooks={...hooks,native:async(request,build)=>{const cost=frameCost.active,depth=cost?.enter(blueprintKey(owner(request.self),request.self,'C++'));try{return await native(request,build);}finally{cost?.leave(depth);}}};}
+    }
     this.objects=objects;if(bindings.length)primeRuntimeObjectLookup(this,bindings.map(row=>row.self));this.hooks=hooks;this.nativeMetadataSnapshots=new WeakMap();this.inputState=hooks.inputState||new RuntimeInput();this.inputQueue=Promise.resolve();this.inputEpoch=0;this.core=createCorePreview(hooks.now);this.values=this.core.values;this.referenceWarnings=new Set();this.bindings=bindings.map(row=>{if(row.retained&&hooks.game?.binding)return hooks.game.binding;const binding=this.makeBinding(row);if(this.object(row.self)?.frameworkRole==='gameInstance')hooks.game?.bind(binding);return binding;});for(const b of this.bindings)for(const [key,value] of this.inputState.keys)b.input.set(key,value);
     installBlueprintInstances(this.objects,this.bindings.filter(b=>this.object(b.self)?.frameworkRole!=='gameInstance'||!hooks.game?.initialized));
     this.jobs=[];this.timelines=new Map();this.subscriptions=new Map();this.scopes=new Set();this.active=false;this.paused=false;this.pending=null;this.steps=0;this.overlaps=new Map();this.hits=new Map();this.contactBindings=new WeakMap();this.contactSerial=0;this.generation=0;this.depth=0;this.stepRemaining=null;this.debugTarget=null;this.running=null;

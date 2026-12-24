@@ -6,6 +6,7 @@ import {runtime as crowd} from './crowd-runtime.js';
 import {runtime as uiNavigation} from './ui-navigation-runtime.js';
 import {runtime as splitScreen} from './split-screen-runtime.js';
 import {runtime as rayTracing} from './ray-tracing-runtime.js';
+import {runtime as adaptiveQuality} from './adaptive-quality-runtime.js';
 import {runtime as upscaling} from './upscaling-runtime.js';
 import {runtime as outline} from './outline-runtime.js';
 import {runtime as http} from './http-runtime.js';
@@ -26,6 +27,7 @@ import {runtime as multiplayer} from './multiplayer-runtime.js';
 import {runtime as proceduralPlacement} from './procedural-placement-runtime.js';
 import {runtime as vr} from './vr-runtime.js';
 import {pluginOfKey,missingPluginMessage} from './index.js';
+import {costOf} from '../frame-cost.js';
 export const runtimes=[
   spline,
   characterMovement,
@@ -45,6 +47,7 @@ export const runtimes=[
   splitScreen,
   testing,
   uiNavigation,
+  adaptiveQuality,
   upscaling,
   vfx,
   video,
@@ -69,10 +72,10 @@ export function createFeatureRuntime(host,list=runtimes){
     has:key=>services.has(key)||pluginOfKey(key)!==null,
     async call(key,args,context){const run=services.get(key);if(run)return await run(args,context)||{};const id=pluginOfKey(key);
       throw Error(failed.has(id)?'플러그인 "'+id+'"이(가) 시작하지 못해 "'+key+'"을(를) 실행할 수 없어요: '+failed.get(id):pluginRuntimes.some(r=>r.id===id)?'플러그인 "'+id+'"의 runtime.js에 "'+key+'" 처리가 없어요.':missingPluginMessage(key));},
-    async step(vm,delta,rawDelta){for(const f of live)if(f.step)await f.step(vm,delta,rawDelta);},
+    async step(vm,delta,rawDelta){for(const f of live)if(f.step)await costOf('feature:'+f.id,()=>f.step(vm,delta,rawDelta));},
     // pose: after animation wrote the bones, before physics. late: after physics and sequences, before attachments and drawing; a ragdoll writes after a control rig.
-    async pose(vm,delta){for(const f of live)if(f.pose)await f.pose(vm,delta);},
-    async late(vm,delta){for(const f of live)if(f.late)await f.late(vm,delta);},
+    async pose(vm,delta){for(const f of live)if(f.pose)await costOf('feature:'+f.id,()=>f.pose(vm,delta));},
+    async late(vm,delta){for(const f of live)if(f.late)await costOf('feature:'+f.id,()=>f.late(vm,delta));},
     dispose(){let first;for(const f of live)try{f.dispose?.();}catch(error){first??=error;}if(first)throw first;},
   };
 }

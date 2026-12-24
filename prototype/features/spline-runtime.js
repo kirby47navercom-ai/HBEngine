@@ -1,5 +1,5 @@
 import {Euler,Matrix4,Quaternion,Vector3} from 'three';
-import {componentDefaultValues,enabledComponent,objectComponents} from '../scene-components.js';
+import {componentDefaultValues,enabledComponent,objectComponents,objectsWith} from '../scene-components.js';
 import {sceneWorldMatrix} from '../scene-runtime.js';
 import {directionRotation,splineCurve,splinePlacements} from '../spline-curve.js';
 
@@ -53,7 +53,7 @@ export const runtime={id:'spline',create(host){
     splineMeshInfo(a,{binding,vm}){const o=host.target(a,binding,vm),rows=splinePlacements(component(o,'Spline','Spline'),component(o,'SplineMesh','Spline Mesh'));if(!rows.length)return {count:0,position:[0,0,0],rotation:[0,0,0]};return {count:rows.length,...rows[indexOf(a.index,rows)]};}},
   async step(vm,delta){
     if(!(delta>0))return;
-    for(const o of [...vm.objects]){if(o.poolActive===false){followers.delete(o);continue;}if(!o.components)continue;
+    for(const o of objectsWith(vm.objects,'SplineMovement','Spline')){if(o.poolActive===false){followers.delete(o);continue;}if(!o.components)continue;
       const p=enabledComponent(o,'SplineMovement');if(p)await follow(o,p,vm,delta);
       const s=enabledComponent(o,'Spline');if(s?.debugDraw&&host.hooks.debugDraw){const {curve,points}=curveOf(o,vm),v=curve.vertices,skip=Math.max(1,Math.ceil((v.length-1)/256));for(let i=0;i<v.length-1;i+=skip)host.hooks.debugDraw({shape:'line',start:v[i],end:v[Math.min(v.length-1,i+skip)],color:[1,.85,.2],duration:0},vm);
         for(const center of points.slice(0,64))host.hooks.debugDraw({shape:'box',center,extent:[.06,.06,.06],color:[1,.5,.1],duration:0},vm);}

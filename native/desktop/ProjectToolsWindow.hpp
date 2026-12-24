@@ -1,7 +1,7 @@
 #pragma once
 // One small window for what a project brings along: 창 > 자동 테스트 (results of the user's own tests), 플러그인 (on/off and the
 // trust decision) and 편집기 스크립트 (run, progress, stop). All state comes from the session commands test.*, plugin.* and
-// script.*, and 배포 도구 (update key, update files, content packs, store folder) from project.publish; the trust decision is only possible here because the AI bridge refuses plugin.trust.
+// script.*, the performance table (성능 검사) from performance.*, and 배포 도구 (update key, update files, content packs, store folder) from project.publish; the trust decision is only possible here because the AI bridge refuses plugin.trust.
 #include "EditorEnglish.hpp"
 #include "EditorPanelBase.hpp"
 #include <commctrl.h>
@@ -14,7 +14,7 @@
 class ProjectToolsWindow {
 public:
     using Json=EditorPanelBase::Json;
-    enum class Mode{Tests,Plugins,Scripts,Publish};
+    enum class Mode{Tests,Plugins,Scripts,Publish,Performance};
     struct Host {
         std::function<Json(const char*,Json)> request;
         std::function<void()> changed;                  // plugins or documents changed: refresh the editor
@@ -33,9 +33,9 @@ public:
     void show(HWND owner,Mode next,Host settings){
         host=std::move(settings);if(!frame||!IsWindow(frame))create(owner);
         mode=next;selected.clear();results=Json::object();for(const HWND h:{list,detail,buttons[0],buttons[1],buttons[2],buttons[3]})SendMessageW(h,WM_SETFONT,WPARAM(host.font),TRUE);
-        SetWindowTextW(frame,tr(mode==Mode::Tests?L"자동 테스트":mode==Mode::Plugins?L"플러그인":mode==Mode::Publish?L"배포 도구":L"편집기 스크립트").c_str());
+        SetWindowTextW(frame,tr(mode==Mode::Tests?L"자동 테스트":mode==Mode::Plugins?L"플러그인":mode==Mode::Scripts?L"편집기 스크립트":mode==Mode::Publish?L"배포 도구":L"성능 검사").c_str());
         while(ListView_DeleteColumn(list,0)){}
-        const wchar_t* columns[4][3]={{L"이름",L"결과",L"시간"},{L"이름",L"상태",L"버전"},{L"이름",L"상태",L"플러그인"},{L"이름",L"상태",L"버전"}};const int widths[]={270,110,90};
+        const wchar_t* columns[5][3]={{L"이름",L"결과",L"시간"},{L"이름",L"상태",L"버전"},{L"이름",L"상태",L"플러그인"},{L"이름",L"상태",L"버전"},{L"측정 항목",L"측정값",L"예산"}};const int widths[]={270,110,90};
         for(int i=0;i<3;i++){auto label=tr(columns[int(mode)][i]);LVCOLUMNW column{};column.mask=LVCF_TEXT|LVCF_WIDTH;column.cx=S(widths[i]);column.pszText=label.data();ListView_InsertColumn(list,i,&column);}
         refresh();ShowWindow(frame,host.hidden?SW_HIDE:SW_SHOWNORMAL);if(!host.hidden)SetForegroundWindow(frame);
     }
@@ -44,7 +44,7 @@ public:
     // Reads the running job once; false when nothing runs (any more).
     bool poll(){
         if(!running)return false;
-        const Json state=host.request(mode==Mode::Tests?"test.status":mode==Mode::Publish?"project.publishStatus":"script.status",Json::object());job=state;running=state.value("status",std::string())=="running";
+        const Json state=host.request(mode==Mode::Tests?"test.status":mode==Mode::Performance?"performance.status":mode==Mode::Publish?"project.publishStatus":"script.status",Json::object());job=state;if(mode==Mode::Performance)items=state.value("table",Json::array());running=state.value("status",std::string())=="running";
         if(mode==Mode::Tests)for(const auto& row:state.value("results",Json::array()))results[row.value("test",std::string())]=row;
         if(!running){KillTimer(frame,1);if(mode==Mode::Scripts&&host.changed)host.changed();if(mode==Mode::Publish){refresh();return false;}}
         fill();return running;
@@ -98,12 +98,14 @@ private:
     void refresh(){
         if(mode==Mode::Tests){items=host.request("test.list",Json::object()).at("tests");job=host.request("test.status",Json::object());for(const auto& row:job.value("results",Json::array()))results[row.value("test",std::string())]=row;}
         else if(mode==Mode::Plugins){items=host.request("plugin.list",Json::object()).at("plugins");job=Json::object();}
+        else if(mode==Mode::Performance){job=host.request("performance.status",Json::object());items=job.value("table",Json::array());}
         else if(mode==Mode::Publish){publish=host.request("project.publish",{{"action","status"}});items=publish.at("rows");job=host.request("project.publishStatus",Json::object());}
         else{scripts=host.request("script.list",Json::object());items=scripts.at("scripts");job=host.request("script.status",Json::object());}
         running=job.value("status",std::string())=="running";if(running)SetTimer(frame,1,300,nullptr);
         if(!current())selected=items.empty()?std::string():key(items.at(0));fill();
     }
     std::wstring state(const Json& row)const{
+        if(mode==Mode::Performance)return wide(row.value("value",std::string()))+(row.contains("ok")?L" · "+tr(row.at("ok").get<bool>()?L"통과":L"초과"):L"");
         if(mode==Mode::Tests){const auto found=results.find(row.value("path",std::string()));if(found!=results.end())return tr(found->value("ok",false)?L"통과":L"실패");
             if(row.contains("error"))return tr(L"오류");return running&&job.value("test",std::string())==row.value("name",std::string())?tr(L"실행 중"):L"";}
         if(mode==Mode::Scripts){if(job.value("script",std::string())!=row.value("id",std::string()))return row.contains("plugin")||scripts.value("state",std::string())=="ready"?L"":stateName(scripts.value("state",std::string()));
@@ -115,9 +117,9 @@ private:
     void fill(){
         filling=true;SendMessageW(list,WM_SETREDRAW,FALSE,0);
         if(ListView_GetItemCount(list)!=int(items.size())){ListView_DeleteAllItems(list);for(int i=0;i<int(items.size());++i){LVITEMW item{};item.iItem=i;ListView_InsertItem(list,&item);}}
-        for(int i=0;i<int(items.size());++i){const auto& row=items.at(i);auto name=wide(row.value("title",row.value("name",std::string()))),status=state(row),third=std::wstring();
+        for(int i=0;i<int(items.size());++i){const auto& row=items.at(i);auto name=mode==Mode::Performance?tr(wide(row.value("name",std::string())).c_str()):wide(row.value("title",row.value("name",std::string()))),status=state(row),third=std::wstring();
             if(mode==Mode::Tests){const auto found=results.find(row.value("path",std::string()));if(found!=results.end()){wchar_t time[32];swprintf(time,32,L"%.1fs",found->value("durationMs",0.0)/1000);third=time;}}
-            else third=wide(row.value(mode==Mode::Scripts?"plugin":"version",std::string()));if(mode==Mode::Publish)name=tr(name.c_str());
+            else third=wide(row.value(mode==Mode::Performance?"budget":mode==Mode::Scripts?"plugin":"version",std::string()));
             ListView_SetItemText(list,i,0,name.data());ListView_SetItemText(list,i,1,status.data());ListView_SetItemText(list,i,2,third.data());
             if(key(row)==selected)ListView_SetItemState(list,i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);}
         SendMessageW(list,WM_SETREDRAW,TRUE,0);InvalidateRect(list,nullptr,TRUE);filling=false;update();
@@ -131,6 +133,10 @@ private:
                 if(found!=results.end()){line(wide(found->value("message",std::string())));for(const auto& failure:found->value("failures",Json::array())){line(wide("- "+failure.value("message",std::string())));line(wide("  "+failure.value("blueprint",std::string())+" · "+failure.value("title",std::string())));}
                     for(const auto& log:found->value("logs",Json::array()))line(wide("> "+log.value("message",std::string())));}}
             line(wide(job.value("error",std::string())));
+        }else if(mode==Mode::Performance){
+            button(0,L"측정",!running);button(1,L"플레이한 길로 측정",!running);button(2,L"중지",running);button(3,L"다시 읽기",!running);
+            if(running)line(tr(L"실행 중")+L" "+std::to_wstring(job.value("run",0))+L" / "+std::to_wstring(job.value("runs",0)));
+            for(const auto& row:job.value("details",Json::array()))line(wide(row.get<std::string>()));line(wide(job.value("error",std::string())));
         }else if(mode==Mode::Plugins){
             const bool readable=row&&row->value("version",std::string())!="";
             button(0,row&&row->value("enabled",false)?L"끄기":L"켜기",readable);button(1,row&&row->value("trusted",false)?L"신뢰 해제":L"신뢰…",row&&row->value("code",false));button(2,L"새로 고침",true);button(3,L"폴더",true);
@@ -159,6 +165,7 @@ private:
             if(i<2){Json params=Json::object();if(i==1)params["tests"]=Json::array({row.at("path")});results=Json::object();host.request("test.run",params);started({{"status","running"}});}
             else if(i==2)host.request("test.cancel",Json::object());else host.open(row.at("path").get<std::string>());return;
         }
+        if(mode==Mode::Performance){if(i<2)started(host.request("performance.run",i==1?Json{{"camera","recorded"}}:Json::object()));else if(i==2)host.request("performance.cancel",Json::object());else refresh();return;}
         if(mode==Mode::Publish){
             if(i==0){Json made=host.request("project.publish",{{"action",row.at("action")},{"pack",row.value("pack",std::string())}});if(made.value("status",std::string())=="running")started(std::move(made));else refresh();}
             else if(i==1)host.open(publish.at("settings").get<std::string>());else if(i==2)refresh();

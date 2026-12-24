@@ -1,7 +1,7 @@
 import {OrcaCrowd} from './orca-crowd.js';
 import {avoidCrowd,crowdIndex,getNavigationMesh} from './navigation-mesh.js';
 import {findNavigationPath} from './scene-systems.js';
-import {enabledComponent,validComponentProperties} from './scene-components.js';
+import {enabledComponent,objectsWith,validComponentProperties} from './scene-components.js';
 import {sceneWorldPosition,setSceneWorldPosition} from './scene-runtime.js';
 
 const zero=()=>[0,0,0],length=v=>Math.hypot(...v),motor=o=>['CharacterMovement','CharacterMovement2D','TopDownMovement2D','PawnMovement'].some(t=>enabledComponent(o,t));
@@ -29,7 +29,7 @@ export class NavigationRuntime extends Map {
  inspect(){return{paths:this.size,planes:Object.fromEntries([...this.solvers].map(([p,s])=>[p,s.inspect()]))};}
  tick(delta,objects){
   if(!this.size){for(const s of this.solvers.values())s.release();this.solvers.clear();return;}
-  const agents=objects.flatMap(o=>{const p=enabledComponent(o,'NavigationAgent');return p&&o.poolActive!==false?[{o,p,current:sceneWorldPosition(o,objects),plane:plane(o,p,objects)}]:[];}),byId=new Map(agents.map(a=>[a.o.id,a])),pending=[];
+  const agents=objectsWith(objects,'NavigationAgent').flatMap(o=>{const p=enabledComponent(o,'NavigationAgent');return p&&o.poolActive!==false?[{o,p,current:sceneWorldPosition(o,objects),plane:plane(o,p,objects)}]:[];}),byId=new Map(agents.map(a=>[a.o.id,a])),pending=[];
   for(const [id,state] of this){
    const agent=byId.get(id);if(!agent){this.delete(id);const o=objects.find(o=>o.id===id);if(o)delete o.navigationControl;continue;}
    const {o,p,current}=agent;state.plane=agent.plane;state.preferred=zero();state.velocity=state.velocity||zero();state.neighbors=0;state.infeasible=false;

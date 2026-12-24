@@ -20,7 +20,8 @@ function notify(o){for(const changes of subscribers)changes.add(o);}
 // componentSerial counts every announced component change (a cheap "did any object's components change" test).
 let componentSerial=0;export const componentRevisionSerial=()=>componentSerial;
 // Last COMPONENT_LOG announced component changes (object per serial): filtered lists re-test only those objects.
-const COMPONENT_LOG=65536,componentLog=new Array(COMPONENT_LOG);
+// The log keeps destroyed objects alive until it wraps, so it is short; a list that is further behind is rebuilt.
+const COMPONENT_LOG=4096,componentLog=new Array(COMPONENT_LOG);
 // Every announced change (transform or components) advances serial.
 export const revisionSerialNow=()=>serial;
 // Filtered object lists (and an id map) per list, reused while the list (watched mutators and length) and every
