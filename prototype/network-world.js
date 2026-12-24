@@ -66,7 +66,7 @@ export class ServerWorld extends NetworkWorldBase{
     for(const player of this.session.players.values()){
       const object=player.pawn&&this.vm.object(player.pawn);if(!object||player.id===this.session.me)continue;
       // Exactly one command per server step: a client that sends faster gains nothing, one that sends nothing stands still.
-      let command=player.commands.get(this.tick);if(command)player.missed=0;else{player.missed++;if(player.last)player.missedTotal=(player.missedTotal||0)+1;command=player.last&&player.connected&&player.missed<15?{...player.last,jump:false}:{direction:[0,0,0],look:player.last?.look||object.rotation.slice(),jump:false,crouch:player.last?.crouch||false};}
+      let command=player.commands.get(this.tick);if(command)player.missed=0;else{player.missed++;if(player.last)player.missedTotal=(player.missedTotal||0)+1;player.longest=Math.max(player.longest||0,player.missed);command=player.last&&player.connected&&player.missed<15?{...player.last,jump:false}:{direction:[0,0,0],look:player.last?.look||object.rotation.slice(),jump:false,crouch:player.last?.crouch||false};}
       player.last=command;
       for(const tick of player.commands.keys())if(tick<=this.tick)player.commands.delete(tick);
       const p=this.byObject.get(object)?.settings;if(p&&!p.prediction)continue;
@@ -174,7 +174,7 @@ export class ServerWorld extends NetworkWorldBase{
   }
   rpc(packet){this.session.rpc(this,packet);}
   receiving(event){this.caller=event?.sender||null;const player=event&&this.session.players.get(event.sender);if(player)player.rpcView=event.view;else for(const p of this.session.players.values())delete p.rpcView;}
-  stats(){return {tick:this.tick,objects:this.entries.size,sendRate:1/(this.interval*this.step),sendMs:this.sends?this.sendMs/this.sends:0,players:[...this.session.players.values()].filter(p=>p.link&&p.connection).map(p=>({id:p.id,waiting:p.link.dirty.size,stateBytes:p.link.bytes,missedCommands:p.missedTotal||0}))};}
+  stats(){return {tick:this.tick,objects:this.entries.size,sendRate:1/(this.interval*this.step),sendMs:this.sends?this.sendMs/this.sends:0,players:[...this.session.players.values()].filter(p=>p.link&&p.connection).map(p=>({id:p.id,waiting:p.link.dirty.size,stateBytes:p.link.bytes,missedCommands:p.missedTotal||0,longestGap:p.longest||0}))};}
 }
 
 export async function possess(host,vm,id){
@@ -189,12 +189,12 @@ async function dropScenePawn(host,vm){
 export class ClientWorld extends NetworkWorldBase{
   get authority(){return false;}
   constructor(session,host){
-    super(session,host);this.entries=[];this.byId=new Map();this.byObject=new WeakMap();this.tick=0;this.clock=null;this.jitter=0;this.rate=1;this.interval=2;this.delay=.1;this.sequence=0;this.received=[];this.packet=0;this.sentAt=new Map();this.rtt=null;this.commands=[];this.own=null;this.replay=new CharacterReplay();this.offset=[0,0,0];this.pawn=null;this.settle=0;this.corrections={count:0,largest:0,largestShown:0,last:0,snaps:0};this.sinceSend=0;this.log=[];
+    super(session,host);this.entries=[];this.byId=new Map();this.byObject=new WeakMap();this.tick=0;this.view=0;this.clock=null;this.jitter=0;this.rate=1;this.interval=2;this.delay=.1;this.sequence=0;this.received=[];this.packet=0;this.sentAt=new Map();this.rtt=null;this.commands=[];this.own=null;this.replay=new CharacterReplay();this.offset=[0,0,0];this.pawn=null;this.settle=0;this.corrections={count:0,largest:0,largestShown:0,last:0,snaps:0,clockSteps:0,clockLargest:0};this.sinceSend=0;this.log=[];
   }
   async begin(vm){await super.begin(vm);this.session.control(null,{type:'world',epoch:this.epoch});}
   entry(index){return this.entries[index]??={index,id:'',ticks:[],value:{},samples:[],pending:new Set()};}
   // ---- messages
-  add(rows){for(const {index,...row} of rows){const entry=this.entry(index);entry.id=row.id;this.byId.set(row.id,entry);entry.value={position:row.position,rotation:row.rotation,scale:row.scale,parent:'',...entry.value,owner:entry.value.owner??row.owner};if(!entry.samples.length)entry.samples.push(this.sampleOf(entry,0));for(const key of Object.keys(entry.value))entry.pending.add(key);this.network.receive(row);}}
+  add(rows){for(const {index,...row} of rows){const entry=this.entry(index);entry.id=row.id;this.byId.set(row.id,entry);entry.value={position:row.position,rotation:row.rotation,scale:row.scale,parent:'',...entry.value,owner:entry.value.owner??row.owner};if(!entry.samples.length)entry.samples.push(this.sampleOf(entry,0));/* moves may overtake this message and know only what changed */for(const sample of entry.samples)for(const key of ['position','rotation','scale','parent'])sample[key]??=entry.value[key];for(const key of Object.keys(entry.value))entry.pending.add(key);this.network.receive(row);}}
   remove(ids){for(const id of ids){const entry=this.byId.get(id);if(entry){this.entries[entry.index]=undefined;this.byId.delete(id);}this.network.receive({id,owner:'host',deleted:true});}}
   hide(ids){for(const id of ids){this.network.removals.set(id,{hidden:true,row:this.network.remote.get(id)});this.network.remote.delete(id);}}
   sampleOf(entry,tick){const {position,rotation,scale,parent}=entry.value;return {tick,position,rotation,scale,parent};}
@@ -221,7 +221,7 @@ export class ClientWorld extends NetworkWorldBase{
       if(bits&2){const own={tick:reader.uint(),ground:reader.uint(),position:[reader.f32(),reader.f32(),reader.f32()],velocity:[reader.f32(),reader.f32(),reader.f32()]},flags=reader.u8();own.grounded=!!(flags&1);own.crouched=!!(flags&2);own.launched=reader.int();if(!this.own||own.tick>this.own.tick)this.own=own;}
       if(known&&answered>=this.settle){const target=3+Math.ceil(this.interval)+Math.ceil(this.jitter*2/step),error=target-lead;this.lead=lead;
         // Commands that come late are lost, so the clock steps ahead at once; the server repeats the last input meanwhile.
-        if(lead<0){const last=this.commands.at(-1);for(let i=0;i<Math.min(error,120);i++){this.tick++;if(last)this.commands.push({...last,jump:false,state:null,tick:this.tick});}this.settle=this.packet+1;this.rate=1;}else this.settled=true;
+        if(lead<0){if(this.settled){this.corrections.clockSteps++;this.corrections.clockLargest=Math.max(this.corrections.clockLargest,error);}const last=this.commands.at(-1);for(let i=0;i<Math.min(error,120);i++){this.tick++;if(last)this.commands.push({...last,jump:false,state:null,tick:this.tick});}this.settle=this.packet+1;this.rate=1;}else this.settled=true;
         if(error<-30){this.tick=Math.max(1,this.tick+error);this.commands=[];this.settle=this.packet+1;this.rate=1;}else if(lead>=0)this.rate=1+Math.max(-.05,Math.min(.05,error*.01));}
     }
     if(!this.tick)this.tick=tick+10;this.records(reader,tick);
